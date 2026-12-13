@@ -558,7 +558,7 @@ function ClerkAuthenticatedGate() {
   }
 
   return (
-    <CallProvider getAuthToken={() => getToken()}>
+    <CallProvider getAuthToken={getToken}>
       <GupShupShell onSignOut={() => signOut()} authenticatedEmail={primaryEmail} />
     </CallProvider>
   );

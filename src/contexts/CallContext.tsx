@@ -58,6 +58,8 @@ interface CallContextValue {
   cancelCall: () => void;
   endCall: () => void;
   toggleMute: () => void;
+  audioPlaybackBlocked: boolean;
+  resumeRemoteAudio: () => void;
   remoteAudioRef: React.RefObject<HTMLAudioElement | null>;
 }
 
@@ -69,7 +71,6 @@ const FREE_STUN_ICE_SERVERS: RTCIceServer[] = [
     urls: [
       'stun:stun.l.google.com:19302',
       'stun:stun1.l.google.com:19302',
-      'stun:stun2.l.google.com:19302',
     ],
   },
   { urls: 'stun:stun.cloudflare.com:3478' },
@@ -129,6 +130,7 @@ export function CallProvider({
   const [callOnlineUserIds, setCallOnlineUserIds] = useState<Set<string>>(new Set());
   const [callHistory, setCallHistory] = useState<CallLog[]>([]);
   const [missedCallsCount, setMissedCallsCount] = useState(0);
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -138,11 +140,16 @@ export function CallProvider({
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const activeCallRef = useRef<ActiveCallSession | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
+  const currentUserRef = useRef(currentUser);
+  const blockedUsersRef = useRef(blockedUsers);
+  const getAuthTokenRef = useRef(getAuthToken);
   const authTokenRef = useRef<string | null>(null);
   const previewTokenCacheRef = useRef<{ userId: string; token: string } | null>(null);
   const iceRestartAttemptedRef = useRef(false);
+  const connectedTonePlayedForCallRef = useRef<string | null>(null);
   const disconnectCleanupTimerRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
+  const midConnectRestartTimerRef = useRef<number | null>(null);
   const audioLevelFrameRef = useRef<number | null>(null);
   const meterAudioCtxRef = useRef<AudioContext | null>(null);
   const endedDismissTimerRef = useRef<number | null>(null);
@@ -159,6 +166,18 @@ export function CallProvider({
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  useEffect(() => {
+    blockedUsersRef.current = blockedUsers;
+  }, [blockedUsers]);
+
+  useEffect(() => {
+    getAuthTokenRef.current = getAuthToken;
+  }, [getAuthToken]);
 
   const clearCallError = useCallback(() => setCallError(null), []);
   const clearMissedBadge = useCallback(() => setMissedCallsCount(0), []);
@@ -194,15 +213,20 @@ export function CallProvider({
   }, [callHistory, currentUser?.id]);
 
   const resolveCallAuthToken = useCallback(async (): Promise<string | null> => {
-    if (!currentUser) return null;
-    if (!isPreviewMode && getAuthToken) {
-      const clerkToken = await getAuthToken();
+    const user = currentUserRef.current;
+    if (!user) return null;
+    if (!isPreviewMode && getAuthTokenRef.current) {
+      let clerkToken = await getAuthTokenRef.current();
+      if (!clerkToken) {
+        await new Promise((r) => window.setTimeout(r, 300));
+        clerkToken = (await getAuthTokenRef.current?.()) || null;
+      }
       authTokenRef.current = clerkToken;
       return clerkToken;
     }
     if (
       previewTokenCacheRef.current &&
-      previewTokenCacheRef.current.userId === currentUser.id
+      previewTokenCacheRef.current.userId === user.id
     ) {
       return previewTokenCacheRef.current.token;
     }
@@ -210,17 +234,17 @@ export function CallProvider({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        userId: currentUser.id,
-        ...toParticipant(currentUser),
+        userId: user.id,
+        ...toParticipant(user),
       }),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { token?: string };
     if (!data.token) return null;
-    previewTokenCacheRef.current = { userId: currentUser.id, token: data.token };
+    previewTokenCacheRef.current = { userId: user.id, token: data.token };
     authTokenRef.current = data.token;
     return data.token;
-  }, [currentUser, getAuthToken, isPreviewMode]);
+  }, [isPreviewMode]);
 
   const refreshCallHistory = useCallback(async () => {
     if (!currentUser) return;
@@ -317,7 +341,12 @@ export function CallProvider({
       window.clearTimeout(connectTimeoutRef.current);
       connectTimeoutRef.current = null;
     }
+    if (midConnectRestartTimerRef.current !== null) {
+      window.clearTimeout(midConnectRestartTimerRef.current);
+      midConnectRestartTimerRef.current = null;
+    }
     iceRestartAttemptedRef.current = false;
+    connectedTonePlayedForCallRef.current = null;
     pendingIceRef.current = [];
 
     if (pcRef.current) {
@@ -349,10 +378,41 @@ export function CallProvider({
       remoteAudioRef.current.srcObject = null;
     }
 
+    setAudioPlaybackBlocked(false);
     setIsMuted(false);
     setPeerMuted(false);
     setIsMinimized(false);
   }, [stopAudioMeter]);
+
+  const primeRemoteAudioPlayback = useCallback(() => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl) return;
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    if (audioEl.srcObject) {
+      audioEl
+        .play()
+        .then(() => setAudioPlaybackBlocked(false))
+        .catch(() => {});
+    }
+  }, []);
+
+  const resumeRemoteAudio = useCallback(() => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl) return;
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    audioEl
+      .play()
+      .then(() => setAudioPlaybackBlocked(false))
+      .catch((err) => {
+        setCallError(
+          err instanceof Error
+            ? `Unable to play call audio: ${err.message}`
+            : 'Tap again to enable speaker audio.'
+        );
+      });
+  }, []);
 
   const enumerateOutputs = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
@@ -433,7 +493,7 @@ export function CallProvider({
 
       const pc = new RTCPeerConnection({
         iceServers: FREE_STUN_ICE_SERVERS,
-        iceCandidatePoolSize: 4,
+        iceCandidatePoolSize: 2,
       });
 
       pcRef.current = pc;
@@ -466,9 +526,13 @@ export function CallProvider({
         if (audioEl) {
           audioEl.srcObject = remoteStream;
           audioEl.muted = false;
-          audioEl.play().catch(() => {
-            // Safari/iOS fallback: plays once user interacts with controls
-          });
+          audioEl.volume = 1;
+          audioEl
+            .play()
+            .then(() => setAudioPlaybackBlocked(false))
+            .catch(() => {
+              setAudioPlaybackBlocked(true);
+            });
         }
         startAudioMeter(localStreamRef.current, remoteStream);
       };
@@ -486,6 +550,38 @@ export function CallProvider({
         });
       };
 
+      if (isCaller) {
+        midConnectRestartTimerRef.current = window.setTimeout(() => {
+          const cur = activeCallRef.current;
+          if (
+            cur &&
+            cur.callId === callId &&
+            pcRef.current === pc &&
+            !iceRestartAttemptedRef.current &&
+            !['connected', 'completed'].includes(pc.iceConnectionState) &&
+            pc.connectionState !== 'connected'
+          ) {
+            iceRestartAttemptedRef.current = true;
+            try {
+              pc.restartIce();
+              pc.createOffer({ iceRestart: true, offerToReceiveAudio: true })
+                .then((offer) => pc.setLocalDescription(offer))
+                .then(() => {
+                  if (pc.localDescription) {
+                    socketRef.current?.emit('webrtc:offer', {
+                      callId,
+                      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+                    });
+                  }
+                })
+                .catch(() => {});
+            } catch {
+              // Ignore
+            }
+          }
+        }, 9_500);
+      }
+
       connectTimeoutRef.current = window.setTimeout(() => {
         const cur = activeCallRef.current;
         if (
@@ -497,7 +593,7 @@ export function CallProvider({
         ) {
           handleConnectivityFailure();
         }
-      }, 14_000);
+      }, 20_000);
 
       pc.oniceconnectionstatechange = () => {
         const state = pc.iceConnectionState;
@@ -509,6 +605,10 @@ export function CallProvider({
             window.clearTimeout(connectTimeoutRef.current);
             connectTimeoutRef.current = null;
           }
+          if (midConnectRestartTimerRef.current !== null) {
+            window.clearTimeout(midConnectRestartTimerRef.current);
+            midConnectRestartTimerRef.current = null;
+          }
           if (disconnectCleanupTimerRef.current !== null) {
             window.clearTimeout(disconnectCleanupTimerRef.current);
             disconnectCleanupTimerRef.current = null;
@@ -516,7 +616,10 @@ export function CallProvider({
           setActiveCall((prev) =>
             prev && prev.callId === callId ? { ...prev, stage: 'active', status: 'active' } : prev
           );
-          playCallConnectedTone(soundEnabledRef.current);
+          if (connectedTonePlayedForCallRef.current !== callId) {
+            connectedTonePlayedForCallRef.current = callId;
+            playCallConnectedTone(soundEnabledRef.current);
+          }
         } else if (state === 'disconnected') {
           setActiveCall((prev) =>
             prev && prev.callId === callId ? { ...prev, stage: 'reconnecting' } : prev
@@ -581,9 +684,17 @@ export function CallProvider({
             window.clearTimeout(connectTimeoutRef.current);
             connectTimeoutRef.current = null;
           }
+          if (midConnectRestartTimerRef.current !== null) {
+            window.clearTimeout(midConnectRestartTimerRef.current);
+            midConnectRestartTimerRef.current = null;
+          }
           setActiveCall((prev) =>
             prev && prev.callId === callId ? { ...prev, stage: 'active', status: 'active' } : prev
           );
+          if (connectedTonePlayedForCallRef.current !== callId) {
+            connectedTonePlayedForCallRef.current = callId;
+            playCallConnectedTone(soundEnabledRef.current);
+          }
         }
       };
 
@@ -611,9 +722,34 @@ export function CallProvider({
     return () => window.clearInterval(timer);
   }, [activeCall?.callId, activeCall?.stage, activeCall?.answeredAt]);
 
-  // Connect & maintain authenticated Socket.IO signaling session
+  const acquireMicrophoneRef = useRef(acquireMicrophone);
+  const setupPeerConnectionRef = useRef(setupPeerConnection);
+  const flushPendingIceRef = useRef(flushPendingIce);
+  const refreshCallHistoryRef = useRef(refreshCallHistory);
+  const cleanupPeerAndMediaRef = useRef(cleanupPeerAndMedia);
+  const resolveCallAuthTokenRef = useRef(resolveCallAuthToken);
+
   useEffect(() => {
-    if (!currentUser || !currentUser.onboarding_completed) {
+    acquireMicrophoneRef.current = acquireMicrophone;
+    setupPeerConnectionRef.current = setupPeerConnection;
+    flushPendingIceRef.current = flushPendingIce;
+    refreshCallHistoryRef.current = refreshCallHistory;
+    cleanupPeerAndMediaRef.current = cleanupPeerAndMedia;
+    resolveCallAuthTokenRef.current = resolveCallAuthToken;
+  }, [
+    acquireMicrophone,
+    cleanupPeerAndMedia,
+    flushPendingIce,
+    refreshCallHistory,
+    resolveCallAuthToken,
+    setupPeerConnection,
+  ]);
+
+  // Connect & maintain authenticated Socket.IO signaling session (stable across unrelated UI re-renders)
+  useEffect(() => {
+    const activeUserId = currentUser?.id;
+    const onboarded = Boolean(currentUser?.onboarding_completed);
+    if (!activeUserId || !onboarded) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -625,23 +761,23 @@ export function CallProvider({
     let cancelled = false;
     previewTokenCacheRef.current = null;
 
-    const blockedIds = blockedUsers
-      .filter((b) => b.blocker_id === currentUser.id)
-      .map((b) => b.blocked_id);
-
     const socket = io({
       path: '/socket.io',
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
+      reconnectionDelay: 800,
+      reconnectionDelayMax: 4000,
       auth: async (cb) => {
         try {
-          const token = await resolveCallAuthToken();
+          const token = await resolveCallAuthTokenRef.current();
+          const user = currentUserRef.current;
+          const blockedIds = blockedUsersRef.current
+            .filter((b) => b.blocker_id === activeUserId)
+            .map((b) => b.blocked_id);
           cb({
             token: token || '',
-            profile: toParticipant(currentUser),
+            profile: user ? toParticipant(user) : undefined,
             blockedIds,
           });
         } catch {
@@ -655,7 +791,12 @@ export function CallProvider({
     socket.on('connect', () => {
       if (cancelled) return;
       setSocketConnected(true);
-      void refreshCallHistory();
+      void refreshCallHistoryRef.current();
+    });
+
+    socket.on('connect_error', () => {
+      if (cancelled) return;
+      setSocketConnected(false);
     });
 
     socket.on('disconnect', () => {
@@ -695,7 +836,7 @@ export function CallProvider({
         }
         setCallError(null);
         setIsMinimized(false);
-        setActiveCall({
+        const incomingSession: ActiveCallSession = {
           callId: payload.callId,
           callerId: payload.callerId,
           calleeId: payload.calleeId,
@@ -705,9 +846,11 @@ export function CallProvider({
           status: 'ringing',
           stage: 'incoming_ringing',
           startedAt: payload.startedAt,
-        });
+        };
+        activeCallRef.current = incomingSession;
+        setActiveCall(incomingSession);
         startIncomingRingtone(soundEnabledRef.current);
-        const masked = currentUser.vault_settings?.maskNotifications ?? false;
+        const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? false;
         showBrowserNotification(
           'Incoming Voice Call',
           `${payload.caller.display_name} is calling you on GupShup`,
@@ -738,9 +881,9 @@ export function CallProvider({
         if (current.direction === 'outgoing') {
           try {
             if (!localStreamRef.current) {
-              await acquireMicrophone();
+              await acquireMicrophoneRef.current();
             }
-            const pc = setupPeerConnection(current.callId, true);
+            const pc = setupPeerConnectionRef.current(current.callId, true);
             const offer = await pc.createOffer({
               offerToReceiveAudio: true,
               offerToReceiveVideo: false,
@@ -762,7 +905,7 @@ export function CallProvider({
     socket.on('call:handled-elsewhere', (payload: { callId: string }) => {
       const cur = activeCallRef.current;
       if (cur && cur.callId === payload.callId) {
-        cleanupPeerAndMedia();
+        cleanupPeerAndMediaRef.current();
         setActiveCall(null);
       }
     });
@@ -774,11 +917,13 @@ export function CallProvider({
         if (!cur || cur.callId !== payload.callId) return;
         try {
           if (!localStreamRef.current) {
-            await acquireMicrophone();
+            await acquireMicrophoneRef.current();
           }
-          const pc = pcRef.current || setupPeerConnection(cur.callId, cur.direction === 'outgoing');
+          const pc =
+            pcRef.current ||
+            setupPeerConnectionRef.current(cur.callId, cur.direction === 'outgoing');
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-          await flushPendingIce(pc);
+          await flushPendingIceRef.current(pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           socket.emit('webrtc:answer', {
@@ -801,7 +946,7 @@ export function CallProvider({
         if (!cur || cur.callId !== payload.callId || !pc) return;
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-          await flushPendingIce(pc);
+          await flushPendingIceRef.current(pc);
         } catch {
           // Ignore duplicate/late answer
         }
@@ -841,9 +986,9 @@ export function CallProvider({
       if (!cur || cur.callId !== payload.callId) return;
       try {
         if (!localStreamRef.current) {
-          await acquireMicrophone();
+          await acquireMicrophoneRef.current();
         }
-        const pc = setupPeerConnection(cur.callId, true);
+        const pc = setupPeerConnectionRef.current(cur.callId, true);
         const offer = await pc.createOffer({
           offerToReceiveAudio: true,
           offerToReceiveVideo: false,
@@ -871,14 +1016,14 @@ export function CallProvider({
         const endedLog = payload.log;
         if (endedLog) {
           setCallHistory((prev) => [endedLog, ...prev.filter((c) => c.id !== endedLog.id)]);
-          if (endedLog.status === 'missed' && endedLog.callee_id === currentUser.id) {
+          if (endedLog.status === 'missed' && endedLog.callee_id === activeUserId) {
             setMissedCallsCount((n) => n + 1);
           }
         }
 
         if (!cur || cur.callId !== payload.callId) return;
 
-        cleanupPeerAndMedia();
+        cleanupPeerAndMediaRef.current();
         playCallEndedTone(soundEnabledRef.current);
 
         setActiveCall({
@@ -954,9 +1099,10 @@ export function CallProvider({
             startedAt: synced.startedAt,
             answeredAt: synced.answeredAt ?? null,
           });
-          acquireMicrophone()
+          acquireMicrophoneRef
+            .current()
             .then(() => {
-              setupPeerConnection(synced.callId, false);
+              setupPeerConnectionRef.current(synced.callId, false);
               socket.emit('call:renegotiate', { callId: synced.callId });
             })
             .catch((err) => {
@@ -970,21 +1116,12 @@ export function CallProvider({
 
     return () => {
       cancelled = true;
-      cleanupPeerAndMedia();
+      cleanupPeerAndMediaRef.current();
       socket.disconnect();
       socketRef.current = null;
       setSocketConnected(false);
     };
-  }, [
-    acquireMicrophone,
-    cleanupPeerAndMedia,
-    currentUser?.id,
-    currentUser?.onboarding_completed,
-    flushPendingIce,
-    refreshCallHistory,
-    resolveCallAuthToken,
-    setupPeerConnection,
-  ]);
+  }, [currentUser?.id, currentUser?.onboarding_completed, isPreviewMode]);
 
   // Keep server-side block enforcement synced in real time
   useEffect(() => {
@@ -1033,9 +1170,35 @@ export function CallProvider({
         return;
       }
       const socket = socketRef.current;
-      if (!socket || !socket.connected) {
-        setCallError('Call service is reconnecting. Please try again in a moment.');
+      if (!socket) {
+        setCallError('Call service is initializing. Please try again in a moment.');
         return;
+      }
+
+      // Prime audio element within the user's click gesture for iOS Safari / mobile autoplay
+      primeRemoteAudioPlayback();
+
+      if (!socket.connected) {
+        socket.connect();
+        const connected = await new Promise<boolean>((resolve) => {
+          if (socket.connected) {
+            resolve(true);
+            return;
+          }
+          const timer = window.setTimeout(() => {
+            socket.off('connect', onConnect);
+            resolve(false);
+          }, 5000);
+          const onConnect = () => {
+            window.clearTimeout(timer);
+            resolve(true);
+          };
+          socket.once('connect', onConnect);
+        });
+        if (!connected) {
+          setCallError('Call service is reconnecting. Please try again in a moment.');
+          return;
+        }
       }
 
       if (endedDismissTimerRef.current !== null) {
@@ -1086,7 +1249,7 @@ export function CallProvider({
             return;
           }
 
-          setActiveCall({
+          const startedSession: ActiveCallSession = {
             callId: resp.call.callId,
             callerId: currentUser.id,
             calleeId: targetUser.id,
@@ -1096,7 +1259,9 @@ export function CallProvider({
             status: 'ringing',
             stage: 'outgoing_ringing',
             startedAt: resp.call.startedAt,
-          });
+          };
+          activeCallRef.current = startedSession;
+          setActiveCall(startedSession);
           startOutgoingRingtone(soundEnabledRef.current);
         }
       );
@@ -1106,6 +1271,7 @@ export function CallProvider({
       blockedUsers,
       cleanupPeerAndMedia,
       currentUser,
+      primeRemoteAudioPlayback,
       refreshCallHistory,
     ]
   );
@@ -1117,6 +1283,7 @@ export function CallProvider({
 
     stopCallTones();
     setCallError(null);
+    primeRemoteAudioPlayback();
     setActiveCall((prev) =>
       prev && prev.callId === cur.callId ? { ...prev, stage: 'connecting' } : prev
     );
@@ -1156,7 +1323,7 @@ export function CallProvider({
         );
       }
     );
-  }, [acquireMicrophone, cleanupPeerAndMedia, setupPeerConnection]);
+  }, [acquireMicrophone, cleanupPeerAndMedia, primeRemoteAudioPlayback, setupPeerConnection]);
 
   const declineCall = useCallback(() => {
     const cur = activeCallRef.current;
@@ -1234,6 +1401,8 @@ export function CallProvider({
     cancelCall,
     endCall,
     toggleMute,
+    audioPlaybackBlocked,
+    resumeRemoteAudio,
     remoteAudioRef,
   };
 
@@ -1241,7 +1410,12 @@ export function CallProvider({
     <CallContext.Provider value={value}>
       {children}
       {/* Persistent audio element required for WebRTC remote playback across minimized/fullscreen views and iOS Safari */}
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
+        playsInline
+        className="fixed w-0 h-0 opacity-0 pointer-events-none"
+      />
     </CallContext.Provider>
   );
 }

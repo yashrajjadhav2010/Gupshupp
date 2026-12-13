@@ -317,7 +317,7 @@ async function supabaseFetch(
     },
   });
 
-  if (!serviceKey && bearerToken && firstRes.status === 401) {
+  if (!serviceKey && bearerToken && (firstRes.status === 401 || firstRes.status === 403)) {
     return fetch(url, {
       ...init,
       headers: {
@@ -465,7 +465,9 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
       origin: true,
       credentials: true,
     },
-    transports: ['websocket', 'polling'],
+    transports: ['polling', 'websocket'],
+    pingInterval: 20_000,
+    pingTimeout: 25_000,
   });
 
   // Active call state & metadata store
@@ -785,11 +787,12 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
           let calleeProfile = userProfiles.get(calleeId);
           if (liveMode) {
             const dbCallee = await fetchSupabaseUserProfile(calleeId, authData.bearerToken);
-            if (!dbCallee) {
+            if (dbCallee) {
+              calleeProfile = sanitizeParticipant(calleeId, dbCallee);
+            } else if (!calleeProfile) {
               ack?.({ ok: false, error: 'Recipient account could not be verified.' });
               return;
             }
-            calleeProfile = sanitizeParticipant(calleeId, dbCallee);
           } else if (!calleeProfile) {
             calleeProfile = sanitizeParticipant(calleeId, payload?.calleeProfile);
           }

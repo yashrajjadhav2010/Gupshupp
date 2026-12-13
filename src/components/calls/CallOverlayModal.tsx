@@ -48,6 +48,8 @@ export function CallOverlayModal() {
     cancelCall,
     endCall,
     toggleMute,
+    audioPlaybackBlocked,
+    resumeRemoteAudio,
   } = useCall();
 
   const [showOutputMenu, setShowOutputMenu] = useState(false);
@@ -316,6 +318,17 @@ export function CallOverlayModal() {
                         <MicOff className="w-3.5 h-3.5" />
                         <span>{activeCall.peer.display_name} muted their mic</span>
                       </div>
+                    )}
+
+                    {audioPlaybackBlocked && (
+                      <button
+                        type="button"
+                        onClick={resumeRemoteAudio}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-xs font-bold text-emerald-300 active:scale-95 transition-all"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>Tap to enable call audio</span>
+                      </button>
                     )}
                   </div>
                 )}
