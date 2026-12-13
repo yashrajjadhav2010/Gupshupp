@@ -43,6 +43,10 @@ import { playReceiveChime, playSendChime, showBrowserNotification } from '../ser
 import { computeUpdatedChatStreak, STREAK_NICKNAME_KEY } from '../services/streakService';
 import { hashPin } from '../services/vaultCrypto';
 import {
+  BROADCAST_CHAT_KEY,
+  GUPSHUP_BADGE_MARKER,
+  GUPSHUP_CHAT_VALUE,
+  isChatBroadcastMode,
   OFFICIAL_BADGE_MARKER,
   OFFICIAL_CHAT_KEY,
   VerificationTier,
@@ -140,6 +144,7 @@ interface AppContextValue {
     description?: string;
     avatarUrl?: string;
     participantIds: string[];
+    broadcastMode?: boolean;
   }) => Promise<Chat | null>;
   updateChatSettings: (chatId: string, patch: Partial<Chat>) => Promise<void>;
   togglePinChat: (chatId: string) => Promise<void>;
@@ -204,7 +209,12 @@ interface AppContextValue {
   setUserVerificationTier: (targetUserId: string, tier: VerificationTier) => Promise<void>;
   toggleChatOfficialChannel: (
     chatId: string,
-    official: boolean,
+    official: boolean | 'none' | 'official' | 'gupshup',
+    currentNicknames?: Record<string, string>
+  ) => Promise<void>;
+  toggleChatBroadcastMode: (
+    chatId: string,
+    broadcast: boolean,
     currentNicknames?: Record<string, string>
   ) => Promise<void>;
   refreshWorkspaceData: () => Promise<void>;
@@ -1141,6 +1151,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const {
         is_verified: _blockedVerified,
         is_admin: _blockedAdmin,
+        badges: _blockedBadges,
         id: _blockedId,
         email: _blockedEmail,
         ...safePatch
@@ -1471,10 +1482,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       description?: string;
       avatarUrl?: string;
       participantIds: string[];
+      broadcastMode?: boolean;
     }) => {
       if (!authUserId) return null;
       const participants = Array.from(new Set([authUserId, ...payload.participantIds]));
       const nowIso = new Date().toISOString();
+      const initialNicknames: Record<string, string> = payload.broadcastMode
+        ? { [BROADCAST_CHAT_KEY]: '1' }
+        : {};
 
       if (isPreviewMode) {
         const created: Chat = {
@@ -1483,16 +1498,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           group_name: payload.name.trim(),
           group_description: payload.description?.trim() || '',
           group_avatar: payload.avatarUrl || '',
-          restrict_group_info: false,
+          restrict_group_info: Boolean(payload.broadcastMode),
           participants,
           admins: [authUserId],
-          nicknames: {},
+          nicknames: initialNicknames,
           theme_id: 'y-signature',
           pinned_by: [],
           locked_by: [],
           deleted_by: [],
           unread_counts: {},
-          last_message_text: 'Group created',
+          last_message_text: payload.broadcastMode ? 'Broadcast channel created' : 'Group created',
           last_message_sender_id: authUserId,
           last_message_at: nowIso,
           created_at: nowIso,
@@ -1511,10 +1526,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           group_name: payload.name.trim(),
           group_description: payload.description?.trim() || '',
           group_avatar: payload.avatarUrl || '',
+          restrict_group_info: Boolean(payload.broadcastMode),
           participants,
           admins: [authUserId],
+          nicknames: initialNicknames,
           theme_id: 'y-signature',
-          last_message_text: 'Group created',
+          last_message_text: payload.broadcastMode ? 'Broadcast channel created' : 'Group created',
           last_message_sender_id: authUserId,
           last_message_at: nowIso,
         })
@@ -1624,6 +1641,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (input: SendMessageInput): Promise<Message | null> => {
       if (!authUserId) return null;
       const chat = chats.find((c) => c.id === input.chatId);
+      const isChannelComment = Boolean(input.mediaMeta?.isChannelComment && input.replyTo?.id);
+      if (chat && isChatBroadcastMode(chat)) {
+        const isGroupAdmin = Boolean(chat.admins?.includes(authUserId));
+        if (!isGroupAdmin && !isChannelComment) {
+          return null;
+        }
+      }
 
       let finalType: MessageType = input.type || 'text';
       let finalMediaUrl = input.mediaUrl || null;
@@ -1706,7 +1730,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ...prev, [input.chatId]: [...list, msg] };
       });
 
-      if (!isScheduled) {
+      if (!isScheduled && !isChannelComment) {
         playSendChime(soundEnabled);
         const previewMap: Record<MessageType, string> = {
           text: finalText,
@@ -1990,13 +2014,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const forwardMessage = useCallback(
     async (message: Message, targetChatIds: string[]) => {
+      const cleanedMeta = message.media_meta
+        ? Object.fromEntries(
+            Object.entries(message.media_meta).filter(([key]) => key !== 'isChannelComment')
+          )
+        : null;
       for (const cid of targetChatIds) {
         await sendMessage({
           chatId: cid,
           text: message.text,
           type: message.type === 'game' || message.type === 'poll' ? 'text' : message.type,
           mediaUrl: message.media_url,
-          mediaMeta: message.media_meta,
+          mediaMeta: cleanedMeta,
           musicTrack: message.music_track,
         });
       }
@@ -2582,14 +2611,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isPreviewMode || !isOwnerAdminEmail(authenticatedEmailRef.current)) {
         return;
       }
-      const nextVerified = tier === 'verified' || tier === 'official';
+      const nextVerified = tier === 'verified' || tier === 'official' || tier === 'gupshup';
       const target =
         users.find((u) => u.id === targetUserId) ||
         (currentUser?.id === targetUserId ? currentUser : null);
       const baseBadges = Array.isArray(target?.badges) ? target.badges : [];
-      const stripped = baseBadges.filter((b) => b !== OFFICIAL_BADGE_MARKER);
+      const stripped = baseBadges.filter(
+        (b) => b !== OFFICIAL_BADGE_MARKER && b !== GUPSHUP_BADGE_MARKER
+      );
       const nextBadges =
-        tier === 'official' ? [...stripped, OFFICIAL_BADGE_MARKER] : stripped;
+        tier === 'gupshup'
+          ? [...stripped, GUPSHUP_BADGE_MARKER]
+          : tier === 'official'
+          ? [...stripped, OFFICIAL_BADGE_MARKER]
+          : stripped;
 
       setUsers((prev) =>
         prev.map((u) =>
@@ -2617,7 +2652,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleChatOfficialChannel = useCallback(
     async (
       chatId: string,
-      official: boolean,
+      official: boolean | 'none' | 'official' | 'gupshup',
       currentNicknames?: Record<string, string>
     ) => {
       if (isPreviewMode || !isOwnerAdminEmail(authenticatedEmailRef.current)) {
@@ -2627,7 +2662,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const baseNicknames = {
         ...(currentNicknames || existingChat?.nicknames || {}),
       };
-      if (official) {
+      const nextMode =
+        typeof official === 'boolean' ? (official ? 'official' : 'none') : official;
+      if (nextMode === 'gupshup') {
+        baseNicknames[OFFICIAL_CHAT_KEY] = GUPSHUP_CHAT_VALUE;
+      } else if (nextMode === 'official') {
         baseNicknames[OFFICIAL_CHAT_KEY] = '1';
       } else {
         delete baseNicknames[OFFICIAL_CHAT_KEY];
@@ -2642,6 +2681,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .eq('id', chatId);
     },
     [chats, isPreviewMode]
+  );
+
+  const toggleChatBroadcastMode = useCallback(
+    async (
+      chatId: string,
+      broadcast: boolean,
+      currentNicknames?: Record<string, string>
+    ) => {
+      if (!authUserId) return;
+      const existingChat = chats.find((c) => c.id === chatId);
+      const isGroupAdmin = Boolean(existingChat?.admins?.includes(authUserId));
+      const isPlatformOwner = isOwnerAdminEmail(authenticatedEmailRef.current);
+      if (!isGroupAdmin && !isPlatformOwner) return;
+
+      const baseNicknames = {
+        ...(currentNicknames || existingChat?.nicknames || {}),
+      };
+      if (broadcast) {
+        baseNicknames[BROADCAST_CHAT_KEY] = '1';
+      } else {
+        delete baseNicknames[BROADCAST_CHAT_KEY];
+      }
+
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, nicknames: baseNicknames } : c))
+      );
+      if (!isPreviewMode && isSupabaseConfigured) {
+        await supabase
+          .from('chats')
+          .update({ nicknames: baseNicknames, updated_at: new Date().toISOString() })
+          .eq('id', chatId);
+      }
+    },
+    [authUserId, chats, isPreviewMode]
   );
 
   const refreshWorkspaceData = useCallback(async () => {
@@ -2745,6 +2818,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleUserVerified,
         setUserVerificationTier,
         toggleChatOfficialChannel,
+        toggleChatBroadcastMode,
         refreshWorkspaceData,
       }}
     >

@@ -16,7 +16,11 @@ import {
   X,
 } from 'lucide-react';
 import { useCall } from '../../contexts/CallContext';
-import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import {
+  getUserVerificationTier,
+  isElevatedVerificationTier,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 
 function formatCallDuration(totalSec: number): string {
   const hrs = Math.floor(totalSec / 3600);
@@ -292,7 +296,7 @@ export function CallOverlayModal() {
                   <VerificationBadge
                     tier={getUserVerificationTier(activeCall.peer)}
                     size="md"
-                    showLabel={getUserVerificationTier(activeCall.peer) === 'official'}
+                    showLabel={isElevatedVerificationTier(getUserVerificationTier(activeCall.peer))}
                   />
                 </div>
                 <p className="text-xs text-zinc-400 mt-1">@{activeCall.peer.handle}</p>

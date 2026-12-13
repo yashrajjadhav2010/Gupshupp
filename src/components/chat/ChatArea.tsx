@@ -13,6 +13,7 @@ import {
   Info,
   LayoutGrid,
   Loader2,
+  Megaphone,
   Mic,
   Music2,
   Palette,
@@ -42,6 +43,7 @@ import { getChatStreakStatus } from '../../services/streakService';
 import { Chat, GameData, Message, PollData } from '../../types';
 import { ChatGamesModal } from '../games/ChatGamesModal';
 import { GameArenaModal } from '../games/GameArenaModal';
+import { ChannelThreadModal } from './ChannelThreadModal';
 import { CreatePollModal } from './CreatePollModal';
 import { DoodleModal } from './DoodleModal';
 import { EphemeralViewModal } from './EphemeralViewModal';
@@ -55,7 +57,13 @@ import { ReactionWheelOverlay } from './ReactionWheelOverlay';
 import { ScheduleMessageModal } from './ScheduleMessageModal';
 import { StreakDetailsModal } from './StreakDetailsModal';
 import { VoiceRecorder } from './VoiceRecorder';
-import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import {
+  getChatVerificationTier,
+  isChannelCommentMessage,
+  isChatAdmin,
+  isChatBroadcastMode,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 
 interface ChatAreaProps {
   chat: Chat;
@@ -147,6 +155,7 @@ export function ChatArea({
   const [reactionTarget, setReactionTarget] = useState<Message | null>(null);
   const [forwardTarget, setForwardTarget] = useState<Message | null>(null);
   const [ephemeralTarget, setEphemeralTarget] = useState<Message | null>(null);
+  const [threadPostId, setThreadPostId] = useState<string | null>(null);
   const [activeGameMsgId, setActiveGameMsgId] = useState<string | null>(null);
   const [burstParticles, setBurstParticles] = useState<BurstParticle[]>([]);
   const [punchBoardMode, setPunchBoardMode] = useState(false);
@@ -172,14 +181,44 @@ export function ChatArea({
 
   const messages = messagesByChat[chat.id] || [];
   const hasMore = Boolean(hasMoreMessagesByChat[chat.id]);
+  const isBroadcastMode = isChatBroadcastMode(chat);
+  const isChannelAdmin = !chat.is_group || isChatAdmin(chat, currentUser?.id);
+  const canPostInMainFeed = !isBroadcastMode || isChannelAdmin;
   const theme =
     CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
     CHAT_THEMES.find((t) => t.id === 'y-signature') ||
     CHAT_THEMES[0];
 
+  const { mainMessages, commentsByPostId } = useMemo(() => {
+    const commentMap: Record<string, Message[]> = {};
+    const primary: Message[] = [];
+    for (const msg of messages) {
+      if (isBroadcastMode && isChannelCommentMessage(msg)) {
+        if (!msg.is_deleted && msg.reply_to_id) {
+          if (!commentMap[msg.reply_to_id]) commentMap[msg.reply_to_id] = [];
+          commentMap[msg.reply_to_id].push(msg);
+        }
+      } else {
+        primary.push(msg);
+      }
+    }
+    return { mainMessages: primary, commentsByPostId: commentMap };
+  }, [isBroadcastMode, messages]);
+
   useEffect(() => {
     setPunchBoardMode(chat.theme_id === 'punch-board');
   }, [chat.theme_id]);
+
+  useEffect(() => {
+    if (!canPostInMainFeed) {
+      setShowToolsMenu(false);
+      setShowDrawer(false);
+      setRecordingVoice(false);
+      setReplyTo(null);
+      setEditingMsg(null);
+      setIsDraggingOver(false);
+    }
+  }, [canPostInMainFeed]);
 
   useEffect(() => {
     prevLastMessageIdRef.current = null;
@@ -189,11 +228,12 @@ export function ChatArea({
     setInChatSearchOpen(false);
     setInChatQuery('');
     setSearchMatchIndex(0);
+    setThreadPostId(null);
   }, [chat.id]);
 
   useEffect(() => {
     markChatRead(chat.id);
-    const lastMsg = messages[messages.length - 1];
+    const lastMsg = mainMessages[mainMessages.length - 1];
     const lastId = lastMsg?.id ?? null;
     const isNewChat = prevChatIdRef.current !== chat.id;
 
@@ -213,7 +253,7 @@ export function ChatArea({
 
     prevChatIdRef.current = chat.id;
     prevLastMessageIdRef.current = lastId;
-  }, [messages, chat.id, currentUser?.id]);
+  }, [mainMessages, chat.id, currentUser?.id]);
 
   const triggerLoadOlder = async () => {
     if (!hasMore || loadingOlder) return;
@@ -248,14 +288,14 @@ export function ChatArea({
   const searchMatches = useMemo(() => {
     const q = inChatQuery.trim().toLowerCase();
     if (!q) return [];
-    return messages.filter(
+    return mainMessages.filter(
       (m) =>
         !m.is_deleted &&
         ((m.text || '').toLowerCase().includes(q) ||
           (m.music_track?.title || '').toLowerCase().includes(q) ||
           (m.music_track?.artist || '').toLowerCase().includes(q))
     );
-  }, [inChatQuery, messages]);
+  }, [inChatQuery, mainMessages]);
 
   if (!currentUser) return null;
 
@@ -408,7 +448,7 @@ export function ChatArea({
 
   const groupedByDate = useMemo(() => {
     const out: { dateLabel: string; items: Message[] }[] = [];
-    for (const msg of messages) {
+    for (const msg of mainMessages) {
       const label = formatDateDivider(msg.created_at);
       const last = out[out.length - 1];
       if (!last || last.dateLabel !== label) {
@@ -418,19 +458,24 @@ export function ChatArea({
       }
     }
     return out;
-  }, [messages]);
+  }, [mainMessages]);
+
+  const threadPost = threadPostId
+    ? mainMessages.find((m) => m.id === threadPostId) || null
+    : null;
 
   return (
     <div
       className={`relative flex-1 h-full flex flex-col overflow-hidden ${theme.bgClass}`}
       onDragOver={(e) => {
         e.preventDefault();
-        setIsDraggingOver(true);
+        if (canPostInMainFeed) setIsDraggingOver(true);
       }}
       onDragLeave={() => setIsDraggingOver(false)}
       onDrop={(e) => {
         e.preventDefault();
         setIsDraggingOver(false);
+        if (!canPostInMainFeed) return;
         const file = e.dataTransfer.files?.[0];
         if (file && file.type.startsWith('image/')) {
           handleUploadPhoto(file);
@@ -700,6 +745,29 @@ export function ChatArea({
         </div>
       )}
 
+      {/* Broadcast Channel Mode Strip */}
+      {isBroadcastMode && (
+        <div className="relative z-10 px-4 py-2 bg-emerald-950/65 backdrop-blur-md border-b border-emerald-500/20 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Megaphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="text-emerald-100 truncate">
+              {isChannelAdmin
+                ? `Broadcast Mode · Your updates reach ${chat.participants.length} members`
+                : 'Broadcast Channel · Only admins post updates. React, vote, or reply in comments.'}
+            </span>
+          </div>
+          {isChannelAdmin && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 whitespace-nowrap shrink-0"
+            >
+              Channel Settings
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Pinned Message Banner */}
       {pinnedMsg && (
         <div className="relative z-10 px-4 py-2 bg-[#11121A]/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 text-xs">
@@ -712,13 +780,15 @@ export function ChatArea({
             <span className="font-semibold text-amber-200 shrink-0">Pinned:</span>
             <span className="text-zinc-300 truncate">{pinnedMsg.text || pinnedMsg.type}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => updateChatSettings(chat.id, { pinned_message_id: null })}
-            className="text-zinc-400 hover:text-white p-1"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          {canPostInMainFeed && (
+            <button
+              type="button"
+              onClick={() => updateChatSettings(chat.id, { pinned_message_id: null })}
+              className="text-zinc-400 hover:text-white p-1"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       )}
 
@@ -764,19 +834,29 @@ export function ChatArea({
           </div>
         )}
 
-        {messages.length === 0 ? (
+        {mainMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center py-16 space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center">
-              <Sparkles className="w-6 h-6 text-fuchsia-400" />
+              {isBroadcastMode ? (
+                <Megaphone className="w-6 h-6 text-emerald-400" />
+              ) : (
+                <Sparkles className="w-6 h-6 text-fuchsia-400" />
+              )}
             </div>
-            <p className="text-sm font-bold text-white">Say hello to {title}</p>
+            <p className="text-sm font-bold text-white">
+              {isBroadcastMode ? `${title} Broadcast` : `Say hello to ${title}`}
+            </p>
             <p className="text-xs text-zinc-400 max-w-xs">
-              Send a message, drop a GIF or iTunes song, draw a doodle, or challenge them to a mini-game.
+              {isBroadcastMode
+                ? isChannelAdmin
+                  ? 'Post announcements, polls, photos, or music updates for your members.'
+                  : 'Channel updates from admins will appear here. You can react, vote in polls, and comment on posts.'
+                : 'Send a message, drop a GIF or iTunes song, draw a doodle, or challenge them to a mini-game.'}
             </p>
           </div>
         ) : punchBoardMode ? (
           <PunchBoardThreads
-            messages={messages}
+            messages={mainMessages}
             currentUserId={currentUser.id}
             usersById={usersById}
             onSelectMessage={(m) => setReactionTarget(m)}
@@ -815,10 +895,17 @@ export function ChatArea({
                     theme={theme}
                     usersById={usersById}
                     isHighlighted={highlightedMsgId === msg.id}
+                    isBroadcastChannel={isBroadcastMode}
+                    commentCount={(commentsByPostId[msg.id] || []).length}
                     onReply={(m) => {
+                      if (!canPostInMainFeed) {
+                        setThreadPostId(m.id);
+                        return;
+                      }
                       setEditingMsg(null);
                       setReplyTo(m);
                     }}
+                    onOpenComments={(m) => setThreadPostId(m.id)}
                     onJumpToMessage={handleJumpToMessage}
                     onOpenReactionWheel={(m) => setReactionTarget(m)}
                     onQuickHeart={(m) => applyReactionWithFeedback(m, '❤️')}
@@ -920,6 +1007,31 @@ export function ChatArea({
 
       {/* Composer Footer */}
       <footer className="relative z-20 bg-[#08090f]/92 backdrop-blur-xl border-t border-white/10 px-2.5 sm:px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+        {!canPostInMainFeed ? (
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl bg-[#111420] border border-white/[0.08]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                <Megaphone className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">
+                  Announcement Mode — Admins Only
+                </div>
+                <div className="text-[11px] text-zinc-400 truncate">
+                  React to updates, vote in polls, or tap Comment on any post.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowChatDetails((s) => !s)}
+              className="min-h-[34px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-200 whitespace-nowrap shrink-0"
+            >
+              Channel Info
+            </button>
+          </div>
+        ) : (
+          <>
         {uploadError && (
           <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
             <span className="truncate">{uploadError}</span>
@@ -1252,6 +1364,8 @@ export function ChatArea({
             )}
           </form>
         )}
+          </>
+        )}
       </footer>
 
       {/* Modals & Overlays */}
@@ -1261,20 +1375,29 @@ export function ChatArea({
         message={reactionTarget}
         isMine={reactionTarget?.sender_id === currentUser.id}
         currentUserId={currentUser.id}
+        replyLabel={isBroadcastMode ? 'Comment on Post' : 'Reply'}
+        canPin={canPostInMainFeed}
         onClose={() => setReactionTarget(null)}
         onReact={(emoji) => {
           if (reactionTarget) {
             applyReactionWithFeedback(reactionTarget, emoji);
           }
         }}
-        onReply={() => reactionTarget && setReplyTo(reactionTarget)}
+        onReply={() => {
+          if (!reactionTarget) return;
+          if (isBroadcastMode) {
+            setThreadPostId(reactionTarget.id);
+          } else {
+            setReplyTo(reactionTarget);
+          }
+        }}
         onCopy={() => {
           if (reactionTarget?.text) {
             navigator.clipboard.writeText(reactionTarget.text).catch(() => {});
           }
         }}
         onPin={() => {
-          if (reactionTarget) {
+          if (reactionTarget && canPostInMainFeed) {
             updateChatSettings(chat.id, { pinned_message_id: reactionTarget.id });
           }
         }}
@@ -1286,6 +1409,14 @@ export function ChatArea({
           }
         }}
         onDelete={() => reactionTarget && deleteMessage(reactionTarget.id, chat.id)}
+      />
+
+      <ChannelThreadModal
+        chat={chat}
+        post={threadPost}
+        comments={threadPost ? commentsByPostId[threadPost.id] || [] : []}
+        onClose={() => setThreadPostId(null)}
+        onViewProfile={onViewProfile}
       />
 
       <ForwardMessageModal

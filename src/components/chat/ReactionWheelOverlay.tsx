@@ -48,6 +48,8 @@ interface ReactionWheelOverlayProps {
   onClose: () => void;
   onReact: (emoji: string) => void;
   onReply: () => void;
+  replyLabel?: string;
+  canPin?: boolean;
   onCopy: () => void;
   onPin: () => void;
   onForward: () => void;
@@ -62,6 +64,8 @@ export function ReactionWheelOverlay({
   onClose,
   onReact,
   onReply,
+  replyLabel = 'Reply',
+  canPin = true,
   onCopy,
   onPin,
   onForward,
@@ -272,7 +276,7 @@ export function ReactionWheelOverlay({
             className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/5 active:bg-white/10 flex items-center gap-3"
           >
             <Reply className="w-4 h-4 text-violet-400" />
-            <span>Reply</span>
+            <span>{replyLabel}</span>
           </button>
           {message.text && (
             <button
@@ -298,17 +302,19 @@ export function ReactionWheelOverlay({
             <Forward className="w-4 h-4 text-sky-400" />
             <span>Forward</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onPin();
-              onClose();
-            }}
-            className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/5 active:bg-white/10 flex items-center gap-3"
-          >
-            <Pin className="w-4 h-4 text-amber-400" />
-            <span>Pin in Chat</span>
-          </button>
+          {canPin && (
+            <button
+              type="button"
+              onClick={() => {
+                onPin();
+                onClose();
+              }}
+              className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/5 active:bg-white/10 flex items-center gap-3"
+            >
+              <Pin className="w-4 h-4 text-amber-400" />
+              <span>Pin in Chat</span>
+            </button>
+          )}
           {isMine && !message.is_deleted && message.type === 'text' && onEdit && (
             <button
               type="button"

@@ -6,6 +6,7 @@ import {
   Hourglass,
   Image as ImageIcon,
   Lock,
+  Megaphone,
   Palette,
   Phone,
   Pin,
@@ -24,6 +25,8 @@ import { Chat } from '../../types';
 import {
   getChatVerificationTier,
   getUserVerificationTier,
+  isChatBroadcastMode,
+  isElevatedVerificationTier,
   VerificationBadge,
 } from '../common/VerificationBadge';
 
@@ -50,6 +53,7 @@ export function DesktopChatDetails({
     onlineUserIds,
     togglePinChat,
     toggleLockChat,
+    toggleChatBroadcastMode,
     updateChatSettings,
     toggleBlockUser,
     blockedUsers,
@@ -65,6 +69,7 @@ export function DesktopChatDetails({
   const isPinned = chat.pinned_by?.includes(currentUser.id);
   const isLocked = chat.locked_by?.includes(currentUser.id);
   const isAdmin = chat.admins?.includes(currentUser.id);
+  const isBroadcastMode = isChatBroadcastMode(chat);
   const theme =
     CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
     CHAT_THEMES.find((t) => t.id === 'y-signature') ||
@@ -114,6 +119,15 @@ export function DesktopChatDetails({
     setAddingMember(false);
   };
 
+  const handleToggleMemberAdmin = async (uid: string) => {
+    if (!isAdmin || uid === currentUser.id) return;
+    const currentAdmins = chat.admins || [];
+    const nextAdmins = currentAdmins.includes(uid)
+      ? currentAdmins.filter((id) => id !== uid)
+      : [...currentAdmins, uid];
+    await updateChatSettings(chat.id, { admins: nextAdmins });
+  };
+
   return (
     <aside className="fixed inset-0 z-40 md:static md:inset-auto w-full md:w-[320px] shrink-0 h-full bg-[#0c0e14] border-l border-white/10 flex flex-col overflow-hidden">
       <div className="flex items-center justify-between px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 md:py-3.5 border-b border-white/10">
@@ -143,7 +157,9 @@ export function DesktopChatDetails({
               <VerificationBadge
                 tier={getChatVerificationTier(chat, usersById, currentUser.id)}
                 size="sm"
-                showLabel={getChatVerificationTier(chat, usersById, currentUser.id) === 'official'}
+                showLabel={isElevatedVerificationTier(
+                  getChatVerificationTier(chat, usersById, currentUser.id)
+                )}
               />
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
@@ -244,6 +260,40 @@ export function DesktopChatDetails({
           </p>
         </div>
 
+        {/* Channel Announcement Broadcast Card */}
+        {chat.is_group && (isAdmin || isBroadcastMode) && (
+          <div className="rounded-2xl bg-[#151721] border border-white/10 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Megaphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Broadcast Mode</span>
+              </span>
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void toggleChatBroadcastMode(chat.id, !isBroadcastMode, chat.nicknames)
+                  }
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 border transition-colors ${
+                    isBroadcastMode
+                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+                  }`}
+                >
+                  {isBroadcastMode ? 'On · Admins Only' : 'Turn On'}
+                </button>
+              ) : (
+                <span className="text-[11px] font-semibold text-emerald-300">Active</span>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              {isBroadcastMode
+                ? 'Only channel admins can post updates. Members can react, vote in polls, and reply in comments.'
+                : 'Enable to make this an announcement-only channel without member chat noise.'}
+            </p>
+          </div>
+        )}
+
         {/* Members & Nicknames */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
@@ -329,18 +379,34 @@ export function DesktopChatDetails({
                         <div className="text-[11px] text-zinc-500 truncate">@{member.handle}</div>
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingNicknameFor(pid);
-                        setNicknameDraft(nickname || '');
-                      }}
-                      title="Set nickname"
-                      aria-label="Set nickname"
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-                    >
-                      <Tag className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {chat.is_group && isAdmin && pid !== currentUser.id && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleMemberAdmin(pid)}
+                          title={memberIsAdmin ? 'Remove channel admin' : 'Make channel admin'}
+                          className={`min-h-[30px] px-2 rounded-lg text-[10px] font-bold whitespace-nowrap transition-colors ${
+                            memberIsAdmin
+                              ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                              : 'bg-white/[0.05] text-zinc-400 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          {memberIsAdmin ? 'Admin' : '+ Admin'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingNicknameFor(pid);
+                          setNicknameDraft(nickname || '');
+                        }}
+                        title="Set nickname"
+                        aria-label="Set nickname"
+                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {editingNicknameFor === pid && (

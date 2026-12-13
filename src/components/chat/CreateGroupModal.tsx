@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Camera, Check, Loader2, Users, X } from 'lucide-react';
+import { Camera, Check, Loader2, Megaphone, Users, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
@@ -16,6 +16,7 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
   const [description, setDescription] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [broadcastMode, setBroadcastMode] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -51,11 +52,13 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
         description,
         avatarUrl,
         participantIds: selectedIds,
+        broadcastMode,
       });
       setName('');
       setDescription('');
       setAvatarUrl('');
       setSelectedIds([]);
+      setBroadcastMode(false);
       onClose();
     } finally {
       setCreating(false);
@@ -123,6 +126,24 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
             />
           </div>
         </div>
+
+        <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#0c0e14] border border-white/10 cursor-pointer">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Megaphone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white">Announcement Broadcast Mode</div>
+              <div className="text-[11px] text-zinc-400">
+                Only admins post updates; members react, vote in polls, and reply in comments.
+              </div>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={broadcastMode}
+            onChange={(e) => setBroadcastMode(e.target.checked)}
+            className="accent-emerald-500 w-4 h-4 shrink-0"
+          />
+        </label>
 
         <div className="text-xs font-semibold text-zinc-400">
           Select Members ({selectedIds.length} selected)

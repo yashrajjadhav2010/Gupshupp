@@ -30,7 +30,13 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
-import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import {
+  getUserVerificationTier,
+  GUPSHUP_BADGE_MARKER,
+  isElevatedVerificationTier,
+  OFFICIAL_BADGE_MARKER,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface ProfileProps {
@@ -246,13 +252,18 @@ export function Profile({
                 <VerificationBadge
                   tier={getUserVerificationTier(currentUser)}
                   size="sm"
-                  showLabel={getUserVerificationTier(currentUser) === 'official'}
+                  showLabel={isElevatedVerificationTier(getUserVerificationTier(currentUser))}
                 />
               </div>
 
-              {currentUser.badges?.length ? (
-                <div className="text-[11px] text-zinc-400">{currentUser.badges.join(' · ')}</div>
-              ) : null}
+              {(() => {
+                const displayBadges = (currentUser.badges || []).filter(
+                  (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
+                );
+                return displayBadges.length ? (
+                  <div className="text-[11px] text-zinc-400">{displayBadges.join(' · ')}</div>
+                ) : null;
+              })()}
 
               {currentUser.bio && (
                 <p className="text-sm text-zinc-200 leading-relaxed">{currentUser.bio}</p>

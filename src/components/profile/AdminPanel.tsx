@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Lock,
   Mail,
+  Megaphone,
   MessageCircle,
   Music2,
   Radio,
@@ -30,7 +31,10 @@ import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import {
+  BROADCAST_CHAT_KEY,
   getUserVerificationTier,
+  GUPSHUP_CHAT_VALUE,
+  isElevatedVerificationTier,
   OFFICIAL_CHAT_KEY,
   VerificationBadge,
   VerificationTier,
@@ -45,7 +49,15 @@ interface AdminPanelProps {
   onStartChat?: (userId: string) => Promise<void> | void;
 }
 
-type UserFilter = 'all' | 'online' | 'active24h' | 'official' | 'verified' | 'pending' | 'private';
+type UserFilter =
+  | 'all'
+  | 'online'
+  | 'active24h'
+  | 'gupshup'
+  | 'official'
+  | 'verified'
+  | 'pending'
+  | 'private';
 type UserSort = 'last_active' | 'newest' | 'sparks' | 'messages' | 'name';
 type AdminSection = 'overview' | 'users' | 'channels';
 
@@ -163,6 +175,7 @@ export function AdminPanel({
     onlineUserIds,
     setUserVerificationTier,
     toggleChatOfficialChannel,
+    toggleChatBroadcastMode,
     refreshWorkspaceData,
   } = useApp();
 
@@ -410,6 +423,7 @@ export function AdminPanel({
     const active24hCount = users.filter(
       (u) => isUserLiveOnline(u, onlineUserIds) || isWithinHours(u.last_seen, 24)
     ).length;
+    const gupshupCount = users.filter((u) => getUserVerificationTier(u) === 'gupshup').length;
     const officialCount = users.filter((u) => getUserVerificationTier(u) === 'official').length;
     const verifiedCount = users.filter((u) => u.is_verified).length;
     const blueOnlyCount = users.filter((u) => getUserVerificationTier(u) === 'verified').length;
@@ -425,6 +439,7 @@ export function AdminPanel({
       totalUsers,
       onlineCount,
       active24hCount,
+      gupshupCount,
       officialCount,
       verifiedCount,
       blueOnlyCount,
@@ -480,9 +495,19 @@ export function AdminPanel({
         }));
 
     return [...source].sort((a, b) => {
-      const aOff = a.nicknames?.[OFFICIAL_CHAT_KEY] === '1' ? 1 : 0;
-      const bOff = b.nicknames?.[OFFICIAL_CHAT_KEY] === '1' ? 1 : 0;
-      if (aOff !== bOff) return bOff - aOff;
+      const aRank =
+        a.nicknames?.[OFFICIAL_CHAT_KEY] === GUPSHUP_CHAT_VALUE
+          ? 2
+          : a.nicknames?.[OFFICIAL_CHAT_KEY] === '1'
+          ? 1
+          : 0;
+      const bRank =
+        b.nicknames?.[OFFICIAL_CHAT_KEY] === GUPSHUP_CHAT_VALUE
+          ? 2
+          : b.nicknames?.[OFFICIAL_CHAT_KEY] === '1'
+          ? 1
+          : 0;
+      if (aRank !== bRank) return bRank - aRank;
       return (b.last_message_at || '').localeCompare(a.last_message_at || '');
     });
   }, [chats, statsSnapshot?.groupChannels]);
@@ -499,7 +524,11 @@ export function AdminPanel({
   }, [allGroupChannels, query]);
 
   const officialChannelsCount = useMemo(
-    () => allGroupChannels.filter((c) => c.nicknames?.[OFFICIAL_CHAT_KEY] === '1').length,
+    () =>
+      allGroupChannels.filter((c) => {
+        const val = c.nicknames?.[OFFICIAL_CHAT_KEY];
+        return val === '1' || val === GUPSHUP_CHAT_VALUE;
+      }).length,
     [allGroupChannels]
   );
 
@@ -527,6 +556,7 @@ export function AdminPanel({
       ) {
         return false;
       }
+      if (filter === 'gupshup' && getUserVerificationTier(u) !== 'gupshup') return false;
       if (filter === 'official' && getUserVerificationTier(u) !== 'official') return false;
       if (filter === 'verified' && !u.is_verified) return false;
       if (filter === 'pending' && u.onboarding_completed) return false;
@@ -581,10 +611,15 @@ export function AdminPanel({
     setUserVerificationTier(targetUserId, tier);
   };
 
-  const handleToggleChannelOfficial = (channel: GroupChannelSnapshot, nextOfficial: boolean) => {
+  const handleSetChannelTier = (
+    channel: GroupChannelSnapshot,
+    nextTier: 'none' | 'official' | 'gupshup'
+  ) => {
     if (!verifiedAccess) return;
     const nextNicknames = { ...(channel.nicknames || {}) };
-    if (nextOfficial) {
+    if (nextTier === 'gupshup') {
+      nextNicknames[OFFICIAL_CHAT_KEY] = GUPSHUP_CHAT_VALUE;
+    } else if (nextTier === 'official') {
       nextNicknames[OFFICIAL_CHAT_KEY] = '1';
     } else {
       delete nextNicknames[OFFICIAL_CHAT_KEY];
@@ -599,7 +634,28 @@ export function AdminPanel({
           }
         : prev
     );
-    toggleChatOfficialChannel(channel.id, nextOfficial, channel.nicknames);
+    toggleChatOfficialChannel(channel.id, nextTier, channel.nicknames);
+  };
+
+  const handleToggleChannelBroadcast = (channel: GroupChannelSnapshot, nextBroadcast: boolean) => {
+    if (!verifiedAccess) return;
+    const nextNicknames = { ...(channel.nicknames || {}) };
+    if (nextBroadcast) {
+      nextNicknames[BROADCAST_CHAT_KEY] = '1';
+    } else {
+      delete nextNicknames[BROADCAST_CHAT_KEY];
+    }
+    setStatsSnapshot((prev) =>
+      prev
+        ? {
+            ...prev,
+            groupChannels: prev.groupChannels.map((c) =>
+              c.id === channel.id ? { ...c, nicknames: nextNicknames } : c
+            ),
+          }
+        : prev
+    );
+    toggleChatBroadcastMode(channel.id, nextBroadcast, channel.nicknames);
   };
 
   const handleExportCsv = () => {
@@ -632,7 +688,13 @@ export function AdminPanel({
         live ? 'Online' : 'Offline',
         u.last_seen,
         u.created_at,
-        tier === 'official' ? 'Official' : tier === 'verified' ? 'Verified' : 'None',
+        tier === 'gupshup'
+          ? 'GupShup Official'
+          : tier === 'official'
+          ? 'Official'
+          : tier === 'verified'
+          ? 'Verified'
+          : 'None',
         u.onboarding_completed ? 'Yes' : 'No',
         u.is_private ? 'Yes' : 'No',
         st?.sparksCount ?? 0,
@@ -665,6 +727,7 @@ export function AdminPanel({
     { id: 'all', label: 'All', count: overview.totalUsers },
     { id: 'online', label: 'Online', count: overview.onlineCount },
     { id: 'active24h', label: '24h Active', count: overview.active24hCount },
+    { id: 'gupshup', label: 'GupShup Official', count: overview.gupshupCount },
     { id: 'official', label: 'Official', count: overview.officialCount },
     { id: 'verified', label: 'Verified', count: overview.verifiedCount },
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
@@ -714,20 +777,33 @@ export function AdminPanel({
     const tier = getUserVerificationTier(user);
     return (
       <div className="inline-flex items-center p-0.5 rounded-lg bg-[#06070c] border border-white/[0.08]">
-        {(['none', 'verified', 'official'] as VerificationTier[]).map((option) => {
+        {(['none', 'verified', 'official', 'gupshup'] as VerificationTier[]).map((option) => {
           const active = tier === option;
           const label =
-            option === 'none' ? 'None' : option === 'verified' ? 'Verified' : 'Official';
+            option === 'none'
+              ? 'None'
+              : option === 'verified'
+              ? 'Verified'
+              : option === 'official'
+              ? 'Official'
+              : 'GupShup';
           return (
             <button
               key={option}
               type="button"
               onClick={() => handleSetVerificationTier(user.id, option)}
+              title={
+                option === 'gupshup'
+                  ? 'GupShup Official — exclusive to first-party GupShup accounts'
+                  : undefined
+              }
               className={`${
-                compact ? 'min-h-[34px] px-2.5 text-[11px]' : 'min-h-[30px] px-2.5 text-[11px]'
+                compact ? 'min-h-[34px] px-2 text-[11px]' : 'min-h-[30px] px-2 text-[11px]'
               } rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
                 active
-                  ? option === 'official'
+                  ? option === 'gupshup'
+                    ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 text-fuchsia-200 border border-fuchsia-400/45'
+                    : option === 'official'
                     ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
                     : option === 'verified'
                     ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35'
@@ -821,6 +897,11 @@ export function AdminPanel({
             </div>
             {[
               { id: 'online' as UserFilter, label: 'Online Now', count: overview.onlineCount },
+              {
+                id: 'gupshup' as UserFilter,
+                label: 'GupShup Official',
+                count: overview.gupshupCount,
+              },
               { id: 'official' as UserFilter, label: 'Official Tier', count: overview.officialCount },
               { id: 'verified' as UserFilter, label: 'All Verified', count: overview.verifiedCount },
               {
@@ -1082,6 +1163,15 @@ export function AdminPanel({
                           barClass: 'bg-emerald-500',
                         },
                         {
+                          label: 'GupShup Official Accounts',
+                          valueText: `${overview.gupshupCount} allotted`,
+                          pct:
+                            overview.totalUsers > 0
+                              ? Math.round((overview.gupshupCount / overview.totalUsers) * 100)
+                              : 0,
+                          barClass: 'bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-500',
+                        },
+                        {
                           label: 'Official Main Accounts',
                           valueText: `${overview.officialCount} allotted`,
                           pct:
@@ -1240,12 +1330,19 @@ export function AdminPanel({
                   ) : (
                     <div className="divide-y divide-white/[0.06]">
                       {allGroupChannels.slice(0, 4).map((ch) => {
-                        const isOfficial = ch.nicknames?.[OFFICIAL_CHAT_KEY] === '1';
+                        const rawTier = ch.nicknames?.[OFFICIAL_CHAT_KEY];
+                        const channelTier: 'none' | 'official' | 'gupshup' =
+                          rawTier === GUPSHUP_CHAT_VALUE
+                            ? 'gupshup'
+                            : rawTier === '1'
+                            ? 'official'
+                            : 'none';
+                        const isBroadcast = ch.nicknames?.[BROADCAST_CHAT_KEY] === '1';
                         const title = ch.group_name || 'Untitled Group';
                         return (
                           <div
                             key={ch.id}
-                            className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors"
+                            className="px-5 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors"
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <img
@@ -1259,11 +1356,13 @@ export function AdminPanel({
                                   <span className="text-xs font-bold text-white truncate">
                                     {title}
                                   </span>
-                                  <VerificationBadge
-                                    tier={isOfficial ? 'official' : 'none'}
-                                    size="sm"
-                                    showLabel
-                                  />
+                                  <VerificationBadge tier={channelTier} size="sm" showLabel />
+                                  {isBroadcast && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 shrink-0">
+                                      <Megaphone className="w-3 h-3" />
+                                      <span>Broadcast</span>
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-zinc-400 truncate font-mono-num">
                                   {ch.participants.length} members
@@ -1274,17 +1373,46 @@ export function AdminPanel({
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleChannelOfficial(ch, !isOfficial)}
-                              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
-                                isOfficial
-                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30'
-                                  : 'bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.09]'
-                              }`}
-                            >
-                              {isOfficial ? 'Revoke Official' : 'Allot Official'}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleChannelBroadcast(ch, !isBroadcast)}
+                                className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                                  isBroadcast
+                                    ? 'bg-sky-500/20 border-sky-500/40 text-sky-200 hover:bg-sky-500/30'
+                                    : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.09]'
+                                }`}
+                              >
+                                {isBroadcast ? 'Broadcast On' : 'Broadcast Off'}
+                              </button>
+                              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#06070c] border border-white/[0.08]">
+                                {(['none', 'official', 'gupshup'] as const).map((opt) => {
+                                  const active = channelTier === opt;
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() => handleSetChannelTier(ch, opt)}
+                                      className={`min-h-[30px] px-2 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                                        active
+                                          ? opt === 'gupshup'
+                                            ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 text-fuchsia-200 border border-fuchsia-400/45'
+                                            : opt === 'official'
+                                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                                            : 'bg-white/12 text-white border border-white/15'
+                                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                                      }`}
+                                    >
+                                      {opt === 'none'
+                                        ? 'None'
+                                        : opt === 'official'
+                                        ? 'Official'
+                                        : 'GupShup'}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           </div>
                         );
                       })}
@@ -1364,7 +1492,9 @@ export function AdminPanel({
                             onClick={() => setFilter(chip.id)}
                             className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors border ${
                               active
-                                ? chip.id === 'official'
+                                ? chip.id === 'gupshup'
+                                  ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 border-fuchsia-400/45 text-fuchsia-200'
+                                  : chip.id === 'official'
                                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
                                   : 'bg-blue-500/20 border-blue-500/40 text-blue-200'
                                 : 'bg-[#0b0e17] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
@@ -1409,12 +1539,19 @@ export function AdminPanel({
                       }`}
                     >
                       {groupChannels.map((ch) => {
-                        const isOfficial = ch.nicknames?.[OFFICIAL_CHAT_KEY] === '1';
+                        const rawTier = ch.nicknames?.[OFFICIAL_CHAT_KEY];
+                        const channelTier: 'none' | 'official' | 'gupshup' =
+                          rawTier === GUPSHUP_CHAT_VALUE
+                            ? 'gupshup'
+                            : rawTier === '1'
+                            ? 'official'
+                            : 'none';
+                        const isBroadcast = ch.nicknames?.[BROADCAST_CHAT_KEY] === '1';
                         const title = ch.group_name || 'Untitled Group';
                         return (
                           <div
                             key={ch.id}
-                            className="rounded-xl bg-[#0b0e17] border border-white/[0.08] p-4 flex items-center justify-between gap-3 hover:border-white/[0.15] transition-colors"
+                            className="rounded-xl bg-[#0b0e17] border border-white/[0.08] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-white/[0.15] transition-colors"
                           >
                             <div className="flex items-center gap-3.5 min-w-0 flex-1">
                               <img
@@ -1428,11 +1565,13 @@ export function AdminPanel({
                                   <span className="text-sm font-bold text-white truncate">
                                     {title}
                                   </span>
-                                  <VerificationBadge
-                                    tier={isOfficial ? 'official' : 'none'}
-                                    size="sm"
-                                    showLabel
-                                  />
+                                  <VerificationBadge tier={channelTier} size="sm" showLabel />
+                                  {isBroadcast && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 shrink-0">
+                                      <Megaphone className="w-3 h-3" />
+                                      <span>Broadcast</span>
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-zinc-400 truncate font-mono-num">
                                   {ch.participants.length} members
@@ -1444,17 +1583,46 @@ export function AdminPanel({
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleChannelOfficial(ch, !isOfficial)}
-                              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-colors ${
-                                isOfficial
-                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30'
-                                  : 'bg-white/[0.05] border-white/10 text-zinc-200 hover:bg-white/[0.1]'
-                              }`}
-                            >
-                              {isOfficial ? 'Revoke Official' : 'Allot Official'}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleChannelBroadcast(ch, !isBroadcast)}
+                                className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                                  isBroadcast
+                                    ? 'bg-sky-500/20 border-sky-500/40 text-sky-200 hover:bg-sky-500/30'
+                                    : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/[0.1]'
+                                }`}
+                              >
+                                {isBroadcast ? 'Broadcast On' : 'Broadcast Off'}
+                              </button>
+                              <div className="inline-flex items-center p-0.5 rounded-xl bg-[#06070c] border border-white/[0.08]">
+                                {(['none', 'official', 'gupshup'] as const).map((opt) => {
+                                  const active = channelTier === opt;
+                                  return (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() => handleSetChannelTier(ch, opt)}
+                                      className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors ${
+                                        active
+                                          ? opt === 'gupshup'
+                                            ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 text-fuchsia-200 border border-fuchsia-400/45'
+                                            : opt === 'official'
+                                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                                            : 'bg-white/12 text-white border border-white/15'
+                                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                                      }`}
+                                    >
+                                      {opt === 'none'
+                                        ? 'None'
+                                        : opt === 'official'
+                                        ? 'Official'
+                                        : 'GupShup'}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           </div>
                         );
                       })}
@@ -1526,8 +1694,8 @@ export function AdminPanel({
                               </div>
                             </button>
 
-                            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#06070c] border border-white/[0.08]">
-                              {(['none', 'verified', 'official'] as VerificationTier[]).map(
+                            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#06070c] border border-white/[0.08]">
+                              {(['none', 'verified', 'official', 'gupshup'] as VerificationTier[]).map(
                                 (option) => {
                                   const active = tier === option;
                                   return (
@@ -1537,7 +1705,9 @@ export function AdminPanel({
                                       onClick={() => handleSetVerificationTier(u.id, option)}
                                       className={`min-h-[36px] rounded-lg text-[11px] font-semibold transition-colors ${
                                         active
-                                          ? option === 'official'
+                                          ? option === 'gupshup'
+                                            ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 text-fuchsia-200 border border-fuchsia-400/45'
+                                            : option === 'official'
                                             ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
                                             : option === 'verified'
                                             ? 'bg-sky-500/20 text-sky-200 border border-sky-500/40'
@@ -1549,7 +1719,9 @@ export function AdminPanel({
                                         ? 'None'
                                         : option === 'verified'
                                         ? 'Verified'
-                                        : 'Official'}
+                                        : option === 'official'
+                                        ? 'Official'
+                                        : 'GupShup'}
                                     </button>
                                   );
                                 }
@@ -1814,7 +1986,9 @@ export function AdminPanel({
                       <VerificationBadge
                         tier={getUserVerificationTier(selectedUser)}
                         size="md"
-                        showLabel={getUserVerificationTier(selectedUser) === 'official'}
+                        showLabel={isElevatedVerificationTier(
+                          getUserVerificationTier(selectedUser)
+                        )}
                       />
                     </div>
                     <div className="text-xs text-zinc-400 truncate mt-0.5">
@@ -1833,37 +2007,55 @@ export function AdminPanel({
                 </div>
 
                 {/* Badge Allotment */}
-                <div className="space-y-2 pt-4 border-t border-white/[0.08]">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                    Badge Allotment
+                <div className="space-y-2.5 pt-4 border-t border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Badge Allotment
+                    </div>
+                    <span className="text-[10px] text-fuchsia-300/90 font-semibold">
+                      Owner-exclusive tiers
+                    </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['none', 'verified', 'official'] as VerificationTier[]).map((t) => {
-                      const active = getUserVerificationTier(selectedUser) === t;
-                      return (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => handleSetVerificationTier(selectedUser.id, t)}
-                          className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors ${
-                            active
-                              ? t === 'official'
-                                ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-200'
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['none', 'verified', 'official', 'gupshup'] as VerificationTier[]).map(
+                      (t) => {
+                        const active = getUserVerificationTier(selectedUser) === t;
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => handleSetVerificationTier(selectedUser.id, t)}
+                            className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
+                              active
+                                ? t === 'gupshup'
+                                  ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 border-fuchsia-400/50 text-fuchsia-100'
+                                  : t === 'official'
+                                  ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-200'
+                                  : t === 'verified'
+                                  ? 'bg-sky-500/20 border-sky-500/45 text-sky-200'
+                                  : 'bg-white/15 border-white/25 text-white'
+                                : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            {t !== 'none' && <VerificationBadge tier={t} size="xs" />}
+                            <span>
+                              {t === 'none'
+                                ? 'No Badge'
                                 : t === 'verified'
-                                ? 'bg-sky-500/20 border-sky-500/45 text-sky-200'
-                                : 'bg-white/15 border-white/25 text-white'
-                              : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          {t === 'none'
-                            ? 'No Badge'
-                            : t === 'verified'
-                            ? 'Verified'
-                            : 'Official Main'}
-                        </button>
-                      );
-                    })}
+                                ? 'Verified'
+                                : t === 'official'
+                                ? 'Official Main'
+                                : 'GupShup Official'}
+                            </span>
+                          </button>
+                        );
+                      }
+                    )}
                   </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    GupShup Official is reserved exclusively for accounts operated by the GupShup
+                    team.
+                  </p>
                 </div>
 
                 {/* Account Metadata */}

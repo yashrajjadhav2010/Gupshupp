@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Camera, Check, Lock, Palette, Shield, Sparkles, Unlock, X } from 'lucide-react';
+import { Camera, Check, Lock, Megaphone, Palette, Shield, Sparkles, Unlock, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { CHAT_THEMES } from '../../lib/constants';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { Chat, ChatThemeCategory } from '../../types';
+import { isChatBroadcastMode } from '../common/VerificationBadge';
 import { LiveThemeBackground } from './LiveThemeBackground';
 
 interface ChatSettingsModalProps {
@@ -21,7 +22,7 @@ export function ChatSettingsModal({
   onOpenVaultSettings,
   onPromptSetVaultPin,
 }: ChatSettingsModalProps) {
-  const { currentUser, updateChatSettings, toggleLockChat } = useApp();
+  const { currentUser, updateChatSettings, toggleLockChat, toggleChatBroadcastMode } = useApp();
   const [category, setCategory] = useState<ChatThemeCategory>('All');
   const [groupName, setGroupName] = useState(chat?.group_name || '');
   const [groupDesc, setGroupDesc] = useState(chat?.group_description || '');
@@ -31,6 +32,7 @@ export function ChatSettingsModal({
   const isAdmin = chat.admins?.includes(currentUser.id);
   const canEditGroup = chat.is_group && (!chat.restrict_group_info || isAdmin);
   const isLocked = chat.locked_by?.includes(currentUser.id);
+  const isBroadcastMode = isChatBroadcastMode(chat);
 
   const categories: ChatThemeCategory[] = ['All', 'Live', 'Punch Board', 'Classic'];
   const filteredThemes = CHAT_THEMES.filter(
@@ -130,20 +132,42 @@ export function ChatSettingsModal({
               )}
 
               {isAdmin && (
-                <label className="flex items-center justify-between pt-2 border-t border-white/5 cursor-pointer">
-                  <span className="flex items-center gap-2 text-xs text-zinc-300">
-                    <Shield className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Restrict editing group info to admins only</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={chat.restrict_group_info}
-                    onChange={(e) =>
-                      updateChatSettings(chat.id, { restrict_group_info: e.target.checked })
-                    }
-                    className="accent-fuchsia-500 w-4 h-4"
-                  />
-                </label>
+                <div className="space-y-2.5 pt-2 border-t border-white/5">
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="flex items-center gap-2 text-xs text-zinc-300">
+                      <Shield className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Restrict editing group info to admins only</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={chat.restrict_group_info}
+                      onChange={(e) =>
+                        updateChatSettings(chat.id, { restrict_group_info: e.target.checked })
+                      }
+                      className="accent-fuchsia-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <label className="flex items-start justify-between gap-3 pt-2 border-t border-white/5 cursor-pointer">
+                    <span className="flex items-start gap-2 text-xs text-zinc-200 min-w-0">
+                      <Megaphone className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>
+                        <span className="font-semibold block">Announcement Broadcast Mode</span>
+                        <span className="text-[11px] text-zinc-400 block mt-0.5">
+                          Only channel admins can post updates. Members can react, vote in polls, and reply in comments.
+                        </span>
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={isBroadcastMode}
+                      onChange={(e) =>
+                        toggleChatBroadcastMode(chat.id, e.target.checked, chat.nicknames)
+                      }
+                      className="accent-emerald-500 w-4 h-4 shrink-0 mt-0.5"
+                    />
+                  </label>
+                </div>
               )}
             </div>
           )}

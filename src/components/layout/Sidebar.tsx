@@ -6,6 +6,7 @@ import {
   Hourglass,
   Inbox,
   Lock,
+  Megaphone,
   Phone,
   Pin,
   Search,
@@ -22,7 +23,11 @@ import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/av
 import { getChatStreakStatus } from '../../services/streakService';
 import { verifyPinOrSecretCode } from '../../services/vaultCrypto';
 import { BlinkFeed } from '../blinks/BlinkFeed';
-import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import {
+  getChatVerificationTier,
+  isChatBroadcastMode,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SidebarProps {
@@ -473,6 +478,11 @@ export function Sidebar({
                           tier={getChatVerificationTier(chat, usersById, currentUser?.id)}
                           size="xs"
                         />
+                        {isChatBroadcastMode(chat) && (
+                          <span title="Announcement Broadcast Channel" className="inline-flex shrink-0">
+                            <Megaphone className="w-3 h-3 text-sky-400 shrink-0" />
+                          </span>
+                        )}
                         {isLocked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                         {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
                         {streakStatus && streakStatus.count > 0 && (

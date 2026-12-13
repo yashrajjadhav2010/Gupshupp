@@ -28,7 +28,11 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
-import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import {
+  getUserVerificationTier,
+  isElevatedVerificationTier,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 
 interface UserProfileModalProps {
   userId: string | null;
@@ -315,7 +319,7 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
               <VerificationBadge
                 tier={getUserVerificationTier(user)}
                 size="sm"
-                showLabel={getUserVerificationTier(user) === 'official'}
+                showLabel={isElevatedVerificationTier(getUserVerificationTier(user))}
               />
             </div>
 

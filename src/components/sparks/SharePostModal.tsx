@@ -3,7 +3,11 @@ import { Check, Loader2, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { SparkPost } from '../../types';
-import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import {
+  canUserPostToChannel,
+  getChatVerificationTier,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 
 interface SharePostModalProps {
   spark: SparkPost | null;
@@ -78,13 +82,15 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
               ? c.group_avatar || getGroupAvatarFallback(name)
               : other?.avatar_url || getUserAvatarFallback(other?.handle || 'u');
             const picked = selectedIds.includes(c.id);
+            const canPost = canUserPostToChannel(c, currentUser.id);
 
             return (
               <button
                 key={c.id}
                 type="button"
-                onClick={() => toggle(c.id)}
-                className={`w-full min-h-[52px] flex items-center justify-between gap-3 p-2.5 rounded-2xl border active:scale-[0.99] transition-all ${
+                disabled={!canPost}
+                onClick={() => canPost && toggle(c.id)}
+                className={`w-full min-h-[52px] flex items-center justify-between gap-3 p-2.5 rounded-2xl border active:scale-[0.99] transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
                   picked
                     ? 'bg-violet-600/20 border-violet-500/50'
                     : 'bg-[#0c0e14] border-white/5'
@@ -105,13 +111,19 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
                     />
                   </span>
                 </div>
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 ${
-                    picked ? 'bg-fuchsia-600 border-fuchsia-400 text-white' : 'border-white/20'
-                  }`}
-                >
-                  {picked && <Check className="w-3 h-3" />}
-                </span>
+                {!canPost ? (
+                  <span className="text-[11px] font-semibold text-zinc-400 shrink-0">
+                    Admins only
+                  </span>
+                ) : (
+                  <span
+                    className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 ${
+                      picked ? 'bg-fuchsia-600 border-fuchsia-400 text-white' : 'border-white/20'
+                    }`}
+                  >
+                    {picked && <Check className="w-3 h-3" />}
+                  </span>
+                )}
               </button>
             );
           })}

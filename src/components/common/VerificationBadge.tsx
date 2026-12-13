@@ -2,15 +2,67 @@ import React from 'react';
 import { BadgeCheck } from 'lucide-react';
 import { Chat, UserProfile } from '../../types';
 
-export type VerificationTier = 'none' | 'verified' | 'official';
+export type VerificationTier = 'none' | 'verified' | 'official' | 'gupshup';
 
+export const GUPSHUP_BADGE_MARKER = 'GupShup Official';
 export const OFFICIAL_BADGE_MARKER = 'Official Channel';
 export const OFFICIAL_CHAT_KEY = '__official_channel__';
+export const GUPSHUP_CHAT_VALUE = 'gupshup';
+export const BROADCAST_CHAT_KEY = '__broadcast_mode__';
+
+export function isElevatedVerificationTier(tier: VerificationTier): boolean {
+  return tier === 'official' || tier === 'gupshup';
+}
+
+export function isChatOfficialChannel(
+  chat?: Pick<Chat, 'is_group' | 'nicknames'> | null
+): boolean {
+  const value = chat?.nicknames?.[OFFICIAL_CHAT_KEY];
+  return Boolean(chat?.is_group && (value === '1' || value === GUPSHUP_CHAT_VALUE));
+}
+
+export function isChatGupShupOfficial(
+  chat?: Pick<Chat, 'is_group' | 'nicknames'> | null
+): boolean {
+  return Boolean(chat?.is_group && chat.nicknames?.[OFFICIAL_CHAT_KEY] === GUPSHUP_CHAT_VALUE);
+}
+
+export function isChatBroadcastMode(
+  chat?: Pick<Chat, 'is_group' | 'nicknames'> | null
+): boolean {
+  return Boolean(chat?.is_group && chat.nicknames?.[BROADCAST_CHAT_KEY] === '1');
+}
+
+export function isChatAdmin(
+  chat?: Pick<Chat, 'is_group' | 'admins'> | null,
+  userId?: string | null
+): boolean {
+  if (!chat?.is_group || !userId) return false;
+  return Boolean(chat.admins?.includes(userId));
+}
+
+export function canUserPostToChannel(
+  chat?: Pick<Chat, 'is_group' | 'admins' | 'nicknames'> | null,
+  userId?: string | null
+): boolean {
+  if (!isChatBroadcastMode(chat)) return true;
+  return isChatAdmin(chat, userId);
+}
+
+export function isChannelCommentMessage(msg?: {
+  reply_to_id?: string | null;
+  media_meta?: Record<string, any> | null;
+} | null): boolean {
+  return Boolean(msg?.media_meta?.isChannelComment && msg?.reply_to_id);
+}
 
 export function getUserVerificationTier(
   user?: { is_verified?: boolean; badges?: string[] } | null
 ): VerificationTier {
   if (!user) return 'none';
+  if (Array.isArray(user.badges) && user.badges.includes(GUPSHUP_BADGE_MARKER)) {
+    return 'gupshup';
+  }
   if (Array.isArray(user.badges) && user.badges.includes(OFFICIAL_BADGE_MARKER)) {
     return 'official';
   }
@@ -26,7 +78,9 @@ export function getChatVerificationTier(
   currentUserId?: string
 ): VerificationTier {
   if (chat.is_group) {
-    return chat.nicknames?.[OFFICIAL_CHAT_KEY] === '1' ? 'official' : 'none';
+    const channelVal = chat.nicknames?.[OFFICIAL_CHAT_KEY];
+    if (channelVal === GUPSHUP_CHAT_VALUE) return 'gupshup';
+    return channelVal === '1' ? 'official' : 'none';
   }
   const otherId = chat.participants.find((id) => id !== currentUserId) || '';
   return getUserVerificationTier(otherId ? usersById[otherId] : null);
@@ -52,12 +106,60 @@ export function VerificationBadge({
   showLabel = false,
   className = '',
 }: VerificationBadgeProps) {
+  const uid = React.useId().replace(/:/g, '');
+
   if (tier === 'none') return null;
 
   const iconSize = SIZE_CLASSES[size];
+  const emeraldGradId = `gupshupOfficialEmerald_${uid}`;
+  const brandGradId = `gupshupBrandSeal_${uid}`;
 
-  const uid = React.useId().replace(/:/g, '');
-  const gradId = `gupshupOfficialEmerald_${uid}`;
+  if (tier === 'gupshup') {
+    return (
+      <span
+        title="GupShup Official"
+        aria-label="GupShup Official"
+        className={`inline-flex items-center shrink-0 align-middle ${className}`}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className={`${iconSize} shrink-0 drop-shadow-[0_0_5px_rgba(168,85,247,0.5)]`}
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={brandGradId} x1="15%" y1="10%" x2="88%" y2="92%">
+              <stop offset="0%" stopColor="#F0ABFC" />
+              <stop offset="42%" stopColor="#A855F7" />
+              <stop offset="100%" stopColor="#4F46E5" />
+            </linearGradient>
+          </defs>
+          {/* Precision 8-lobe scalloped verification seal */}
+          <path
+            fill={`url(#${brandGradId})`}
+            d="M8.71 4.05A3.6 3.6 0 0 1 15.29 4.05A3.6 3.6 0 0 1 19.95 8.71A3.6 3.6 0 0 1 19.95 15.29A3.6 3.6 0 0 1 15.29 19.95A3.6 3.6 0 0 1 8.71 19.95A3.6 3.6 0 0 1 4.05 15.29A3.6 3.6 0 0 1 4.05 8.71A3.6 3.6 0 0 1 8.71 4.05Z"
+          />
+          {/* Subtle inner metallic halo ring */}
+          <circle
+            cx="12"
+            cy="12"
+            r="7.35"
+            fill="none"
+            stroke="rgba(255,255,255,0.32)"
+            strokeWidth="0.85"
+          />
+          {/* Crisp classic verification tick */}
+          <path
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="2.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M8.6 12.15l2.25 2.25 4.65-4.9"
+          />
+        </svg>
+      </span>
+    );
+  }
 
   if (tier === 'official') {
     return (
@@ -72,14 +174,14 @@ export function VerificationBadge({
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={emeraldGradId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#6EE7B7" />
               <stop offset="50%" stopColor="#10B981" />
               <stop offset="100%" stopColor="#047857" />
             </linearGradient>
           </defs>
           <path
-            fill={`url(#${gradId})`}
+            fill={`url(#${emeraldGradId})`}
             d="M12 1.75L4 5v5.75c0 5.3 3.42 10.15 8 11.5 4.58-1.35 8-6.2 8-11.5V5l-8-3.25z"
           />
           <path

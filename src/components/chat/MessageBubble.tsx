@@ -7,6 +7,7 @@ import {
   EyeOff,
   Flame,
   Heart,
+  MessageSquare,
   Pause,
   Play,
   Reply,
@@ -45,7 +46,10 @@ interface MessageBubbleProps {
   theme: ChatTheme;
   usersById: Record<string, UserProfile>;
   isHighlighted?: boolean;
+  isBroadcastChannel?: boolean;
+  commentCount?: number;
   onReply: (msg: Message) => void;
+  onOpenComments?: (msg: Message) => void;
   onJumpToMessage: (messageId: string) => void;
   onOpenReactionWheel: (msg: Message) => void;
   onQuickHeart: (msg: Message) => void;
@@ -132,8 +136,11 @@ export function MessageBubble({
   currentUserId,
   theme,
   usersById,
-  isHighlighted,
+  isHighlighted = false,
+  isBroadcastChannel = false,
+  commentCount = 0,
   onReply,
+  onOpenComments,
   onJumpToMessage,
   onOpenReactionWheel,
   onQuickHeart,
@@ -207,7 +214,11 @@ export function MessageBubble({
       longPressTimer.current = null;
     }
     if (swipeOffset > 45) {
-      onReply(message);
+      if (isBroadcastChannel && onOpenComments) {
+        onOpenComments(message);
+      } else {
+        onReply(message);
+      }
       setSwipeOffset(0);
       return;
     }
@@ -308,11 +319,19 @@ export function MessageBubble({
               </button>
               <button
                 type="button"
-                onClick={() => onReply(message)}
-                title="Reply"
+                onClick={() =>
+                  isBroadcastChannel && onOpenComments
+                    ? onOpenComments(message)
+                    : onReply(message)
+                }
+                title={isBroadcastChannel ? 'Comments' : 'Reply'}
                 className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
               >
-                <Reply className="w-3.5 h-3.5" />
+                {isBroadcastChannel ? (
+                  <MessageSquare className="w-3.5 h-3.5" />
+                ) : (
+                  <Reply className="w-3.5 h-3.5" />
+                )}
               </button>
             </div>
           )}
@@ -516,11 +535,19 @@ export function MessageBubble({
               </button>
               <button
                 type="button"
-                onClick={() => onReply(message)}
-                title="Reply"
+                onClick={() =>
+                  isBroadcastChannel && onOpenComments
+                    ? onOpenComments(message)
+                    : onReply(message)
+                }
+                title={isBroadcastChannel ? 'Comments' : 'Reply'}
                 className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
               >
-                <Reply className="w-3.5 h-3.5" />
+                {isBroadcastChannel ? (
+                  <MessageSquare className="w-3.5 h-3.5" />
+                ) : (
+                  <Reply className="w-3.5 h-3.5" />
+                )}
               </button>
             </div>
           )}
@@ -596,6 +623,22 @@ export function MessageBubble({
               );
             })}
           </div>
+        )}
+
+        {/* Broadcast Channel Post Comments Trigger */}
+        {isBroadcastChannel && !message.is_deleted && onOpenComments && (
+          <button
+            type="button"
+            onClick={() => onOpenComments(message)}
+            className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-500/35 text-[11px] font-semibold text-zinc-200 hover:text-emerald-200 transition-colors"
+          >
+            <MessageSquare className="w-3 h-3 text-emerald-400 shrink-0" />
+            <span className="font-mono-num">
+              {commentCount > 0
+                ? `${commentCount} comment${commentCount === 1 ? '' : 's'}`
+                : 'Comment'}
+            </span>
+          </button>
         )}
 
         {/* Timestamp & Read Receipts */}
