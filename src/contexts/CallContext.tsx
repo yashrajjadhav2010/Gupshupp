@@ -20,6 +20,10 @@ import { useApp } from './AppContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getUserAvatarFallback } from '../services/avatarService';
 import {
+  RelayAudioTransport,
+  unlockCallAudioElements,
+} from '../services/audioRelayService';
+import {
   playCallConnectedTone,
   playCallEndedTone,
   showBrowserNotification,
@@ -163,6 +167,11 @@ export function CallProvider({
   const midConnectRestartTimerRef = useRef<number | null>(null);
   const audioLevelFrameRef = useRef<number | null>(null);
   const meterAudioCtxRef = useRef<AudioContext | null>(null);
+  const meterClonedTracksRef = useRef<MediaStreamTrack[]>([]);
+  const playbackAudioCtxRef = useRef<AudioContext | null>(null);
+  const relayTransportRef = useRef<RelayAudioTransport | null>(null);
+  const relayActiveForCallRef = useRef<string | null>(null);
+  const statsMonitorTimerRef = useRef<number | null>(null);
   const endedDismissTimerRef = useRef<number | null>(null);
 
   const speakerSupported = useMemo(() => {
@@ -280,6 +289,14 @@ export function CallProvider({
       window.cancelAnimationFrame(audioLevelFrameRef.current);
       audioLevelFrameRef.current = null;
     }
+    for (const t of meterClonedTracksRef.current) {
+      try {
+        t.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    meterClonedTracksRef.current = [];
     if (meterAudioCtxRef.current) {
       meterAudioCtxRef.current.close().catch(() => {});
       meterAudioCtxRef.current = null;
@@ -299,11 +316,18 @@ export function CallProvider({
 
       try {
         const ctx = new Ctx();
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
         meterAudioCtxRef.current = ctx;
 
         const createAnalyser = (stream: MediaStream | null) => {
           if (!stream || stream.getAudioTracks().length === 0) return null;
-          const src = ctx.createMediaStreamSource(stream);
+          // Clone tracks so Web Audio AnalyserNode never interferes with <audio> or RTCPeerConnection sinks
+          const clonedTracks = stream.getAudioTracks().map((t) => t.clone());
+          meterClonedTracksRef.current.push(...clonedTracks);
+          const clonedStream = new MediaStream(clonedTracks);
+          const src = ctx.createMediaStreamSource(clonedStream);
           const analyser = ctx.createAnalyser();
           analyser.fftSize = 128;
           src.connect(analyser);
@@ -436,6 +460,15 @@ export function CallProvider({
       window.clearTimeout(midConnectRestartTimerRef.current);
       midConnectRestartTimerRef.current = null;
     }
+    if (statsMonitorTimerRef.current !== null) {
+      window.clearInterval(statsMonitorTimerRef.current);
+      statsMonitorTimerRef.current = null;
+    }
+    if (relayTransportRef.current) {
+      relayTransportRef.current.stop();
+      relayTransportRef.current = null;
+    }
+    relayActiveForCallRef.current = null;
     iceRestartAttemptedRef.current = false;
     connectedTonePlayedForCallRef.current = null;
     pendingIceRef.current = [];
@@ -478,10 +511,10 @@ export function CallProvider({
 
   const primeRemoteAudioPlayback = useCallback(() => {
     const audioEl = remoteAudioRef.current;
-    if (!audioEl) return;
-    audioEl.muted = false;
-    audioEl.volume = 1;
-    if (audioEl.srcObject) {
+    playbackAudioCtxRef.current = unlockCallAudioElements(audioEl, playbackAudioCtxRef.current);
+    if (audioEl && audioEl.srcObject) {
+      audioEl.muted = false;
+      audioEl.volume = 1;
       audioEl
         .play()
         .then(() => setAudioPlaybackBlocked(false))
@@ -491,6 +524,7 @@ export function CallProvider({
 
   const resumeRemoteAudio = useCallback(() => {
     const audioEl = remoteAudioRef.current;
+    playbackAudioCtxRef.current = unlockCallAudioElements(audioEl, playbackAudioCtxRef.current);
     if (!audioEl) return;
     audioEl.muted = false;
     audioEl.volume = 1;
@@ -573,6 +607,83 @@ export function CallProvider({
     }
   }, []);
 
+  const activateRelayMode = useCallback(
+    (callId: string, notifyPeer: boolean) => {
+      const cur = activeCallRef.current;
+      const localStream = localStreamRef.current;
+      if (!cur || cur.callId !== callId || !localStream) return;
+      if (relayActiveForCallRef.current === callId) return;
+      relayActiveForCallRef.current = callId;
+
+      if (connectTimeoutRef.current !== null) {
+        window.clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
+      }
+      if (midConnectRestartTimerRef.current !== null) {
+        window.clearTimeout(midConnectRestartTimerRef.current);
+        midConnectRestartTimerRef.current = null;
+      }
+      if (disconnectCleanupTimerRef.current !== null) {
+        window.clearTimeout(disconnectCleanupTimerRef.current);
+        disconnectCleanupTimerRef.current = null;
+      }
+      if (statsMonitorTimerRef.current !== null) {
+        window.clearInterval(statsMonitorTimerRef.current);
+        statsMonitorTimerRef.current = null;
+      }
+
+      // Close stagnant P2P connection so audio never doubles if ICE wakes up later
+      if (pcRef.current) {
+        try {
+          pcRef.current.onicecandidate = null;
+          pcRef.current.ontrack = null;
+          pcRef.current.oniceconnectionstatechange = null;
+          pcRef.current.onconnectionstatechange = null;
+          pcRef.current.close();
+        } catch {
+          // Ignore
+        }
+        pcRef.current = null;
+      }
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = null;
+      }
+      stopAudioMeter();
+
+      if (notifyPeer) {
+        emitPeerSignal(cur.peer.id, 'call:relay-mode', { callId, active: true });
+      }
+
+      const transport = new RelayAudioTransport();
+      const initiallyMuted = localStream.getAudioTracks().every((t) => !t.enabled);
+      transport.setMuted(initiallyMuted);
+      relayTransportRef.current = transport;
+      playbackAudioCtxRef.current = transport.start(
+        localStream,
+        playbackAudioCtxRef.current,
+        (frame, localLvl) => {
+          setLocalAudioLevel(localLvl);
+          emitPeerSignal(cur.peer.id, 'call:relay-audio', { callId, frame });
+        },
+        (remoteLvl) => {
+          setRemoteAudioLevel(remoteLvl);
+        }
+      );
+
+      setAudioPlaybackBlocked(false);
+      setActiveCall((prev) =>
+        prev && prev.callId === callId
+          ? { ...prev, stage: 'active', status: 'active', connectionMode: 'relay' }
+          : prev
+      );
+      if (connectedTonePlayedForCallRef.current !== callId) {
+        connectedTonePlayedForCallRef.current = callId;
+        playCallConnectedTone(soundEnabledRef.current);
+      }
+    },
+    [emitPeerSignal, stopAudioMeter]
+  );
+
   const setupPeerConnection = useCallback(
     (callId: string, isCaller: boolean): RTCPeerConnection => {
       if (pcRef.current) {
@@ -581,6 +692,10 @@ export function CallProvider({
         } catch {
           // Ignore
         }
+      }
+      if (statsMonitorTimerRef.current !== null) {
+        window.clearInterval(statsMonitorTimerRef.current);
+        statsMonitorTimerRef.current = null;
       }
 
       const pc = new RTCPeerConnection({
@@ -593,10 +708,28 @@ export function CallProvider({
 
       const localStream = localStreamRef.current;
       if (localStream) {
-        localStream.getTracks().forEach((track) => {
+        localStream.getAudioTracks().forEach((track) => {
+          track.enabled = true;
           pc.addTrack(track, localStream);
         });
       }
+
+      const ensureRemoteAudioPlaying = () => {
+        const audioEl = remoteAudioRef.current;
+        const stream = remoteStreamRef.current;
+        if (!audioEl || !stream) return;
+        if (audioEl.srcObject !== stream) {
+          audioEl.srcObject = stream;
+        }
+        audioEl.muted = false;
+        audioEl.volume = 1;
+        audioEl
+          .play()
+          .then(() => setAudioPlaybackBlocked(false))
+          .catch(() => {
+            setAudioPlaybackBlocked(true);
+          });
+      };
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
@@ -615,59 +748,40 @@ export function CallProvider({
             ? event.streams[0]
             : new MediaStream([event.track]);
         remoteStreamRef.current = remoteStream;
-
-        const audioEl = remoteAudioRef.current;
-        if (audioEl) {
-          audioEl.srcObject = remoteStream;
-          audioEl.muted = false;
-          audioEl.volume = 1;
-          audioEl
-            .play()
-            .then(() => setAudioPlaybackBlocked(false))
-            .catch(() => {
-              setAudioPlaybackBlocked(true);
-            });
-        }
+        ensureRemoteAudioPlaying();
         startAudioMeter(localStreamRef.current, remoteStream);
       };
 
-      const handleConnectivityFailure = () => {
+      // Monitor WebRTC media packets; auto-switch to zero-cost relay if ICE stalls or media stays at 0 bytes
+      let zeroMediaTicks = 0;
+      statsMonitorTimerRef.current = window.setInterval(async () => {
+        if (pcRef.current !== pc || relayActiveForCallRef.current === callId) return;
         const cur = activeCallRef.current;
         if (!cur || cur.callId !== callId) return;
-        const msg =
-          'Direct peer-to-peer audio could not be established (blocked by firewall/NAT without relay).';
-        setCallError(msg);
-        if (callTransportRef.current === 'realtime') {
-          emitPeerSignal(cur.peer.id, 'call:end', {
-            callId,
-            failed: true,
-            reason: msg,
+        if (!['connected', 'completed'].includes(pc.iceConnectionState)) return;
+        try {
+          const stats = await pc.getStats();
+          let bytesIn = 0;
+          let bytesOut = 0;
+          stats.forEach((report) => {
+            if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+              bytesIn += Number(report.bytesReceived || 0);
+            } else if (report.type === 'outbound-rtp' && report.kind === 'audio') {
+              bytesOut += Number(report.bytesSent || 0);
+            }
           });
-          const endedAt = new Date().toISOString();
-          recordLocalRealtimeLog({
-            id: cur.callId,
-            caller_id: cur.callerId,
-            callee_id: cur.calleeId,
-            chat_id: cur.chatId ?? null,
-            status: 'failed',
-            ended_reason: msg,
-            started_at: cur.startedAt,
-            answered_at: cur.answeredAt ?? null,
-            ended_at: endedAt,
-            duration_sec: 0,
-            created_at: cur.startedAt,
-          });
-          cleanupPeerAndMedia();
-          activeCallRef.current = null;
-          setActiveCall(null);
-        } else {
-          socketRef.current?.emit('call:end', {
-            callId,
-            failed: true,
-            reason: msg,
-          });
+          if (bytesIn === 0 && bytesOut === 0) {
+            zeroMediaTicks += 1;
+            if (zeroMediaTicks >= 4) {
+              activateRelayMode(callId, true);
+            }
+          } else {
+            zeroMediaTicks = 0;
+          }
+        } catch {
+          // Ignore getStats errors
         }
-      };
+      }, 1500);
 
       if (isCaller) {
         midConnectRestartTimerRef.current = window.setTimeout(() => {
@@ -676,6 +790,7 @@ export function CallProvider({
             cur &&
             cur.callId === callId &&
             pcRef.current === pc &&
+            relayActiveForCallRef.current !== callId &&
             !iceRestartAttemptedRef.current &&
             !['connected', 'completed'].includes(pc.iceConnectionState) &&
             pc.connectionState !== 'connected'
@@ -698,26 +813,28 @@ export function CallProvider({
               // Ignore
             }
           }
-        }, 9_500);
+        }, 4_500);
       }
 
+      // If direct P2P cannot connect within 8.5s (e.g. symmetric NAT/CGNAT), switch seamlessly to relay audio
       connectTimeoutRef.current = window.setTimeout(() => {
         const cur = activeCallRef.current;
         if (
           cur &&
           cur.callId === callId &&
           pcRef.current === pc &&
+          relayActiveForCallRef.current !== callId &&
           !['connected', 'completed'].includes(pc.iceConnectionState) &&
           pc.connectionState !== 'connected'
         ) {
-          handleConnectivityFailure();
+          activateRelayMode(callId, true);
         }
-      }, 20_000);
+      }, 8_500);
 
       pc.oniceconnectionstatechange = () => {
         const state = pc.iceConnectionState;
         const cur = activeCallRef.current;
-        if (!cur || cur.callId !== callId) return;
+        if (!cur || cur.callId !== callId || relayActiveForCallRef.current === callId) return;
 
         if (state === 'connected' || state === 'completed') {
           if (connectTimeoutRef.current !== null) {
@@ -732,8 +849,11 @@ export function CallProvider({
             window.clearTimeout(disconnectCleanupTimerRef.current);
             disconnectCleanupTimerRef.current = null;
           }
+          ensureRemoteAudioPlaying();
           setActiveCall((prev) =>
-            prev && prev.callId === callId ? { ...prev, stage: 'active', status: 'active' } : prev
+            prev && prev.callId === callId
+              ? { ...prev, stage: 'active', status: 'active', connectionMode: 'p2p' }
+              : prev
           );
           if (connectedTonePlayedForCallRef.current !== callId) {
             connectedTonePlayedForCallRef.current = callId;
@@ -765,39 +885,21 @@ export function CallProvider({
           if (disconnectCleanupTimerRef.current === null) {
             disconnectCleanupTimerRef.current = window.setTimeout(() => {
               if (
-                pcRef.current &&
-                ['disconnected', 'failed', 'closed'].includes(pcRef.current.iceConnectionState)
+                pcRef.current === pc &&
+                relayActiveForCallRef.current !== callId &&
+                ['disconnected', 'failed', 'closed'].includes(pc.iceConnectionState)
               ) {
-                handleConnectivityFailure();
+                activateRelayMode(callId, true);
               }
-            }, 9000);
+            }, 5000);
           }
         } else if (state === 'failed') {
-          if (!iceRestartAttemptedRef.current && isCaller) {
-            iceRestartAttemptedRef.current = true;
-            try {
-              pc.restartIce();
-              pc.createOffer({ iceRestart: true })
-                .then((offer) => pc.setLocalDescription(offer))
-                .then(() => {
-                  if (pc.localDescription) {
-                    emitPeerSignal(cur.peer.id, 'webrtc:offer', {
-                      callId,
-                      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
-                    });
-                  }
-                })
-                .catch(handleConnectivityFailure);
-            } catch {
-              handleConnectivityFailure();
-            }
-          } else {
-            handleConnectivityFailure();
-          }
+          activateRelayMode(callId, true);
         }
       };
 
       pc.onconnectionstatechange = () => {
+        if (relayActiveForCallRef.current === callId) return;
         if (pc.connectionState === 'connected') {
           if (connectTimeoutRef.current !== null) {
             window.clearTimeout(connectTimeoutRef.current);
@@ -807,19 +909,24 @@ export function CallProvider({
             window.clearTimeout(midConnectRestartTimerRef.current);
             midConnectRestartTimerRef.current = null;
           }
+          ensureRemoteAudioPlaying();
           setActiveCall((prev) =>
-            prev && prev.callId === callId ? { ...prev, stage: 'active', status: 'active' } : prev
+            prev && prev.callId === callId
+              ? { ...prev, stage: 'active', status: 'active', connectionMode: 'p2p' }
+              : prev
           );
           if (connectedTonePlayedForCallRef.current !== callId) {
             connectedTonePlayedForCallRef.current = callId;
             playCallConnectedTone(soundEnabledRef.current);
           }
+        } else if (pc.connectionState === 'failed') {
+          activateRelayMode(callId, true);
         }
       };
 
       return pc;
     },
-    [cleanupPeerAndMedia, emitPeerSignal, recordLocalRealtimeLog, startAudioMeter]
+    [activateRelayMode, emitPeerSignal, startAudioMeter]
   );
 
   // Manage live call duration counter
@@ -847,6 +954,7 @@ export function CallProvider({
   const refreshCallHistoryRef = useRef(refreshCallHistory);
   const cleanupPeerAndMediaRef = useRef(cleanupPeerAndMedia);
   const resolveCallAuthTokenRef = useRef(resolveCallAuthToken);
+  const activateRelayModeRef = useRef(activateRelayMode);
 
   useEffect(() => {
     acquireMicrophoneRef.current = acquireMicrophone;
@@ -855,8 +963,10 @@ export function CallProvider({
     refreshCallHistoryRef.current = refreshCallHistory;
     cleanupPeerAndMediaRef.current = cleanupPeerAndMedia;
     resolveCallAuthTokenRef.current = resolveCallAuthToken;
+    activateRelayModeRef.current = activateRelayMode;
   }, [
     acquireMicrophone,
+    activateRelayMode,
     cleanupPeerAndMedia,
     flushPendingIce,
     refreshCallHistory,
@@ -1045,6 +1155,11 @@ export function CallProvider({
             pcRef.current ||
             setupPeerConnectionRef.current(cur.callId, cur.direction === 'outgoing');
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          pc.getTransceivers().forEach((tr) => {
+            if (tr.receiver.track?.kind === 'audio' && tr.direction !== 'sendrecv') {
+              tr.direction = 'sendrecv';
+            }
+          });
           await flushPendingIceRef.current(pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -1123,6 +1238,23 @@ export function CallProvider({
         });
       } catch {
         // Ignore renegotiation error
+      }
+    });
+
+    socket.on('call:relay-mode', (payload: { callId: string; active?: boolean }) => {
+      const cur = activeCallRef.current;
+      if (cur && cur.callId === payload.callId && payload.active) {
+        activateRelayModeRef.current(cur.callId, false);
+      }
+    });
+
+    socket.on('call:relay-audio', (payload: { callId: string; frame?: string }) => {
+      const cur = activeCallRef.current;
+      if (cur && cur.callId === payload.callId && payload.frame) {
+        if (relayActiveForCallRef.current !== cur.callId) {
+          activateRelayModeRef.current(cur.callId, false);
+        }
+        relayTransportRef.current?.playIncomingFrame(payload.frame);
       }
     });
 
@@ -1450,6 +1582,11 @@ export function CallProvider({
             pcRef.current ||
             setupPeerConnectionRef.current(cur.callId, cur.direction === 'outgoing');
           await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          pc.getTransceivers().forEach((tr) => {
+            if (tr.receiver.track?.kind === 'audio' && tr.direction !== 'sendrecv') {
+              tr.direction = 'sendrecv';
+            }
+          });
           await flushPendingIceRef.current(pc);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -1576,6 +1713,38 @@ export function CallProvider({
             isFailed ? 'failed' : isMissed ? 'missed' : 'ended',
             typeof payload?.reason === 'string' ? payload.reason : 'Call ended'
           );
+        }
+      })
+      .on('broadcast', { event: 'call:relay-mode' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          callTransportRef.current === 'realtime' &&
+          cur.callId === callId &&
+          fromUserId === cur.peer.id &&
+          payload?.active
+        ) {
+          activateRelayModeRef.current(cur.callId, false);
+        }
+      })
+      .on('broadcast', { event: 'call:relay-audio' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const frame = typeof payload?.frame === 'string' ? payload.frame : '';
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          callTransportRef.current === 'realtime' &&
+          cur.callId === callId &&
+          fromUserId === cur.peer.id &&
+          frame
+        ) {
+          if (relayActiveForCallRef.current !== cur.callId) {
+            activateRelayModeRef.current(cur.callId, false);
+          }
+          relayTransportRef.current?.playIncomingFrame(frame);
         }
       })
       .subscribe();
@@ -2068,6 +2237,10 @@ export function CallProvider({
     stream.getAudioTracks().forEach((track) => {
       track.enabled = !nextMuted;
     });
+    relayTransportRef.current?.setMuted(nextMuted);
+    if (nextMuted) {
+      setLocalAudioLevel(0);
+    }
     setIsMuted(nextMuted);
     emitPeerSignal(cur.peer.id, 'call:mute-state', {
       callId: cur.callId,

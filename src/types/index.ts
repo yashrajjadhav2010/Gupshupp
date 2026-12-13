@@ -368,6 +368,7 @@ export interface ActiveCallSession {
   peer: CallParticipantInfo;
   status: CallStatus;
   stage: CallUiStage;
+  connectionMode?: 'p2p' | 'relay';
   startedAt: string;
   answeredAt?: string | null;
   endedReason?: string | null;

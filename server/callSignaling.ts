@@ -1065,6 +1065,33 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
       });
     });
 
+    // 8b. Zero-cost transient audio relay fallback when direct P2P UDP is blocked by symmetric NAT/firewalls
+    socket.on('call:relay-mode', (payload: { callId?: unknown; active?: unknown }) => {
+      const callId = typeof payload?.callId === 'string' ? payload.callId.trim() : '';
+      const call = activeCalls.get(callId);
+      if (!call || (call.callerId !== userId && call.calleeId !== userId)) return;
+      const peerId = call.callerId === userId ? call.calleeId : call.callerId;
+      emitToUser(peerId, 'call:relay-mode', {
+        callId,
+        fromUserId: userId,
+        active: Boolean(payload?.active),
+      });
+    });
+
+    socket.on('call:relay-audio', (payload: { callId?: unknown; frame?: unknown }) => {
+      const callId = typeof payload?.callId === 'string' ? payload.callId.trim() : '';
+      const call = activeCalls.get(callId);
+      if (!call || (call.callerId !== userId && call.calleeId !== userId)) return;
+      const frame = typeof payload?.frame === 'string' ? payload.frame : '';
+      if (!frame || frame.length > 12_288) return;
+      const peerId = call.callerId === userId ? call.calleeId : call.callerId;
+      emitToUser(peerId, 'call:relay-audio', {
+        callId,
+        fromUserId: userId,
+        frame,
+      });
+    });
+
     // 9. Disconnect cleanup with short grace window for brief refreshes/network drops
     socket.on('disconnect', () => {
       socketTokens.delete(socket.id);

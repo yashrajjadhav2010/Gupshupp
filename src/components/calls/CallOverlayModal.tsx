@@ -212,7 +212,14 @@ export function CallOverlayModal() {
                         : 'text-fuchsia-400'
                     }`}
                   />
-                  <span>GupShup Voice</span>
+                  <span>
+                    GupShup Voice
+                    {activeCall.stage === 'active'
+                      ? activeCall.connectionMode === 'relay'
+                        ? ' · Relay'
+                        : ' · HD P2P'
+                      : ''}
+                  </span>
                 </div>
 
                 {activeCall.stage !== 'incoming_ringing' && activeCall.stage !== 'ended' && (
