@@ -30,7 +30,7 @@ interface SidebarProps {
   onOpenNotifications: () => void;
   onOpenBlinkCreator: () => void;
   onOpenBlinkViewer: (authorId: string) => void;
-  onOpenLockedVault: () => void;
+  onOpenLockedVault: (alreadyVerified?: boolean, targetChatId?: string) => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
 }
@@ -73,6 +73,7 @@ export function Sidebar({
     undoDeleteChat,
     sidebarCollapsed,
     setActiveTab,
+    vaultUnlocked,
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -203,8 +204,12 @@ export function Sidebar({
           </button>
           <button
             type="button"
-            onClick={onOpenLockedVault}
-            title="Secret Vault (PIN: 1234)"
+            onClick={() => onOpenLockedVault(false)}
+            title={
+              currentUser?.vault_pin_hash
+                ? 'Open Secret Vault'
+                : 'Secret Vault (Default PIN: 1234)'
+            }
             aria-label="Locked Vault"
             className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-zinc-300 hover:text-amber-300 active:scale-95 transition-all"
           >
@@ -268,7 +273,7 @@ export function Sidebar({
             onClick={() => {
               setSearchQuery('');
               setVaultTriggered(false);
-              onOpenLockedVault();
+              onOpenLockedVault(true);
             }}
             className="mt-2 w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-fuchsia-600/20 border border-amber-400/40 text-left hover:border-amber-300 transition-all"
           >
@@ -363,6 +368,7 @@ export function Sidebar({
             const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
             const unread = currentUser ? chat.unread_counts?.[currentUser.id] || 0 : 0;
             const isPinned = currentUser ? chat.pinned_by?.includes(currentUser.id) : false;
+            const isLocked = currentUser ? chat.locked_by?.includes(currentUser.id) : false;
             const typingUsers = typingByChat[chat.id] || [];
             const isActive = activeChatId === chat.id;
             const isSwiped = swipedChatId === chat.id;
@@ -404,12 +410,22 @@ export function Sidebar({
                       setSwipedChatId(null);
                       return;
                     }
+                    if (isLocked && !vaultUnlocked) {
+                      onOpenLockedVault(false, chat.id);
+                      return;
+                    }
                     setActiveChatId(chat.id);
                   }}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') setActiveChatId(chat.id);
+                    if (e.key === 'Enter') {
+                      if (isLocked && !vaultUnlocked) {
+                        onOpenLockedVault(false, chat.id);
+                        return;
+                      }
+                      setActiveChatId(chat.id);
+                    }
                   }}
                   className={`relative min-h-[68px] flex items-center gap-3 p-3 rounded-2xl cursor-pointer active:bg-white/[0.06] transition-all ${
                     isSwiped ? '-translate-x-20' : ''
@@ -435,6 +451,7 @@ export function Sidebar({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-white truncate flex items-center gap-1.5">
                         <span className="truncate">{title}</span>
+                        {isLocked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                         {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
                         {streakStatus && streakStatus.count > 0 && (
                           <span

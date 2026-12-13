@@ -10,6 +10,7 @@ interface ChatSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenVaultSettings: () => void;
+  onPromptSetVaultPin?: () => void;
 }
 
 export function ChatSettingsModal({
@@ -17,6 +18,7 @@ export function ChatSettingsModal({
   isOpen,
   onClose,
   onOpenVaultSettings,
+  onPromptSetVaultPin,
 }: ChatSettingsModalProps) {
   const { currentUser, updateChatSettings, toggleLockChat } = useApp();
   const [category, setCategory] = useState<ChatThemeCategory>('All');
@@ -152,7 +154,9 @@ export function ChatSettingsModal({
                 <span>{isLocked ? 'Chat Locked in Secret Vault' : 'Lock Chat in Secret Vault'}</span>
               </div>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                Hidden from main chat list until Vault PIN/secret code is entered.
+                {currentUser.vault_pin_hash
+                  ? 'Hidden from main chat list until your Vault PIN is entered.'
+                  : 'Default PIN is 1234 — or set a custom PIN in Vault Settings.'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -165,7 +169,16 @@ export function ChatSettingsModal({
               </button>
               <button
                 type="button"
-                onClick={() => toggleLockChat(chat.id)}
+                onClick={async () => {
+                  const locking = !isLocked;
+                  await toggleLockChat(chat.id);
+                  if (locking) {
+                    onClose();
+                    if (!currentUser.vault_pin_hash) {
+                      onPromptSetVaultPin?.();
+                    }
+                  }
+                }}
                 className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold ${
                   isLocked
                     ? 'bg-amber-500 text-zinc-950'

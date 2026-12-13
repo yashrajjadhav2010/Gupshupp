@@ -1131,7 +1131,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .select()
         .single();
       if (error) throw error;
-      if (data) setCurrentUser(data as UserProfile);
+      if (data) {
+        const updatedUser = data as UserProfile;
+        setCurrentUser(updatedUser);
+        setUsers((prev) => prev.map((u) => (u.id === authUserId ? updatedUser : u)));
+      }
     },
     [authUserId, currentUser, isPreviewMode]
   );

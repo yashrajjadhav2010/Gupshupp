@@ -53,6 +53,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     showChatDetails,
     setShowChatDetails,
     vaultUnlocked,
+    setVaultUnlocked,
     openOrCreateDirectChat,
   } = useApp();
 
@@ -79,10 +80,28 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
 
   // Secret Vault Modals
   const [pinPadMode, setPinPadMode] = useState<'unlock' | 'set_pin' | null>(null);
+  const [pinPadSubtitle, setPinPadSubtitle] = useState<string | undefined>(undefined);
+  const [pendingLockedChatId, setPendingLockedChatId] = useState<string | null>(null);
   const [showLockedChats, setShowLockedChats] = useState(false);
   const [showVaultSettings, setShowVaultSettings] = useState(false);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
+
+  useEffect(() => {
+    if (!activeChatId && showChatSettings) {
+      setShowChatSettings(false);
+    }
+  }, [activeChatId, showChatSettings]);
+
+  // Support "Immediate" (autoLockMinutes === 0) re-locking once user closes locked chats
+  useEffect(() => {
+    if (!vaultUnlocked || !currentUser) return;
+    if (currentUser.vault_settings?.autoLockMinutes !== 0) return;
+    const viewingLocked = Boolean(activeChat && currentUser && activeChat.locked_by?.includes(currentUser.id));
+    if (!showLockedChats && !viewingLocked && !showVaultSettings && pinPadMode === null) {
+      setVaultUnlocked(false);
+    }
+  }, [activeChat, currentUser, pinPadMode, setVaultUnlocked, showLockedChats, showVaultSettings, vaultUnlocked]);
 
   useEffect(() => {
     if (!isOwnerAdmin && showAdminPanel) {
@@ -181,10 +200,17 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     viewProfileUserId,
   ]);
 
-  const handleOpenLockedVault = () => {
-    if (vaultUnlocked) {
-      setShowLockedChats(true);
+  const handleOpenLockedVault = (alreadyVerified = false, targetChatId?: string) => {
+    if (vaultUnlocked || alreadyVerified) {
+      if (!vaultUnlocked) setVaultUnlocked(true);
+      if (targetChatId) {
+        setActiveChatId(targetChatId);
+      } else {
+        setShowLockedChats(true);
+      }
     } else {
+      setPendingLockedChatId(targetChatId || null);
+      setPinPadSubtitle(undefined);
       setPinPadMode('unlock');
     }
   };
@@ -237,6 +263,10 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                     onClose={() => setShowChatDetails(false)}
                     onOpenSettings={() => setShowChatSettings(true)}
                     onViewProfile={(uid) => setViewProfileUserId(uid)}
+                    onPromptSetVaultPin={() => {
+                      setPinPadSubtitle('Chat locked! Set a 4–6 digit PIN (or close to use default 1234).');
+                      setPinPadMode('set_pin');
+                    }}
                   />
                 )}
               </>
@@ -312,6 +342,10 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           setShowChatSettings(false);
           setShowVaultSettings(true);
         }}
+        onPromptSetVaultPin={() => {
+          setPinPadSubtitle('Chat locked! Set a 4–6 digit PIN (or close to use default 1234).');
+          setPinPadMode('set_pin');
+        }}
       />
       <EditProfileModal
         isOpen={showEditProfile}
@@ -347,12 +381,24 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       <PinPadModal
         isOpen={pinPadMode !== null}
         mode={pinPadMode || 'unlock'}
-        onClose={() => setPinPadMode(null)}
+        subtitleOverride={pinPadSubtitle}
+        onClose={() => {
+          setPinPadMode(null);
+          setPinPadSubtitle(undefined);
+          setPendingLockedChatId(null);
+        }}
         onSuccess={() => {
           const prevMode = pinPadMode;
+          const targetId = pendingLockedChatId;
           setPinPadMode(null);
+          setPinPadSubtitle(undefined);
+          setPendingLockedChatId(null);
           if (prevMode === 'unlock') {
-            setShowLockedChats(true);
+            if (targetId) {
+              setActiveChatId(targetId);
+            } else {
+              setShowLockedChats(true);
+            }
           }
         }}
       />
@@ -367,7 +413,10 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       <ChatLockSettingsModal
         isOpen={showVaultSettings}
         onClose={() => setShowVaultSettings(false)}
-        onOpenSetPin={() => setPinPadMode('set_pin')}
+        onOpenSetPin={() => {
+          setPinPadSubtitle(undefined);
+          setPinPadMode('set_pin');
+        }}
       />
     </div>
   );

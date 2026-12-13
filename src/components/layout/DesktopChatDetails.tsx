@@ -26,6 +26,7 @@ interface DesktopChatDetailsProps {
   onClose: () => void;
   onOpenSettings: () => void;
   onViewProfile: (userId: string) => void;
+  onPromptSetVaultPin?: () => void;
 }
 
 export function DesktopChatDetails({
@@ -33,6 +34,7 @@ export function DesktopChatDetails({
   onClose,
   onOpenSettings,
   onViewProfile,
+  onPromptSetVaultPin,
 }: DesktopChatDetailsProps) {
   const {
     currentUser,
@@ -171,7 +173,13 @@ export function DesktopChatDetails({
           </button>
           <button
             type="button"
-            onClick={() => toggleLockChat(chat.id)}
+            onClick={async () => {
+              const locking = !isLocked;
+              await toggleLockChat(chat.id);
+              if (locking && !currentUser.vault_pin_hash) {
+                onPromptSetVaultPin?.();
+              }
+            }}
             className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-xs active:scale-95 transition-all ${
               isLocked
                 ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
