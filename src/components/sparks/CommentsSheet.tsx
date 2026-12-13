@@ -37,14 +37,16 @@ export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 flex flex-col max-h-[75dvh] shadow-2xl"
+        className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col max-h-[80dvh] shadow-2xl"
       >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <span className="text-sm font-bold text-white">Comments ({comments.length})</span>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close comments"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
           >
             <X className="w-4 h-4" />
           </button>
@@ -85,11 +87,12 @@ export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Add a comment..."
-            className="flex-1 px-4 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+            className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
           />
           <button
             type="submit"
-            className="p-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white"
+            aria-label="Post comment"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white active:scale-95 transition-transform shrink-0"
           >
             <Send className="w-4 h-4" />
           </button>

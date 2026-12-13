@@ -108,17 +108,23 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
 
       {/* Note Composer Modal */}
       {composerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div
+          onClick={() => setComposerOpen(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSave}
-            className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl"
+            className="w-full sm:max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto"
           >
+            <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold text-white">Drop a 24h Note</span>
               <button
                 type="button"
                 onClick={() => setComposerOpen(false)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+                aria-label="Close note composer"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -130,7 +136,7 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
               onChange={(e) => setNoteText(e.target.value.slice(0, 100))}
               placeholder="Share a quick thought (max 100 chars)..."
               required
-              className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
+              className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
             />
 
             {/* 9 Note Themes */}

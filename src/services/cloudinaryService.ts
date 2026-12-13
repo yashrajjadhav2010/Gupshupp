@@ -1,18 +1,23 @@
 const CLOUD_NAME = (import.meta.env.VITE_CLOUDINARY_CLOUD_NAME as string | undefined)?.trim() || '';
 const UPLOAD_PRESET = (import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET as string | undefined)?.trim() || '';
-const API_KEY = (import.meta.env.VITE_CLOUDINARY_API_KEY as string | undefined)?.trim() || '163764664438986';
+const API_KEY = (import.meta.env.VITE_CLOUDINARY_API_KEY as string | undefined)?.trim() || '';
 
 export const isCloudinaryConfigured = Boolean(CLOUD_NAME && UPLOAD_PRESET);
 
 /**
  * Client-side Canvas image compression before uploading to Cloudinary.
+ * Preserves PNG format when requested (e.g. transparent stickers/doodles) and uses JPEG for photos.
  */
 export async function compressImage(
   file: File | Blob,
   maxWidth = 1440,
   maxHeight = 1440,
   quality = 0.84
-): Promise<Blob> {
+): Promise<{ blob: Blob; ext: string }> {
+  const isPng = file.type === 'image/png';
+  const outputMime = isPng ? 'image/png' : 'image/jpeg';
+  const ext = isPng ? 'png' : 'jpg';
+
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -29,20 +34,20 @@ export async function compressImage(
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(file);
+          resolve({ blob: file, ext });
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
         canvas.toBlob(
           (blob) => {
             if (blob) {
-              resolve(blob);
+              resolve({ blob, ext });
             } else {
-              resolve(file);
+              resolve({ blob: file, ext });
             }
           },
-          'image/jpeg',
-          quality
+          outputMime,
+          isPng ? undefined : quality
         );
       };
       img.onerror = () => reject(new Error('Failed to decode image for compression'));
@@ -70,7 +75,7 @@ export async function uploadImageToCloudinary(
   file: File | Blob,
   options?: { maxWidth?: number; maxHeight?: number; quality?: number }
 ): Promise<string> {
-  const compressed = await compressImage(
+  const { blob: compressed, ext } = await compressImage(
     file,
     options?.maxWidth ?? 1440,
     options?.maxHeight ?? 1440,
@@ -78,17 +83,18 @@ export async function uploadImageToCloudinary(
   );
 
   if (!isCloudinaryConfigured) {
-    // Allow local testing when Cloudinary Cloud Name / Upload Preset are not yet configured
     return blobToDataUrl(compressed);
   }
 
   const formData = new FormData();
-  formData.append('file', compressed, 'upload.jpg');
+  formData.append('file', compressed, `upload.${ext}`);
   formData.append('upload_preset', UPLOAD_PRESET);
-  formData.append('api_key', API_KEY);
+  if (API_KEY) {
+    formData.append('api_key', API_KEY);
+  }
 
   const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`,
+    `https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUD_NAME)}/image/upload`,
     {
       method: 'POST',
       body: formData,
@@ -97,28 +103,44 @@ export async function uploadImageToCloudinary(
 
   if (!response.ok) {
     const errText = await response.text();
-    throw new Error(`Cloudinary upload failed: ${errText || response.statusText}`);
+    throw new Error(`Cloudinary image upload failed: ${errText || response.statusText}`);
   }
 
   const data = await response.json();
+  if (!data?.secure_url) {
+    throw new Error('Cloudinary did not return a secure_url for image');
+  }
   return data.secure_url as string;
 }
 
-/**
- * Uploads voice note audio blobs to Cloudinary (video/auto resource type) or data URL fallback.
- */
-export async function uploadAudioToCloudinary(audioBlob: Blob): Promise<string> {
-  if (!isCloudinaryConfigured) {
-    return blobToDataUrl(audioBlob);
+function getAudioFilename(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes('mp4') || lower.includes('aac') || lower.includes('m4a')) {
+    return 'voice-note.mp4';
+  }
+  if (lower.includes('ogg')) {
+    return 'voice-note.ogg';
+  }
+  if (lower.includes('wav')) {
+    return 'voice-note.wav';
+  }
+  return 'voice-note.webm';
+}
+
+async function postAudioToCloudinaryEndpoint(
+  endpointType: 'video' | 'auto',
+  audioBlob: Blob,
+  filename: string
+): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', audioBlob, filename);
+  formData.append('upload_preset', UPLOAD_PRESET);
+  if (API_KEY) {
+    formData.append('api_key', API_KEY);
   }
 
-  const formData = new FormData();
-  formData.append('file', audioBlob, 'voice-note.webm');
-  formData.append('upload_preset', UPLOAD_PRESET);
-  formData.append('api_key', API_KEY);
-
   const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/video/upload`,
+    `https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUD_NAME)}/${endpointType}/upload`,
     {
       method: 'POST',
       body: formData,
@@ -126,10 +148,36 @@ export async function uploadAudioToCloudinary(audioBlob: Blob): Promise<string> 
   );
 
   if (!response.ok) {
-    // Fallback to raw/auto if video endpoint rejects container
-    return blobToDataUrl(audioBlob);
+    const errText = await response.text();
+    throw new Error(errText || response.statusText);
   }
 
   const data = await response.json();
+  if (!data?.secure_url) {
+    throw new Error('Missing secure_url from Cloudinary audio response');
+  }
   return data.secure_url as string;
+}
+
+/**
+ * Uploads voice note audio blobs to Cloudinary (`video/upload`, then `auto/upload`),
+ * or falls back to a local data URL when Cloudinary isn't configured yet.
+ */
+export async function uploadAudioToCloudinary(audioBlob: Blob): Promise<string> {
+  if (!isCloudinaryConfigured) {
+    return blobToDataUrl(audioBlob);
+  }
+
+  const filename = getAudioFilename(audioBlob.type || 'audio/webm');
+
+  try {
+    return await postAudioToCloudinaryEndpoint('video', audioBlob, filename);
+  } catch {
+    try {
+      return await postAudioToCloudinaryEndpoint('auto', audioBlob, filename);
+    } catch {
+      // Preserve voice note usability even if container/preset settings reject audio
+      return blobToDataUrl(audioBlob);
+    }
+  }
 }

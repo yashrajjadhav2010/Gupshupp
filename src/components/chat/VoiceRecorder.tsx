@@ -98,7 +98,9 @@ export function VoiceRecorder({ onSendVoice, onCancel }: VoiceRecorderProps) {
       active = false;
       cancelAnimationFrame(rafRef.current);
       window.clearInterval(timerRef.current);
-      mediaRecorderRef.current?.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       audioCtxRef.current?.close().catch(() => {});
     };
@@ -131,14 +133,16 @@ export function VoiceRecorder({ onSendVoice, onCancel }: VoiceRecorderProps) {
         setUploading(false);
       }
     };
-    recorder.stop();
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
   };
 
   if (error) {
     return (
       <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
         <span>{error}</span>
-        <button type="button" onClick={onCancel} className="font-bold underline">
+        <button type="button" onClick={onCancel} className="font-bold underline min-h-[36px] px-2">
           Dismiss
         </button>
       </div>
@@ -149,18 +153,18 @@ export function VoiceRecorder({ onSendVoice, onCancel }: VoiceRecorderProps) {
   const ss = String(seconds % 60).padStart(2, '0');
 
   return (
-    <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-[#151721] border border-fuchsia-500/40">
+    <div className="flex items-center gap-2.5 sm:gap-3 px-3 py-1.5 rounded-2xl bg-[#151721] border border-fuchsia-500/40">
       <button
         type="button"
         onClick={onCancel}
         disabled={uploading}
         title="Discard voice note"
-        className="p-2 rounded-xl text-rose-400 hover:bg-rose-500/15 transition-colors"
+        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-rose-400 hover:bg-rose-500/15 active:scale-95 transition-all"
       >
         <Trash2 className="w-4 h-4" />
       </button>
 
-      <div className="flex items-center gap-2 text-xs font-bold text-rose-400 font-mono-num shrink-0">
+      <div className="flex items-center gap-1.5 text-xs font-bold text-rose-400 font-mono-num shrink-0">
         <Mic className={`w-4 h-4 ${recording ? 'animate-pulse' : ''}`} />
         <span>
           {mm}:{ss}
@@ -181,7 +185,7 @@ export function VoiceRecorder({ onSendVoice, onCancel }: VoiceRecorderProps) {
         type="button"
         onClick={handleStopAndSend}
         disabled={uploading}
-        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5"
+        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-transform shrink-0"
       >
         {uploading ? (
           <Loader2 className="w-4 h-4 animate-spin" />

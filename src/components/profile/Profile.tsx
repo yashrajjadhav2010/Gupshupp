@@ -74,22 +74,25 @@ export function Profile({
   };
 
   return (
-    <div className="flex-1 h-full bg-[#08090f] overflow-y-auto pb-24 md:pb-10">
-      <div className="max-w-3xl mx-auto p-4 sm:p-8 space-y-6">
+    <div className="flex-1 h-full bg-[#08090f] overflow-y-auto pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
+      <div className="max-w-3xl mx-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:p-8 space-y-5 sm:space-y-6">
         {/* Top Bar */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-extrabold text-white">@{currentUser.handle}</h1>
-            {currentUser.is_verified && <BadgeCheck className="w-5 h-5 text-blue-400" />}
-            {currentUser.is_private && <Lock className="w-4 h-4 text-zinc-400" />}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h1 className="text-lg sm:text-xl font-extrabold text-white truncate">
+              @{currentUser.handle}
+            </h1>
+            {currentUser.is_verified && <BadgeCheck className="w-5 h-5 text-blue-400 shrink-0" />}
+            {currentUser.is_private && <Lock className="w-4 h-4 text-zinc-400 shrink-0" />}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
               title="QR & Share Link"
-              className="p-2.5 rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 transition-colors"
+              aria-label="QR and Share Link"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
             >
               <QrCode className="w-4 h-4" />
             </button>
@@ -97,7 +100,8 @@ export function Profile({
               type="button"
               onClick={onOpenAdminPanel}
               title="Verification & Admin Panel"
-              className="p-2.5 rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 transition-colors"
+              aria-label="Verification and Admin Panel"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
             >
               <ShieldCheck className="w-4 h-4 text-violet-400" />
             </button>
@@ -106,7 +110,8 @@ export function Profile({
                 type="button"
                 onClick={onOpenAuthSetup}
                 title="Connect Clerk & Supabase Keys"
-                className="p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300 hover:bg-violet-500/25 transition-colors"
+                aria-label="Connect Keys"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300 hover:bg-violet-500/25 active:scale-95 transition-all"
               >
                 <KeyRound className="w-4 h-4" />
               </button>
@@ -116,7 +121,8 @@ export function Profile({
                 type="button"
                 onClick={onSignOut}
                 title="Sign Out"
-                className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 hover:bg-rose-500/20 transition-colors"
+                aria-label="Sign Out"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 hover:bg-rose-500/20 active:scale-95 transition-all"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -137,25 +143,25 @@ export function Profile({
             </div>
           </div>
 
-          <div className="px-6 pb-6 -mt-12 space-y-5 relative z-10">
+          <div className="px-4 sm:px-6 pb-5 sm:pb-6 -mt-10 sm:-mt-12 space-y-5 relative z-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="flex items-end gap-4">
-                <div className="relative w-24 h-24 shrink-0">
+              <div className="flex items-end gap-3.5 sm:gap-4">
+                <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
                   <img
                     src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
                     alt={currentUser.display_name}
                     referrerPolicy="no-referrer"
-                    className="w-24 h-24 rounded-full object-cover border-4 border-[#11121A] ring-2 ring-fuchsia-500/60 shadow-xl"
+                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] ring-2 ring-fuchsia-500/60 shadow-xl"
                   />
                   <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
                 </div>
 
-                <div className="pb-1">
-                  <h2 className="text-2xl font-extrabold text-white tracking-tight">
+                <div className="pb-1 min-w-0">
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
                     {currentUser.display_name}
                   </h2>
                   {currentUser.badges?.length ? (
-                    <div className="text-xs text-zinc-400 mt-0.5">
+                    <div className="text-xs text-zinc-400 mt-0.5 truncate">
                       {currentUser.badges.join(' · ')}
                     </div>
                   ) : null}
@@ -165,7 +171,7 @@ export function Profile({
               <button
                 type="button"
                 onClick={onOpenEditProfile}
-                className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 shadow-lg shadow-fuchsia-950/30 hover:opacity-95 transition-opacity"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 shadow-lg shadow-fuchsia-950/30 hover:opacity-95 active:scale-[0.98] transition-all"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>Edit Profile</span>
@@ -339,18 +345,20 @@ export function Profile({
       {followModalType && (
         <div
           onClick={() => setFollowModalType(null)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-3xl p-5 flex flex-col max-h-[75dvh] shadow-2xl"
+            className="w-full sm:max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col max-h-[82dvh] shadow-2xl"
           >
+            <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <span className="text-sm font-bold text-white capitalize">{followModalType}</span>
               <button
                 type="button"
                 onClick={() => setFollowModalType(null)}
-                className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+                aria-label="Close list"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>

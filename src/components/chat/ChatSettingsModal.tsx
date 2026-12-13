@@ -50,8 +50,15 @@ export function ChatSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-[#11121A] border border-white/10 rounded-3xl p-5 sm:p-6 flex flex-col max-h-[85dvh] shadow-2xl">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-2xl bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col max-h-[88dvh] shadow-2xl"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
         <div className="flex items-center justify-between pb-3.5 border-b border-white/10">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Palette className="w-4 h-4 text-fuchsia-400" />
@@ -60,7 +67,8 @@ export function ChatSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close settings"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
           >
             <X className="w-4 h-4" />
           </button>
@@ -133,7 +141,7 @@ export function ChatSettingsModal({
           )}
 
           {/* Secret Vault Lock Controls */}
-          <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-4 flex items-center justify-between gap-3">
+          <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 {isLocked ? (
@@ -151,14 +159,14 @@ export function ChatSettingsModal({
               <button
                 type="button"
                 onClick={onOpenVaultSettings}
-                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-300"
+                className="flex-1 sm:flex-initial min-h-[38px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-300"
               >
                 Vault Settings
               </button>
               <button
                 type="button"
                 onClick={() => toggleLockChat(chat.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold ${
+                className={`flex-1 sm:flex-initial min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold ${
                   isLocked
                     ? 'bg-amber-500 text-zinc-950'
                     : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'

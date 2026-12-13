@@ -103,17 +103,23 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
       <form
+        onClick={(e) => e.stopPropagation()}
         onSubmit={handleSave}
-        className="w-full max-w-lg bg-[#11121A] border border-white/10 rounded-3xl p-5 sm:p-6 flex flex-col max-h-[88dvh] shadow-2xl space-y-4"
+        className="w-full sm:max-w-lg bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh] shadow-2xl space-y-4"
       >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <span className="text-sm font-bold text-white">Edit Profile</span>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+            aria-label="Close"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>

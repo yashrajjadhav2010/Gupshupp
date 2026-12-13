@@ -38,14 +38,14 @@ export function ExpressiveMediaDrawer({
   ];
 
   return (
-    <div className="border-t border-white/10 bg-[#11121A]/95 backdrop-blur-2xl h-[340px] flex flex-col">
+    <div className="border-t border-white/10 bg-[#11121A]/95 backdrop-blur-2xl h-[50dvh] max-h-[380px] sm:h-[340px] flex flex-col">
       {/* Drawer Tab Header */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
           <button
             type="button"
             onClick={() => setTab('emoji')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'emoji' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -55,17 +55,17 @@ export function ExpressiveMediaDrawer({
           <button
             type="button"
             onClick={() => setTab('gifs')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'gifs' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Sticker className="w-3.5 h-3.5" />
-            <span>GIFs / Stickers</span>
+            <span>GIFs</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('music')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'music' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -75,7 +75,7 @@ export function ExpressiveMediaDrawer({
           <button
             type="button"
             onClick={() => setTab('games')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'games' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -87,7 +87,8 @@ export function ExpressiveMediaDrawer({
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+          aria-label="Close media drawer"
+          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
         >
           <X className="w-4 h-4" />
         </button>

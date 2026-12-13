@@ -22,7 +22,7 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
     openOrCreateDirectChat,
     sendMessage,
   } = useApp();
-  const { togglePlay, pause } = useMusicPlayer();
+  const { playTrack, pause } = useMusicPlayer();
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -46,12 +46,12 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
     markBlinkViewed(currentStory);
     loadBlinkComments(currentStory.id);
     if (currentStory.music_track?.previewUrl) {
-      togglePlay(currentStory.music_track);
+      playTrack(currentStory.music_track);
     }
     return () => {
       pause();
     };
-  }, [currentStory?.id]);
+  }, [currentStory?.id, playTrack, pause]);
 
   // Auto-advance timer
   useEffect(() => {

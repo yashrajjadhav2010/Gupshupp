@@ -135,6 +135,7 @@ export function ChatArea({
   // Drag & Drop photo upload
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
 
   // In-chat message search
@@ -264,6 +265,7 @@ export function ChatArea({
 
   const handleUploadPhoto = async (file: File) => {
     setUploadingImage(true);
+    setUploadError('');
     try {
       const url = await uploadImageToCloudinary(file);
       await sendMessage({
@@ -274,6 +276,10 @@ export function ChatArea({
         isViewOnce: isViewOnceMode,
       });
       setIsViewOnceMode(false);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Photo upload failed. Please try again.'
+      );
     } finally {
       setUploadingImage(false);
     }
@@ -329,13 +335,13 @@ export function ChatArea({
       )}
 
       {/* Chat Header */}
-      <header className="relative z-10 px-3 sm:px-5 py-3 bg-[#08090f]/85 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="relative z-10 px-2.5 sm:px-5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/90 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setActiveChatId(null)}
             aria-label="Back to chats"
-            className="md:hidden p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10"
+            className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -355,14 +361,14 @@ export function ChatArea({
               if (!chat.is_group && otherUser) onViewProfile(otherUser.id);
               else setShowChatDetails((s) => !s);
             }}
-            className="flex items-center gap-3 min-w-0 text-left"
+            className="flex items-center gap-2.5 min-w-0 text-left py-0.5"
           >
             <div className="relative shrink-0">
               <img
                 src={avatar}
                 alt={title}
                 referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-white/15"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-white/15"
               />
               {isOnline && (
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#08090f] animate-pulse" />
@@ -370,7 +376,7 @@ export function ChatArea({
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-white truncate flex items-center gap-1">
-                <span>{title}</span>
+                <span className="truncate">{title}</span>
                 {otherUser?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
               </div>
               <div className="text-[11px] truncate">
@@ -393,13 +399,13 @@ export function ChatArea({
           </button>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           {theme.id === 'punch-board' && (
             <button
               type="button"
               onClick={() => setPunchBoardMode((s) => !s)}
               title="Toggle Pinboard Grid"
-              className={`p-2 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
+              className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
                 punchBoardMode
                   ? 'bg-amber-400 text-zinc-950'
                   : 'text-zinc-300 hover:bg-white/10'
@@ -417,7 +423,8 @@ export function ChatArea({
               setSearchMatchIndex(0);
             }}
             title="Search Messages"
-            className={`p-2 rounded-xl transition-colors ${
+            aria-label="Search Messages"
+            className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl active:scale-95 transition-all ${
               inChatSearchOpen
                 ? 'bg-white/15 text-fuchsia-400'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -429,7 +436,8 @@ export function ChatArea({
             type="button"
             onClick={() => setShowGamesModal(true)}
             title="Mini-Games"
-            className="p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+            aria-label="Mini-Games"
+            className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
           >
             <Gamepad2 className="w-4 h-4" />
           </button>
@@ -437,7 +445,8 @@ export function ChatArea({
             type="button"
             onClick={onOpenSettings}
             title="Chat Themes & Settings"
-            className="p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+            aria-label="Chat Themes & Settings"
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
           >
             <Palette className="w-4 h-4" />
           </button>
@@ -445,7 +454,8 @@ export function ChatArea({
             type="button"
             onClick={() => setShowChatDetails((s) => !s)}
             title="Chat Details"
-            className={`p-2 rounded-xl transition-colors ${
+            aria-label="Chat Details"
+            className={`hidden md:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl transition-colors ${
               showChatDetails
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -707,7 +717,19 @@ export function ChatArea({
       </div>
 
       {/* Composer Footer */}
-      <footer className="relative z-20 bg-[#08090f]/90 backdrop-blur-xl border-t border-white/10 p-3 space-y-2">
+      <footer className="relative z-20 bg-[#08090f]/92 backdrop-blur-xl border-t border-white/10 px-2.5 sm:px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+        {uploadError && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
+            <span className="truncate">{uploadError}</span>
+            <button
+              type="button"
+              onClick={() => setUploadError('')}
+              className="text-rose-300 hover:text-white shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {/* Active Reply / Edit / Spoiler / View-Once Strip */}
         {(replyTo || editingMsg || isHiddenMode || isViewOnceMode) && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#151721] border border-white/10 text-xs">
@@ -854,7 +876,8 @@ export function ChatArea({
               type="button"
               onClick={() => setShowToolsMenu((s) => !s)}
               title="More Chat Tools"
-              className={`p-2.5 rounded-xl transition-colors shrink-0 ${
+              aria-label="More Chat Tools"
+              className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
                 showToolsMenu
                   ? 'bg-violet-600 text-white'
                   : 'bg-[#151721] text-zinc-300 hover:text-white'
@@ -868,7 +891,8 @@ export function ChatArea({
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingImage}
               title="Send Photo"
-              className="p-2.5 rounded-xl bg-[#151721] text-zinc-300 hover:text-white transition-colors shrink-0"
+              aria-label="Send Photo"
+              className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#151721] text-zinc-300 hover:text-white active:scale-95 transition-all shrink-0"
             >
               {uploadingImage ? (
                 <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
@@ -899,7 +923,8 @@ export function ChatArea({
                 }
               }}
               title="Emoji, GIFs, Music & Games"
-              className={`p-2.5 rounded-xl transition-colors shrink-0 ${
+              aria-label="Emoji, GIFs, Music & Games"
+              className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
                 showDrawer
                   ? 'bg-fuchsia-600 text-white'
                   : 'bg-[#151721] text-zinc-300 hover:text-white'
@@ -915,7 +940,7 @@ export function ChatArea({
                 setShowDrawer(true);
               }}
               title="GIFs, Stickers & Music"
-              className="hidden sm:flex p-2.5 rounded-xl bg-[#151721] text-zinc-300 hover:text-white transition-colors shrink-0"
+              className="hidden sm:flex min-w-[42px] min-h-[42px] items-center justify-center rounded-xl bg-[#151721] text-zinc-300 hover:text-white transition-colors shrink-0"
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -931,13 +956,14 @@ export function ChatArea({
                   ? 'Write a hidden spoiler message...'
                   : 'Message...'
               }
-              className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl bg-[#151721] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[#151721] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
             />
 
             {text.trim() ? (
               <button
                 type="submit"
-                className="p-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 transition-opacity shrink-0"
+                aria-label="Send message"
+                className="min-w-[44px] min-h-[42px] px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all flex items-center justify-center shrink-0"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -946,7 +972,8 @@ export function ChatArea({
                 type="button"
                 onClick={() => setRecordingVoice(true)}
                 title="Record Voice Note"
-                className="p-2.5 rounded-2xl bg-[#151721] text-zinc-300 hover:text-fuchsia-400 transition-colors shrink-0"
+                aria-label="Record Voice Note"
+                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl bg-[#151721] text-zinc-300 hover:text-fuchsia-400 active:scale-95 transition-all shrink-0"
               >
                 <Mic className="w-4 h-4" />
               </button>

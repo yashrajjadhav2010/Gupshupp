@@ -16,6 +16,8 @@
     background-color: #05030A;
     color: #f4f4f5;
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
@@ -60,9 +62,13 @@
   scrollbar-width: none;
 }
 
-/* Safe area padding helper */
+/* Safe area padding helpers for notched mobile devices */
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 @keyframes spinSlow {

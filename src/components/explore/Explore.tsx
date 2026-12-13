@@ -70,10 +70,10 @@ export function Explore({ onViewProfile }: ExploreProps) {
   if (!currentUser) return null;
 
   return (
-    <div className="flex-1 h-full bg-[#08090f] overflow-y-auto pb-24 md:pb-8">
-      <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="flex-1 h-full bg-[#08090f] overflow-y-auto pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-8">
+      <div className="max-w-5xl mx-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:p-6 space-y-5 sm:space-y-6">
         {/* Header & Search */}
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           <div>
             <h1 className="text-2xl font-extrabold text-white tracking-tight">Explore</h1>
             <p className="text-xs text-zinc-400 mt-0.5">
@@ -88,7 +88,7 @@ export function Explore({ onViewProfile }: ExploreProps) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search people by name, @handle, or interest..."
-              className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[#11121A] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+              className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[#11121A] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
             />
           </div>
         </div>
@@ -200,7 +200,7 @@ export function Explore({ onViewProfile }: ExploreProps) {
                       onClick={() =>
                         iFollow || requested ? unfollowUser(u.id) : followUser(u.id)
                       }
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`flex-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all ${
                         iFollow
                           ? 'bg-white/10 hover:bg-white/15 text-zinc-200'
                           : requested
@@ -229,7 +229,7 @@ export function Explore({ onViewProfile }: ExploreProps) {
                     <button
                       type="button"
                       onClick={() => openOrCreateDirectChat(u.id)}
-                      className="py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-semibold flex items-center gap-1.5"
+                      className="min-h-[42px] py-2 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
                     >
                       <MessageCircle className="w-3.5 h-3.5 text-fuchsia-400" />
                       <span>Chat</span>

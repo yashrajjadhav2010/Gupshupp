@@ -142,12 +142,13 @@ export function Sidebar({
       }`}
     >
       {/* Top Header */}
-      <div className="px-4 pt-4 pb-2.5 flex items-center justify-between gap-2">
+      <div className="px-4 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className="md:hidden shrink-0"
+            aria-label="Open profile"
+            className="md:hidden shrink-0 active:scale-95 transition-transform"
           >
             <img
               src={
@@ -156,7 +157,7 @@ export function Sidebar({
               }
               alt="Profile"
               referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-full object-cover border border-white/15"
+              className="w-10 h-10 rounded-full object-cover border border-white/15"
             />
           </button>
           <div>
@@ -169,29 +170,31 @@ export function Sidebar({
             type="button"
             onClick={onOpenNotifications}
             aria-label="Notifications"
-            className="md:hidden relative p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 transition-colors"
+            className="md:hidden relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 active:scale-95 transition-all"
           >
             <Bell className="w-4 h-4" />
             {unreadNotifs > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
+              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500" />
             )}
           </button>
           <button
             type="button"
             onClick={onOpenLockedVault}
             title="Secret Vault (PIN: 1234)"
-            className="relative p-2.5 rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-zinc-300 hover:text-amber-300 transition-colors"
+            aria-label="Locked Vault"
+            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-zinc-300 hover:text-amber-300 active:scale-95 transition-all"
           >
             <Lock className="w-4 h-4" />
             {lockedChatsCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+              <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-amber-400" />
             )}
           </button>
           <button
             type="button"
             onClick={onOpenNewGroup}
             title="Create Group Chat"
-            className="p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 transition-colors"
+            aria-label="Create Group Chat"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 active:scale-95 transition-all"
           >
             <Users className="w-4 h-4" />
           </button>
@@ -199,7 +202,8 @@ export function Sidebar({
             type="button"
             onClick={onOpenNewChat}
             title="New Message"
-            className="p-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 transition-opacity"
+            aria-label="New Message"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all"
           >
             <Edit className="w-4 h-4" />
           </button>
@@ -215,8 +219,8 @@ export function Sidebar({
             type="text"
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search chats or enter Vault code (⌘K)..."
-            className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-[#11121A] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+            placeholder="Search chats or Vault code..."
+            className="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-[#11121A] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
           />
           {searchQuery && (
             <button
@@ -225,7 +229,8 @@ export function Sidebar({
                 setSearchQuery('');
                 setVaultTriggered(false);
               }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center text-zinc-400 hover:text-white"
             >
               <X className="w-4 h-4" />
             </button>
@@ -303,7 +308,7 @@ export function Sidebar({
       )}
 
       {/* Chat List */}
-      <div className="flex-1 overflow-y-auto px-2.5 pb-20 md:pb-4 space-y-1">
+      <div className="flex-1 overflow-y-auto px-2.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4 space-y-1">
         {filteredChats.length === 0 ? (
           <div className="px-4 py-12 text-center space-y-3">
             <p className="text-sm text-zinc-400">

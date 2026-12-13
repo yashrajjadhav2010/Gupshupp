@@ -202,12 +202,25 @@ export function MessageBubble({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       style={{ transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined }}
-      className={`group flex items-end gap-2 transition-all duration-150 ${
+      className={`relative group flex items-end gap-2 transition-all duration-150 ${
         isMine ? 'justify-end' : 'justify-start'
       } ${isGroupedWithPrev ? 'mt-0.5' : 'mt-2.5'} ${
         isHighlighted ? 'ring-2 ring-fuchsia-400/80 rounded-2xl p-1 bg-fuchsia-500/15' : ''
       }`}
     >
+      {swipeOffset > 8 && (
+        <div
+          aria-hidden="true"
+          style={{
+            opacity: Math.min(1, swipeOffset / 45),
+            transform: `scale(${0.75 + Math.min(0.3, (swipeOffset / 45) * 0.3)})`,
+          }}
+          className="absolute -left-9 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-fuchsia-600/30 border border-fuchsia-400/60 text-fuchsia-200 flex items-center justify-center pointer-events-none"
+        >
+          <Reply className="w-4 h-4" />
+        </div>
+      )}
+
       {!isMine && isGroup && (
         isGroupedWithPrev ? (
           <div className="w-7 shrink-0" />
@@ -221,7 +234,7 @@ export function MessageBubble({
         )
       )}
 
-      <div className={`flex flex-col max-w-[78%] sm:max-w-[68%] ${isMine ? 'items-end' : 'items-start'}`}>
+      <div className={`flex flex-col max-w-[82%] sm:max-w-[68%] ${isMine ? 'items-end' : 'items-start'}`}>
         {!isMine && isGroup && !isGroupedWithPrev && (
           <span className="text-[11px] font-semibold text-zinc-400 ml-2 mb-0.5">
             {senderDisplayName}

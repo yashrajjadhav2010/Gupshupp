@@ -28,7 +28,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
 
   return (
     <div className="px-4 py-2 border-b border-white/5">
-      <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
+      <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar py-1">
         {/* Current User's Blink Ring / Add Story */}
         <div className="flex flex-col items-center gap-1 shrink-0 group">
           <div className="relative">
@@ -37,7 +37,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
               onClick={() =>
                 myBlinks.length > 0 ? onOpenViewer(currentUser.id) : onOpenCreator()
               }
-              className={`w-14 h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
+              className={`w-[60px] h-[60px] sm:w-14 sm:h-14 rounded-full p-[2.5px] transition-transform duration-200 active:scale-95 group-hover:scale-105 ${
                 myBlinks.length > 0
                   ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400'
                   : 'bg-white/10'
@@ -54,7 +54,8 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
               type="button"
               onClick={onOpenCreator}
               title="Add Blink"
-              className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 border-2 border-[#09090b] text-white flex items-center justify-center hover:scale-110 transition-transform"
+              aria-label="Add Blink"
+              className="absolute -bottom-0.5 -right-0.5 w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 border-2 border-[#09090b] text-white flex items-center justify-center active:scale-90 hover:scale-110 transition-transform"
             >
               <Plus className="w-3 h-3" />
             </button>
@@ -76,11 +77,11 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
               key={authorId}
               type="button"
               onClick={() => onOpenViewer(authorId)}
-              className="flex flex-col items-center gap-1 shrink-0 group"
+              className="flex flex-col items-center gap-1 shrink-0 group active:scale-95 transition-transform"
             >
               <div className="relative">
                 <div
-                  className={`w-14 h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
+                  className={`w-[60px] h-[60px] sm:w-14 sm:h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
                     hasUnseen
                       ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-pink-500 shadow-md shadow-fuchsia-900/30'
                       : 'bg-zinc-700'
@@ -97,7 +98,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
                   <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b]" />
                 )}
               </div>
-              <span className="text-[11px] text-zinc-300 max-w-[60px] truncate">
+              <span className="text-[11px] text-zinc-300 max-w-[62px] truncate">
                 {author?.display_name?.split(' ')[0] || 'Friend'}
               </span>
             </button>

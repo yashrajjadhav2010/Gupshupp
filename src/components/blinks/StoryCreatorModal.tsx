@@ -19,6 +19,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const [mediaType, setMediaType] = useState<'image' | 'text'>('text');
   const [imageUrl, setImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [textContent, setTextContent] = useState('');
   const [gradientStyle, setGradientStyle] = useState(BLINK_GRADIENTS[0]);
   const [fontStyle, setFontStyle] = useState<'sans' | 'serif' | 'mono' | 'bold'>('bold');
@@ -39,10 +40,13 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
+    setUploadError('');
     try {
       const url = await uploadImageToCloudinary(file);
       setImageUrl(url);
       setMediaType('image');
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Photo upload failed');
     } finally {
       setUploading(false);
     }
@@ -110,8 +114,15 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-3xl p-5 space-y-4 max-h-[92dvh] overflow-y-auto shadow-2xl">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xl flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[92dvh] overflow-y-auto shadow-2xl"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Sparkles className="w-4 h-4 text-fuchsia-400" />
@@ -120,11 +131,18 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {uploadError && (
+          <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
+            {uploadError}
+          </div>
+        )}
 
         {/* Mode Switch */}
         <div className="grid grid-cols-2 gap-2">

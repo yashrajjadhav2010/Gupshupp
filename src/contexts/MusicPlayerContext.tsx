@@ -16,6 +16,9 @@ const MusicPlayerContext = createContext<MusicPlayerContextValue | null>(null);
 
 export function MusicPlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const currentTrackRef = useRef<MusicTrack | null>(null);
+  const isPlayingRef = useRef(false);
+
   const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -33,11 +36,18 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
       }
     };
     const handleEnded = () => {
+      isPlayingRef.current = false;
       setIsPlaying(false);
       setProgress(0);
     };
-    const handlePause = () => setIsPlaying(false);
-    const handlePlay = () => setIsPlaying(true);
+    const handlePause = () => {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+    };
+    const handlePlay = () => {
+      isPlayingRef.current = true;
+      setIsPlaying(true);
+    };
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('ended', handleEnded);
@@ -53,37 +63,43 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     };
   }, []);
 
-  const playTrack = useCallback(
-    (track: MusicTrack) => {
-      const audio = audioRef.current;
-      if (!audio) return;
+  const playTrack = useCallback((track: MusicTrack) => {
+    const audio = audioRef.current;
+    if (!audio) return;
 
-      if (!track.previewUrl) {
-        setCurrentTrack(track);
-        setIsPlaying(false);
-        return;
-      }
-
-      if (currentTrack?.id === track.id && audio.src === track.previewUrl) {
-        audio.play().catch(() => {});
-        return;
-      }
-
-      audio.pause();
-      audio.src = track.previewUrl;
-      audio.currentTime = 0;
+    if (!track.previewUrl) {
+      currentTrackRef.current = track;
       setCurrentTrack(track);
-      setProgress(0);
-      setDuration(30);
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+      return;
+    }
+
+    if (currentTrackRef.current?.id === track.id && audio.src === track.previewUrl) {
+      audio.currentTime = 0;
       audio.play().catch(() => {
+        isPlayingRef.current = false;
         setIsPlaying(false);
       });
-    },
-    [currentTrack]
-  );
+      return;
+    }
+
+    audio.pause();
+    audio.src = track.previewUrl;
+    audio.currentTime = 0;
+    currentTrackRef.current = track;
+    setCurrentTrack(track);
+    setProgress(0);
+    setDuration(30);
+    audio.play().catch(() => {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+    });
+  }, []);
 
   const pause = useCallback(() => {
     audioRef.current?.pause();
+    isPlayingRef.current = false;
     setIsPlaying(false);
   }, []);
 
@@ -92,15 +108,15 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
       const audio = audioRef.current;
       if (!audio) return;
 
-      if (track && track.id !== currentTrack?.id) {
+      if (track && track.id !== currentTrackRef.current?.id) {
         playTrack(track);
         return;
       }
 
-      if (isPlaying) {
+      if (isPlayingRef.current) {
         pause();
-      } else if (track || currentTrack) {
-        const target = track || currentTrack!;
+      } else if (track || currentTrackRef.current) {
+        const target = track || currentTrackRef.current!;
         if (!target.previewUrl) return;
         if (!audio.src || audio.src !== target.previewUrl) {
           playTrack(target);
@@ -109,7 +125,7 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
         }
       }
     },
-    [currentTrack, isPlaying, pause, playTrack]
+    [pause, playTrack]
   );
 
   const seek = useCallback((fraction: number) => {

@@ -77,18 +77,20 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
   return (
     <div className="relative flex-1 h-full bg-[#05030A] overflow-hidden flex flex-col">
       {/* Top Floating Bar */}
-      <div className="absolute top-0 left-0 right-0 z-20 px-4 py-3 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/40 to-transparent pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-3">
-          <div className="flex items-center gap-2">
+      <div className="absolute top-0 left-0 right-0 z-20 px-3 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent pointer-events-none">
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <Flame className="w-5 h-5 text-fuchsia-400" />
-            <h2 className="text-lg font-extrabold text-white tracking-tight">Sparks</h2>
+            <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+              Sparks
+            </h2>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-black/50 backdrop-blur-md border border-white/10">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 shrink-0">
             <button
               type="button"
               onClick={() => setFeedFilter('all')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
                 feedFilter === 'all' ? 'bg-white/15 text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -97,7 +99,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
             <button
               type="button"
               onClick={() => setFeedFilter('saved')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
                 feedFilter === 'saved'
                   ? 'bg-white/15 text-white'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -111,10 +113,11 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
         <button
           type="button"
           onClick={onOpenCreateSpark}
-          className="pointer-events-auto px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20"
+          className="pointer-events-auto min-h-[38px] px-3 sm:px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20 active:scale-95 transition-transform shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" />
-          <span>New Spark</span>
+          <span className="hidden xs:inline sm:inline">New Spark</span>
+          <span className="xs:hidden sm:hidden">Post</span>
         </button>
       </div>
 
@@ -181,7 +184,8 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                 {/* Primary Vertical Card */}
                 <div
                   onDoubleClick={() => triggerHeartBurst(spark)}
-                  onTouchEnd={() => {
+                  onTouchEnd={(e) => {
+                    if ((e.target as HTMLElement).closest('button, a')) return;
                     const now = Date.now();
                     if (
                       lastTapRef.current.id === spark.id &&
@@ -205,7 +209,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/40" />
 
                   {/* Subtle Top Card Counter */}
-                  <div className="pointer-events-none absolute top-14 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
+                  <div className="pointer-events-none absolute top-16 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
                     {index + 1} / {visibleSparks.length}
                   </div>
 
@@ -222,7 +226,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                   )}
 
                   {/* Right Action Rail */}
-                  <div className="absolute right-3.5 bottom-24 md:bottom-8 z-20 flex flex-col items-center gap-4">
+                  <div className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] md:bottom-8 z-20 flex flex-col items-center gap-3.5">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -293,7 +297,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                   </div>
 
                   {/* Bottom Metadata */}
-                  <div className="absolute left-4 right-20 bottom-20 md:bottom-6 z-20 space-y-2.5 text-white">
+                  <div className="absolute left-3.5 right-20 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-20 space-y-2.5 text-white">
                     <button
                       type="button"
                       onClick={() => author && onViewProfile(author.id)}

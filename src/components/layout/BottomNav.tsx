@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Compass, Flame, MessageCircle, Plus, User } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { getUserAvatarFallback } from '../../services/avatarService';
 
 interface BottomNavProps {
   onOpenCreateSpark: () => void;
@@ -22,19 +23,19 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
   }, 0);
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-safe pt-1 bg-[#08090f]/90 backdrop-blur-2xl border-t border-white/10">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1 bg-[#08090f]/92 backdrop-blur-2xl border-t border-white/10">
       <div className="grid grid-cols-5 items-center h-14 max-w-md mx-auto">
         {/* Chats */}
         <button
           type="button"
           onClick={() => setActiveTab('chats')}
-          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400"
+          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400 active:scale-95 transition-transform"
         >
           {activeTab === 'chats' && (
             <motion.span
               layoutId="mobileBottomPill"
               transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              className="absolute inset-x-2 inset-y-1.5 rounded-2xl bg-white/10"
+              className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-white/10"
             />
           )}
           <div className="relative z-10 flex flex-col items-center">
@@ -47,7 +48,7 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
               </span>
             )}
             <span
-              className={`text-[10px] mt-0.5 font-semibold ${
+              className={`text-[10px] mt-0.5 font-semibold whitespace-nowrap ${
                 activeTab === 'chats' ? 'text-white' : 'text-zinc-500'
               }`}
             >
@@ -60,13 +61,13 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
         <button
           type="button"
           onClick={() => setActiveTab('sparks')}
-          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400"
+          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400 active:scale-95 transition-transform"
         >
           {activeTab === 'sparks' && (
             <motion.span
               layoutId="mobileBottomPill"
               transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              className="absolute inset-x-2 inset-y-1.5 rounded-2xl bg-white/10"
+              className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-white/10"
             />
           )}
           <div className="relative z-10 flex flex-col items-center">
@@ -74,7 +75,7 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
               className={`w-5 h-5 ${activeTab === 'sparks' ? 'text-fuchsia-400' : 'text-zinc-400'}`}
             />
             <span
-              className={`text-[10px] mt-0.5 font-semibold ${
+              className={`text-[10px] mt-0.5 font-semibold whitespace-nowrap ${
                 activeTab === 'sparks' ? 'text-white' : 'text-zinc-500'
               }`}
             >
@@ -99,13 +100,13 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
         <button
           type="button"
           onClick={() => setActiveTab('explore')}
-          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400"
+          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400 active:scale-95 transition-transform"
         >
           {activeTab === 'explore' && (
             <motion.span
               layoutId="mobileBottomPill"
               transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              className="absolute inset-x-2 inset-y-1.5 rounded-2xl bg-white/10"
+              className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-white/10"
             />
           )}
           <div className="relative z-10 flex flex-col items-center">
@@ -113,7 +114,7 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
               className={`w-5 h-5 ${activeTab === 'explore' ? 'text-fuchsia-400' : 'text-zinc-400'}`}
             />
             <span
-              className={`text-[10px] mt-0.5 font-semibold ${
+              className={`text-[10px] mt-0.5 font-semibold whitespace-nowrap ${
                 activeTab === 'explore' ? 'text-white' : 'text-zinc-500'
               }`}
             >
@@ -126,21 +127,38 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
         <button
           type="button"
           onClick={() => setActiveTab('profile')}
-          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400"
+          className="relative flex flex-col items-center justify-center min-h-[44px] text-zinc-400 active:scale-95 transition-transform"
         >
           {activeTab === 'profile' && (
             <motion.span
               layoutId="mobileBottomPill"
               transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-              className="absolute inset-x-2 inset-y-1.5 rounded-2xl bg-white/10"
+              className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-white/10"
             />
           )}
           <div className="relative z-10 flex flex-col items-center">
-            <User
-              className={`w-5 h-5 ${activeTab === 'profile' ? 'text-fuchsia-400' : 'text-zinc-400'}`}
-            />
+            {currentUser ? (
+              <div
+                className={`w-[22px] h-[22px] rounded-full p-[1.5px] ${
+                  activeTab === 'profile'
+                    ? 'bg-gradient-to-tr from-violet-500 to-fuchsia-500'
+                    : 'bg-white/20'
+                }`}
+              >
+                <img
+                  src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+                  alt="Profile"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </div>
+            ) : (
+              <User
+                className={`w-5 h-5 ${activeTab === 'profile' ? 'text-fuchsia-400' : 'text-zinc-400'}`}
+              />
+            )}
             <span
-              className={`text-[10px] mt-0.5 font-semibold ${
+              className={`text-[10px] mt-0.5 font-semibold whitespace-nowrap ${
                 activeTab === 'profile' ? 'text-white' : 'text-zinc-500'
               }`}
             >
