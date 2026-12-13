@@ -277,7 +277,7 @@ export function Sidebar({
             key={tab}
             type="button"
             onClick={() => setChatFilter(tab)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold active:scale-95 transition-all whitespace-nowrap shrink-0 ${
               chatFilter === tab
                 ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm'
                 : 'bg-[#11121A] text-zinc-400 hover:text-zinc-200 border border-white/5'
@@ -384,7 +384,7 @@ export function Sidebar({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') setActiveChatId(chat.id);
                   }}
-                  className={`relative flex items-center gap-3 p-3 rounded-2xl cursor-pointer transition-all ${
+                  className={`relative min-h-[68px] flex items-center gap-3 p-3 rounded-2xl cursor-pointer active:bg-white/[0.06] transition-all ${
                     isSwiped ? '-translate-x-20' : ''
                   } ${
                     isActive
@@ -459,14 +459,14 @@ export function Sidebar({
 
       {/* 5.5-second Undo Delete Chat Toast */}
       {pendingDeleteChat && (
-        <div className="m-3 p-3 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl flex items-center justify-between gap-3">
+        <div className="mx-3 mt-2 mb-[calc(4.75rem+env(safe-area-inset-bottom))] md:mb-3 p-3 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl flex items-center justify-between gap-3">
           <div className="text-xs text-zinc-200 truncate">
             Deleted <span className="font-bold text-white">{pendingDeleteChat.title}</span>
           </div>
           <button
             type="button"
             onClick={undoDeleteChat}
-            className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1 shrink-0"
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 active:scale-95 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-all"
           >
             <Undo2 className="w-3.5 h-3.5" />
             <span>Undo</span>

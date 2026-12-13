@@ -21,8 +21,15 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-3xl p-5 flex flex-col max-h-[75dvh] shadow-2xl">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 flex flex-col max-h-[82dvh] sm:max-h-[75dvh] shadow-2xl"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-2.5 shrink-0" />
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <ShieldCheck className="w-4 h-4 text-blue-400" />
@@ -31,7 +38,8 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+            aria-label="Close admin panel"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white active:scale-95 transition-all"
           >
             <X className="w-4 h-4" />
           </button>
@@ -44,7 +52,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter users..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
+            className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white focus:outline-none focus:border-violet-500"
           />
         </div>
 
@@ -73,7 +81,7 @@ export function AdminPanel({ isOpen, onClose }: AdminPanelProps) {
               <button
                 type="button"
                 onClick={() => toggleUserVerified(u.id, !u.is_verified)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 active:scale-95 transition-all ${
                   u.is_verified
                     ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
                     : 'bg-white/10 text-zinc-300 hover:bg-white/15'

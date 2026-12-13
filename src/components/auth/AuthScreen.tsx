@@ -28,7 +28,7 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
   };
 
   return (
-    <div className="relative min-h-[100dvh] w-full bg-[#05030A] text-zinc-100 flex items-center justify-center p-4 overflow-y-auto">
+    <div className="relative min-h-[100dvh] w-full bg-[#05030A] text-zinc-100 flex items-center justify-center px-3 sm:px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto">
       {/* Atmospheric blurred violet / fuchsia / pink glows */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -top-32 -left-24 w-[420px] h-[420px] rounded-full bg-violet-600/25 blur-[130px]" />
@@ -36,25 +36,25 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
         <div className="absolute -bottom-32 left-1/3 w-[360px] h-[360px] rounded-full bg-pink-600/15 blur-[130px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-[460px] bg-[#11121A]/90 backdrop-blur-2xl border border-white/10 rounded-[2.5rem] p-6 sm:p-8 shadow-2xl shadow-violet-950/30 overflow-hidden">
+      <div className="relative z-10 w-full max-w-[460px] bg-[#11121A]/90 backdrop-blur-2xl border border-white/10 rounded-3xl sm:rounded-[2.5rem] p-4 sm:p-8 shadow-2xl shadow-violet-950/30 overflow-hidden">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="mb-3 ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-300"
+            className="mb-3 ml-auto min-h-[38px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 text-xs font-semibold text-zinc-300 transition-all"
           >
             <span>Back to Preview</span>
           </button>
         )}
         {/* Centered Y / GupShup emblem */}
-        <div className="flex flex-col items-center text-center mb-7">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-600 to-pink-500 flex items-center justify-center shadow-lg shadow-fuchsia-600/30 mb-4">
-            <span className="text-3xl font-extrabold tracking-tight text-white">Y</span>
+        <div className="flex flex-col items-center text-center mb-5 sm:mb-7">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-600 to-pink-500 flex items-center justify-center shadow-lg shadow-fuchsia-600/30 mb-3.5 sm:mb-4">
+            <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Y</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
             GupShup<span className="text-fuchsia-400">.</span>
           </h1>
-          <p className="text-sm text-zinc-400 mt-1.5 max-w-xs">
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-xs">
             Real-time social messenger, 24h Blinks, Sparks, and expressive chat rooms.
           </p>
         </div>

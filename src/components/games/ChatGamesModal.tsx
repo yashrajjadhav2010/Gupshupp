@@ -43,8 +43,15 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-4 shadow-2xl max-h-[85dvh] overflow-y-auto"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Gamepad2 className="w-4 h-4 text-fuchsia-400" />
@@ -53,7 +60,8 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close games picker"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
           >
             <X className="w-4 h-4" />
           </button>
@@ -68,10 +76,10 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
                 onSelectGame(g.id);
                 onClose();
               }}
-              className={`p-4 rounded-2xl bg-gradient-to-r ${g.accent} border hover:scale-[1.01] transition-transform text-left flex items-center gap-4`}
+              className={`min-h-[68px] p-4 rounded-2xl bg-gradient-to-r ${g.accent} border active:scale-[0.98] sm:hover:scale-[1.01] transition-transform text-left flex items-center gap-4`}
             >
               <div className="text-3xl shrink-0">{g.emoji}</div>
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-bold text-white">{g.title}</div>
                 <div className="text-xs text-zinc-300 mt-0.5">{g.desc}</div>
               </div>

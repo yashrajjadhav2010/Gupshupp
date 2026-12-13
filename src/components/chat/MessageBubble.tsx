@@ -72,7 +72,7 @@ function VoiceBubble({
   const secs = String((durationSec || 0) % 60).padStart(2, '0');
 
   return (
-    <div className="flex items-center gap-3 min-w-[200px] py-0.5">
+    <div className="flex items-center gap-3 min-w-[180px] sm:min-w-[200px] py-0.5">
       <audio
         ref={audioRef}
         src={url}
@@ -82,7 +82,8 @@ function VoiceBubble({
       <button
         type="button"
         onClick={toggle}
-        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+        aria-label={playing ? 'Pause voice note' : 'Play voice note'}
+        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform ${
           isMine ? 'bg-white/20 text-white' : 'bg-violet-600 text-white'
         }`}
       >
@@ -155,7 +156,7 @@ export function MessageBubble({
     touchStartX.current = e.touches[0].clientX;
     longPressTimer.current = window.setTimeout(() => {
       onOpenReactionWheel(message);
-    }, 520);
+    }, 420);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -461,7 +462,7 @@ export function MessageBubble({
                   key={emoji}
                   type="button"
                   onClick={() => onToggleReaction(message, emoji)}
-                  className={`px-2 py-0.5 rounded-full text-[11px] flex items-center gap-1 border transition-colors ${
+                  className={`px-2.5 py-1 rounded-full text-xs flex items-center gap-1 border active:scale-95 transition-all ${
                     reacted
                       ? 'bg-violet-600/35 border-fuchsia-400/50 text-white'
                       : 'bg-[#151721]/90 border-white/10 text-zinc-300'

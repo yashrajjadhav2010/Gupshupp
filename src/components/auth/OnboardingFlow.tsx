@@ -110,28 +110,28 @@ export function OnboardingFlow() {
   const suggestedUsers = users.filter((u) => u.id !== currentUser?.id && u.onboarding_completed).slice(0, 10);
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#05030A] text-zinc-100 flex items-center justify-center p-4 overflow-y-auto">
+    <div className="min-h-[100dvh] w-full bg-[#05030A] text-zinc-100 flex items-center justify-center px-3 sm:px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -top-24 left-1/4 w-[400px] h-[400px] rounded-full bg-violet-600/20 blur-[130px]" />
         <div className="absolute bottom-0 right-1/4 w-[350px] h-[350px] rounded-full bg-fuchsia-600/15 blur-[120px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-lg bg-[#11121A]/90 backdrop-blur-2xl border border-white/10 rounded-[2.25rem] p-6 sm:p-8 shadow-2xl">
+      <div className="relative z-10 w-full max-w-lg bg-[#11121A]/90 backdrop-blur-2xl border border-white/10 rounded-3xl sm:rounded-[2.25rem] p-5 sm:p-8 shadow-2xl">
         {/* Progress bar */}
-        <div className="flex items-center justify-between mb-6 gap-2">
+        <div className="flex flex-wrap items-center justify-between mb-6 gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center font-bold text-white text-sm">
               Y
             </div>
             <span className="text-sm font-semibold text-zinc-300">Step {step} of 7</span>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="flex gap-1.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex gap-1">
               {[1, 2, 3, 4, 5, 6, 7].map((s) => (
                 <div
                   key={s}
                   className={`h-1.5 rounded-full transition-all duration-200 ${
-                    s <= step ? 'w-5 bg-gradient-to-r from-violet-500 to-fuchsia-500' : 'w-2 bg-white/10'
+                    s <= step ? 'w-4 sm:w-5 bg-gradient-to-r from-violet-500 to-fuchsia-500' : 'w-2 bg-white/10'
                   }`}
                 />
               ))}
@@ -140,7 +140,7 @@ export function OnboardingFlow() {
               <button
                 type="button"
                 onClick={() => setPreviewOnboarding(false)}
-                className="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-zinc-300"
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-zinc-300"
               >
                 Skip
               </button>
@@ -151,7 +151,7 @@ export function OnboardingFlow() {
         {/* Step 1: Username */}
         {step === 1 && (
           <div className="space-y-4">
-            <h2 className="text-2xl font-bold text-white">Claim your @username</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">Claim your @username</h2>
             <p className="text-sm text-zinc-400">
               3–20 characters using letters, numbers, or underscores.
             </p>
@@ -162,7 +162,7 @@ export function OnboardingFlow() {
                 value={handle}
                 onChange={(e) => setHandle(e.target.value.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 20))}
                 placeholder="yourhandle"
-                className="w-full pl-9 pr-11 py-3.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
+                className="w-full min-h-[48px] pl-9 pr-11 py-3.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
               />
               <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
                 {handleStatus === 'checking' && <Loader2 className="w-4 h-4 animate-spin text-zinc-400" />}
@@ -191,14 +191,14 @@ export function OnboardingFlow() {
         {/* Step 2: Display Name */}
         {step === 2 && (
           <div className="space-y-4">
-            <h2 className="text-2xl font-bold text-white">What should friends call you?</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">What should friends call you?</h2>
             <p className="text-sm text-zinc-400">Your display name shows up on chats, Blinks, and Sparks.</p>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value.slice(0, 40))}
               placeholder="Display Name"
-              className="w-full px-4 py-3.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
+              className="w-full min-h-[48px] px-4 py-3.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
             />
           </div>
         )}
@@ -206,7 +206,7 @@ export function OnboardingFlow() {
         {/* Step 3: Profile Photo */}
         {step === 3 && (
           <div className="space-y-5">
-            <h2 className="text-2xl font-bold text-white">Add a profile photo</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">Add a profile photo</h2>
             <p className="text-sm text-zinc-400">
               Upload a photo to Cloudinary or keep your generated DiceBear avatar.
             </p>
@@ -224,7 +224,7 @@ export function OnboardingFlow() {
                   </div>
                 )}
               </div>
-              <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-sm font-medium text-white transition-colors">
+              <label className="cursor-pointer min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-95 text-sm font-medium text-white transition-all">
                 <Camera className="w-4 h-4 text-fuchsia-400" />
                 <span>Upload Photo</span>
                 <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
@@ -236,14 +236,14 @@ export function OnboardingFlow() {
         {/* Step 4: Bio */}
         {step === 4 && (
           <div className="space-y-4">
-            <h2 className="text-2xl font-bold text-white">Write a quick bio</h2>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">Write a quick bio</h2>
             <p className="text-sm text-zinc-400">Tell people what you are into or leave a vibe check.</p>
             <textarea
               rows={4}
               value={bio}
               onChange={(e) => setBio(e.target.value.slice(0, 160))}
               placeholder="Always online for late night gupshup..."
-              className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500 resize-none"
+              className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500 resize-none"
             />
             <div className="text-right text-xs text-zinc-500 font-mono-num">{bio.length}/160</div>
           </div>
@@ -370,7 +370,7 @@ export function OnboardingFlow() {
             <button
               type="button"
               onClick={() => setStep((s) => s - 1)}
-              className="px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/10 text-sm font-semibold text-zinc-200 flex items-center gap-1.5 transition-colors"
+              className="min-h-[46px] px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-95 text-sm font-semibold text-zinc-200 flex items-center gap-1.5 transition-all"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back</span>
@@ -384,7 +384,7 @@ export function OnboardingFlow() {
               type="button"
               disabled={!canProceed()}
               onClick={() => setStep((s) => s + 1)}
-              className="px-6 py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-sm font-semibold text-white flex items-center gap-2 transition-opacity"
+              className="min-h-[46px] px-6 py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-sm font-semibold text-white flex items-center gap-2 active:scale-[0.99] transition-all"
             >
               <span>Continue</span>
               <ArrowRight className="w-4 h-4" />
@@ -394,7 +394,7 @@ export function OnboardingFlow() {
               type="button"
               disabled={submitting}
               onClick={handleFinish}
-              className="px-6 py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-sm font-semibold text-white flex items-center gap-2 hover:opacity-95 transition-opacity"
+              className="min-h-[46px] px-6 py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-sm font-semibold text-white flex items-center gap-2 hover:opacity-95 active:scale-[0.99] transition-all"
             >
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

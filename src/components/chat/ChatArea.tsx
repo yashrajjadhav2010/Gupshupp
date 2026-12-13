@@ -455,7 +455,7 @@ export function ChatArea({
             onClick={() => setShowChatDetails((s) => !s)}
             title="Chat Details"
             aria-label="Chat Details"
-            className={`hidden md:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl transition-colors ${
+            className={`flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl active:scale-95 transition-all ${
               showChatDetails
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -490,7 +490,7 @@ export function ChatArea({
             }}
             placeholder="Search messages or songs in this chat..."
             autoFocus
-            className="flex-1 bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none"
           />
           {inChatQuery.trim() && (
             <div className="flex items-center gap-1 shrink-0">
@@ -508,7 +508,8 @@ export function ChatArea({
                   setSearchMatchIndex(next);
                   handleJumpToMessage(searchMatches[next].id);
                 }}
-                className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 disabled:opacity-40"
+                aria-label="Previous match"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 disabled:opacity-40"
               >
                 <ChevronUp className="w-3.5 h-3.5" />
               </button>
@@ -520,7 +521,8 @@ export function ChatArea({
                   setSearchMatchIndex(next);
                   handleJumpToMessage(searchMatches[next].id);
                 }}
-                className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 disabled:opacity-40"
+                aria-label="Next match"
+                className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 disabled:opacity-40"
               >
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
@@ -532,7 +534,8 @@ export function ChatArea({
               setInChatSearchOpen(false);
               setInChatQuery('');
             }}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white"
+            aria-label="Close search"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>
@@ -793,7 +796,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowPollModal(true);
               }}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
             >
               <BarChart3 className="w-4 h-4 text-violet-400" />
               <span>Poll</span>
@@ -804,7 +807,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowDoodleModal(true);
               }}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
             >
               <Palette className="w-4 h-4 text-fuchsia-400" />
               <span>Doodle</span>
@@ -815,7 +818,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsHiddenMode((s) => !s);
               }}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
             >
               <span className="text-base leading-none">{hiddenEmoji}</span>
               <span>Spoiler</span>
@@ -826,7 +829,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsViewOnceMode((s) => !s);
               }}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
             >
               <EyeOff className="w-4 h-4 text-amber-400" />
               <span>View Once</span>
@@ -837,7 +840,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowScheduleModal(true);
               }}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
             >
               <Clock className="w-4 h-4 text-sky-400" />
               <span>Schedule</span>
@@ -848,7 +851,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowGamesModal(true);
               }}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
             >
               <Gamepad2 className="w-4 h-4 text-emerald-400" />
               <span>Games</span>

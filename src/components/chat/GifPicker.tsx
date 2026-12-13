@@ -48,7 +48,7 @@ export function GifPicker({ mode, onSelect }: GifPickerProps) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={mode === 'gifs' ? 'Search GIPHY GIFs...' : 'Search GIPHY Stickers...'}
-          className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+          className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
         />
       </div>
 
@@ -71,7 +71,7 @@ export function GifPicker({ mode, onSelect }: GifPickerProps) {
               key={item.id}
               type="button"
               onClick={() => onSelect(item, mode === 'gifs' ? 'gif' : 'sticker')}
-              className="group relative rounded-xl overflow-hidden bg-[#0c0e14] border border-white/10 hover:border-fuchsia-500/60 transition-colors aspect-video flex items-center justify-center"
+              className="group relative rounded-xl overflow-hidden bg-[#0c0e14] border border-white/10 hover:border-fuchsia-500/60 active:scale-95 transition-all aspect-video flex items-center justify-center"
             >
               <img
                 src={item.previewUrl}

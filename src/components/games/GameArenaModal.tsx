@@ -225,11 +225,18 @@ export function GameArenaModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-3xl p-5 space-y-4 shadow-2xl">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-white uppercase tracking-wide">
               {game.gameType === 'xo'
                 ? 'Tic-Tac-Toe'
@@ -239,27 +246,30 @@ export function GameArenaModal({
                 ? 'Ludo Dice Dash'
                 : 'Rock Paper Scissors'}
             </h3>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-zinc-400 truncate">
               {p1Name} vs {p2Name}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close game arena"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Status Banner */}
-        <div className="px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-xs flex items-center justify-between">
+        <div className="px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-xs flex items-center justify-between gap-2">
           {isFinished ? (
-            <span className="font-bold text-amber-300 flex items-center gap-1.5">
-              <Trophy className="w-4 h-4" />
-              {game.winnerId === 'draw'
-                ? 'Match Draw!'
-                : `${usersById[game.winnerId || '']?.display_name || 'Winner'} Wins!`}
+            <span className="font-bold text-amber-300 flex items-center gap-1.5 min-w-0 truncate">
+              <Trophy className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {game.winnerId === 'draw'
+                  ? 'Match Draw!'
+                  : `${usersById[game.winnerId || '']?.display_name || 'Winner'} Wins!`}
+              </span>
             </span>
           ) : (
             <span className={isMyTurn ? 'text-fuchsia-300 font-bold' : 'text-zinc-400'}>
@@ -274,7 +284,7 @@ export function GameArenaModal({
             <button
               type="button"
               onClick={handleRematch}
-              className="px-2.5 py-1 rounded-lg bg-violet-600 text-white font-bold flex items-center gap-1"
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-violet-600 text-white font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-all"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Rematch</span>
@@ -360,7 +370,7 @@ export function GameArenaModal({
               type="button"
               disabled={isFinished || !isMyTurn}
               onClick={handleLudoRoll}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-sm font-bold flex items-center justify-center gap-2"
+              className="w-full min-h-[48px] py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
             >
               <Dices className="w-5 h-5" />
               <span>
@@ -403,7 +413,7 @@ export function GameArenaModal({
                     type="button"
                     disabled={isFinished}
                     onClick={() => handleRPSPick(move)}
-                    className="py-4 rounded-2xl bg-[#0c0e14] hover:bg-white/10 border border-white/10 flex flex-col items-center gap-1.5 transition-colors disabled:opacity-40"
+                    className="min-h-[84px] py-4 rounded-2xl bg-[#0c0e14] hover:bg-white/10 active:scale-95 border border-white/10 flex flex-col items-center justify-center gap-1.5 transition-all disabled:opacity-40"
                   >
                     <span className="text-2xl">
                       {move === 'rock' ? '🪨' : move === 'paper' ? '📄' : '✂️'}

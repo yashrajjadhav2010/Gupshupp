@@ -32,11 +32,16 @@ export function ScheduleMessageModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-3xl p-5 space-y-4 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-4 shadow-2xl"
       >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Clock className="w-4 h-4 text-fuchsia-400" />
@@ -45,7 +50,8 @@ export function ScheduleMessageModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close schedule modal"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
           >
             <X className="w-4 h-4" />
           </button>
@@ -57,7 +63,7 @@ export function ScheduleMessageModal({
           onChange={(e) => setText(e.target.value)}
           placeholder="Write the message to deliver later..."
           required
-          className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
+          className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
         />
 
         <div>
@@ -69,13 +75,13 @@ export function ScheduleMessageModal({
             value={dateTime}
             onChange={(e) => setDateTime(e.target.value)}
             required
-            className="w-full px-4 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-sm text-white focus:outline-none focus:border-violet-500"
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-violet-500"
           />
         </div>
 
         <button
           type="submit"
-          className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2"
+          className="w-full min-h-[46px] py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
         >
           <Send className="w-4 h-4" />
           <span>Schedule Delivery</span>

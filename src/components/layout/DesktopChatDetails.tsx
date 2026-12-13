@@ -98,19 +98,20 @@ export function DesktopChatDetails({
   };
 
   return (
-    <aside className="w-full md:w-[320px] shrink-0 h-full bg-[#0c0e14] border-l border-white/10 flex flex-col overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/10">
+    <aside className="fixed inset-0 z-40 md:static md:inset-auto w-full md:w-[320px] shrink-0 h-full bg-[#0c0e14] border-l border-white/10 flex flex-col overflow-hidden">
+      <div className="flex items-center justify-between px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 md:py-3.5 border-b border-white/10">
         <span className="text-sm font-bold text-white">Chat Details</span>
         <button
           type="button"
           onClick={onClose}
-          className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+          aria-label="Close chat details"
+          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-6">
         {/* Identity Header */}
         <div className="flex flex-col items-center text-center space-y-2.5 pt-2">
           <img
@@ -134,7 +135,7 @@ export function DesktopChatDetails({
             <button
               type="button"
               onClick={() => onViewProfile(otherUser.id)}
-              className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-xs font-semibold text-white transition-all"
             >
               View Full Profile
             </button>
@@ -146,7 +147,7 @@ export function DesktopChatDetails({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-[#151721] hover:bg-white/10 border border-white/5 text-xs text-zinc-200 transition-colors"
+            className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-[#151721] hover:bg-white/10 active:scale-95 border border-white/5 text-xs text-zinc-200 transition-all"
           >
             <Palette className="w-4 h-4 text-fuchsia-400" />
             <span className="truncate max-w-full">{theme.name.split(' ')[0]}</span>
@@ -154,7 +155,7 @@ export function DesktopChatDetails({
           <button
             type="button"
             onClick={() => togglePinChat(chat.id)}
-            className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs transition-colors ${
+            className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-xs active:scale-95 transition-all ${
               isPinned
                 ? 'bg-violet-600/20 border-violet-500/40 text-violet-200'
                 : 'bg-[#151721] hover:bg-white/10 border-white/5 text-zinc-200'
@@ -166,7 +167,7 @@ export function DesktopChatDetails({
           <button
             type="button"
             onClick={() => toggleLockChat(chat.id)}
-            className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs transition-colors ${
+            className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-xs active:scale-95 transition-all ${
               isLocked
                 ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
                 : 'bg-[#151721] hover:bg-white/10 border-white/5 text-zinc-200'
@@ -267,7 +268,8 @@ export function DesktopChatDetails({
                         setNicknameDraft(nickname || '');
                       }}
                       title="Set nickname"
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
+                      aria-label="Set nickname"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
                     >
                       <Tag className="w-3.5 h-3.5" />
                     </button>
@@ -280,12 +282,12 @@ export function DesktopChatDetails({
                         value={nicknameDraft}
                         onChange={(e) => setNicknameDraft(e.target.value)}
                         placeholder="Nickname..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0c0e14] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
+                        className="flex-1 min-w-0 px-2.5 py-2 rounded-lg bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white focus:outline-none focus:border-violet-500"
                       />
                       <button
                         type="button"
                         onClick={() => handleSaveNickname(pid)}
-                        className="px-2.5 py-1.5 rounded-lg bg-violet-600 text-xs font-semibold text-white"
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg bg-violet-600 text-xs font-semibold text-white shrink-0 active:scale-95 transition-all"
                       >
                         Save
                       </button>
@@ -327,7 +329,7 @@ export function DesktopChatDetails({
           <button
             type="button"
             onClick={() => toggleBlockUser(otherUser.id)}
-            className="w-full py-2.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 active:scale-[0.99] border border-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition-all"
           >
             <Ban className="w-4 h-4" />
             <span>{isBlocked ? 'Unblock User' : 'Block User'}</span>

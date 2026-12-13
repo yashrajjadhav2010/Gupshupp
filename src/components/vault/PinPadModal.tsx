@@ -71,8 +71,19 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="w-full max-w-xs bg-[#11121A] border border-white/15 rounded-3xl p-6 space-y-5 shadow-2xl text-center">
+    <div
+      onClick={() => {
+        setPin('');
+        setError('');
+        onClose();
+      }}
+      className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-xl flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-xs bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl px-5 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-5 shadow-2xl text-center"
+      >
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
             <Lock className="w-4 h-4" />
@@ -85,7 +96,8 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
               setError('');
               onClose();
             }}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Close PIN pad"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
           >
             <X className="w-4 h-4" />
           </button>
@@ -116,13 +128,13 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
         {error && <div className="text-xs text-rose-400">{error}</div>}
 
         {/* Keypad */}
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-3 gap-2.5 max-w-xs mx-auto">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
             <button
               key={d}
               type="button"
               onClick={() => handleDigit(d)}
-              className="h-12 rounded-2xl bg-[#0c0e14] hover:bg-white/10 border border-white/10 text-lg font-bold text-white font-mono-num transition-colors"
+              className="h-14 sm:h-12 rounded-2xl bg-[#0c0e14] hover:bg-white/10 active:scale-95 border border-white/10 text-xl sm:text-lg font-bold text-white font-mono-num transition-all"
             >
               {d}
             </button>
@@ -135,7 +147,8 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
               type="button"
               onClick={handleBiometricUnlock}
               title="Unlock with Face ID / Touch ID / Windows Hello"
-              className="h-12 rounded-2xl bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/30 text-violet-200 flex items-center justify-center"
+              aria-label="Unlock with biometrics"
+              className="h-14 sm:h-12 rounded-2xl bg-violet-600/20 hover:bg-violet-600/35 active:scale-95 border border-violet-500/30 text-violet-200 flex items-center justify-center transition-all"
             >
               <Fingerprint className="w-5 h-5" />
             </button>
@@ -146,7 +159,7 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
           <button
             type="button"
             onClick={() => handleDigit('0')}
-            className="h-12 rounded-2xl bg-[#0c0e14] hover:bg-white/10 border border-white/10 text-lg font-bold text-white font-mono-num transition-colors"
+            className="h-14 sm:h-12 rounded-2xl bg-[#0c0e14] hover:bg-white/10 active:scale-95 border border-white/10 text-xl sm:text-lg font-bold text-white font-mono-num transition-all"
           >
             0
           </button>
@@ -154,7 +167,8 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
           <button
             type="button"
             onClick={() => setPin((p) => p.slice(0, -1))}
-            className="h-12 rounded-2xl bg-[#0c0e14] hover:bg-white/10 border border-white/10 text-zinc-300 flex items-center justify-center"
+            aria-label="Delete digit"
+            className="h-14 sm:h-12 rounded-2xl bg-[#0c0e14] hover:bg-white/10 active:scale-95 border border-white/10 text-zinc-300 flex items-center justify-center transition-all"
           >
             <Delete className="w-5 h-5" />
           </button>
@@ -165,7 +179,7 @@ export function PinPadModal({ isOpen, mode, onClose, onSuccess }: PinPadModalPro
             type="button"
             disabled={pin.length < 4 || busy}
             onClick={handleSetPinSubmit}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold"
+            className="w-full min-h-[46px] py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold active:scale-[0.99] transition-all"
           >
             Save Vault PIN
           </button>
