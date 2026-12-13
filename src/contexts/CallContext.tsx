@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { io, type Socket } from 'socket.io-client';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
   ActiveCallSession,
   CallLog,
@@ -16,6 +17,7 @@ import {
   UserProfile,
 } from '../types';
 import { useApp } from './AppContext';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getUserAvatarFallback } from '../services/avatarService';
 import {
   playCallConnectedTone,
@@ -147,6 +149,15 @@ export function CallProvider({
   const previewTokenCacheRef = useRef<{ userId: string; token: string } | null>(null);
   const iceRestartAttemptedRef = useRef(false);
   const connectedTonePlayedForCallRef = useRef<string | null>(null);
+  const callTransportRef = useRef<'socket' | 'realtime'>('socket');
+  const lastSocketErrorRef = useRef<string | null>(null);
+  const outboundRealtimeRef = useRef<
+    Map<string, { channel: RealtimeChannel; ready: Promise<void> }>
+  >(new Map());
+  const pendingRealtimePingsRef = useRef<Map<string, (info: { busy: boolean }) => void>>(
+    new Map()
+  );
+  const realtimeRingTimeoutRef = useRef<number | null>(null);
   const disconnectCleanupTimerRef = useRef<number | null>(null);
   const connectTimeoutRef = useRef<number | null>(null);
   const midConnectRestartTimerRef = useRef<number | null>(null);
@@ -330,9 +341,89 @@ export function CallProvider({
     [stopAudioMeter]
   );
 
+  const sendRealtimeSignal = useCallback(
+    async (targetUserId: string, event: string, payload: Record<string, unknown>): Promise<boolean> => {
+      if (!isSupabaseConfigured || !targetUserId) return false;
+      try {
+        let entry = outboundRealtimeRef.current.get(targetUserId);
+        if (!entry) {
+          const ch = supabase.channel(`gupshup-call-user:${targetUserId}`, {
+            config: { broadcast: { self: false } },
+          });
+          const ready = new Promise<void>((resolve) => {
+            if ((ch as unknown as { state?: string }).state === 'joined') {
+              resolve();
+              return;
+            }
+            const timeout = window.setTimeout(resolve, 2500);
+            ch.subscribe((status) => {
+              if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                window.clearTimeout(timeout);
+                resolve();
+              }
+            });
+          });
+          entry = { channel: ch, ready };
+          outboundRealtimeRef.current.set(targetUserId, entry);
+        }
+        await entry.ready;
+        const result = await entry.channel.send({
+          type: 'broadcast',
+          event,
+          payload: {
+            ...payload,
+            fromUserId: currentUserRef.current?.id || '',
+          },
+        });
+        return result === 'ok';
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
+  const closeOutboundRealtime = useCallback(() => {
+    for (const entry of outboundRealtimeRef.current.values()) {
+      try {
+        void supabase.removeChannel(entry.channel);
+      } catch {
+        // Ignore
+      }
+    }
+    outboundRealtimeRef.current.clear();
+  }, []);
+
+  const emitPeerSignal = useCallback(
+    (peerId: string | undefined, event: string, payload: Record<string, unknown>) => {
+      if (callTransportRef.current === 'realtime') {
+        if (peerId) {
+          void sendRealtimeSignal(peerId, event, payload);
+        }
+        return;
+      }
+      socketRef.current?.emit(event, payload);
+    },
+    [sendRealtimeSignal]
+  );
+
+  const recordLocalRealtimeLog = useCallback((log: CallLog) => {
+    setCallHistory((prev) => [log, ...prev.filter((c) => c.id !== log.id)].slice(0, 60));
+    if (isSupabaseConfigured) {
+      supabase
+        .from('call_logs')
+        .upsert(log)
+        .then(() => {});
+    }
+  }, []);
+
   const cleanupPeerAndMedia = useCallback(() => {
     stopCallTones();
     stopAudioMeter();
+    if (realtimeRingTimeoutRef.current !== null) {
+      window.clearTimeout(realtimeRingTimeoutRef.current);
+      realtimeRingTimeoutRef.current = null;
+    }
     if (disconnectCleanupTimerRef.current !== null) {
       window.clearTimeout(disconnectCleanupTimerRef.current);
       disconnectCleanupTimerRef.current = null;
@@ -348,6 +439,7 @@ export function CallProvider({
     iceRestartAttemptedRef.current = false;
     connectedTonePlayedForCallRef.current = null;
     pendingIceRef.current = [];
+    closeOutboundRealtime();
 
     if (pcRef.current) {
       try {
@@ -382,7 +474,7 @@ export function CallProvider({
     setIsMuted(false);
     setPeerMuted(false);
     setIsMinimized(false);
-  }, [stopAudioMeter]);
+  }, [closeOutboundRealtime, stopAudioMeter]);
 
   const primeRemoteAudioPlayback = useCallback(() => {
     const audioEl = remoteAudioRef.current;
@@ -507,8 +599,10 @@ export function CallProvider({
       }
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && socketRef.current?.connected) {
-          socketRef.current.emit('webrtc:ice-candidate', {
+        if (event.candidate) {
+          const cur = activeCallRef.current;
+          if (!cur || cur.callId !== callId) return;
+          emitPeerSignal(cur.peer.id, 'webrtc:ice-candidate', {
             callId,
             candidate: event.candidate.toJSON(),
           });
@@ -543,11 +637,36 @@ export function CallProvider({
         const msg =
           'Direct peer-to-peer audio could not be established (blocked by firewall/NAT without relay).';
         setCallError(msg);
-        socketRef.current?.emit('call:end', {
-          callId,
-          failed: true,
-          reason: msg,
-        });
+        if (callTransportRef.current === 'realtime') {
+          emitPeerSignal(cur.peer.id, 'call:end', {
+            callId,
+            failed: true,
+            reason: msg,
+          });
+          const endedAt = new Date().toISOString();
+          recordLocalRealtimeLog({
+            id: cur.callId,
+            caller_id: cur.callerId,
+            callee_id: cur.calleeId,
+            chat_id: cur.chatId ?? null,
+            status: 'failed',
+            ended_reason: msg,
+            started_at: cur.startedAt,
+            answered_at: cur.answeredAt ?? null,
+            ended_at: endedAt,
+            duration_sec: 0,
+            created_at: cur.startedAt,
+          });
+          cleanupPeerAndMedia();
+          activeCallRef.current = null;
+          setActiveCall(null);
+        } else {
+          socketRef.current?.emit('call:end', {
+            callId,
+            failed: true,
+            reason: msg,
+          });
+        }
       };
 
       if (isCaller) {
@@ -568,7 +687,7 @@ export function CallProvider({
                 .then((offer) => pc.setLocalDescription(offer))
                 .then(() => {
                   if (pc.localDescription) {
-                    socketRef.current?.emit('webrtc:offer', {
+                    emitPeerSignal(cur.peer.id, 'webrtc:offer', {
                       callId,
                       sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
                     });
@@ -632,7 +751,7 @@ export function CallProvider({
                 .then((offer) => pc.setLocalDescription(offer))
                 .then(() => {
                   if (pc.localDescription) {
-                    socketRef.current?.emit('webrtc:offer', {
+                    emitPeerSignal(cur.peer.id, 'webrtc:offer', {
                       callId,
                       sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
                     });
@@ -662,7 +781,7 @@ export function CallProvider({
                 .then((offer) => pc.setLocalDescription(offer))
                 .then(() => {
                   if (pc.localDescription) {
-                    socketRef.current?.emit('webrtc:offer', {
+                    emitPeerSignal(cur.peer.id, 'webrtc:offer', {
                       callId,
                       sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
                     });
@@ -700,7 +819,7 @@ export function CallProvider({
 
       return pc;
     },
-    [startAudioMeter]
+    [cleanupPeerAndMedia, emitPeerSignal, recordLocalRealtimeLog, startAudioMeter]
   );
 
   // Manage live call duration counter
@@ -764,10 +883,11 @@ export function CallProvider({
     const socket = io({
       path: '/socket.io',
       transports: ['polling', 'websocket'],
+      withCredentials: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 800,
-      reconnectionDelayMax: 4000,
+      reconnectionDelay: 400,
+      reconnectionDelayMax: 2000,
       auth: async (cb) => {
         try {
           const token = await resolveCallAuthTokenRef.current();
@@ -790,12 +910,14 @@ export function CallProvider({
 
     socket.on('connect', () => {
       if (cancelled) return;
+      lastSocketErrorRef.current = null;
       setSocketConnected(true);
       void refreshCallHistoryRef.current();
     });
 
-    socket.on('connect_error', () => {
+    socket.on('connect_error', (err) => {
       if (cancelled) return;
+      lastSocketErrorRef.current = err?.message || 'Unable to reach call server';
       setSocketConnected(false);
     });
 
@@ -1123,6 +1245,352 @@ export function CallProvider({
     };
   }, [currentUser?.id, currentUser?.onboarding_completed, isPreviewMode]);
 
+  // Cross-instance Supabase Realtime signaling bridge (ensures live calls work across dev/shared containers & proxy reconnects)
+  useEffect(() => {
+    const activeUserId = currentUser?.id;
+    const onboarded = Boolean(currentUser?.onboarding_completed);
+    if (isPreviewMode || !isSupabaseConfigured || !activeUserId || !onboarded) {
+      return;
+    }
+
+    const isPairBlocked = (peerId: string) =>
+      blockedUsersRef.current.some(
+        (b) =>
+          (b.blocker_id === activeUserId && b.blocked_id === peerId) ||
+          (b.blocker_id === peerId && b.blocked_id === activeUserId)
+      );
+
+    const finalizeLocalRealtimeCall = (
+      cur: ActiveCallSession,
+      status: CallStatus,
+      endedReason: string
+    ) => {
+      cleanupPeerAndMediaRef.current();
+      playCallEndedTone(soundEnabledRef.current);
+
+      const endedAt = new Date().toISOString();
+      const durationSec = cur.answeredAt
+        ? Math.max(0, Math.round((Date.parse(endedAt) - Date.parse(cur.answeredAt)) / 1000))
+        : 0;
+      const log: CallLog = {
+        id: cur.callId,
+        caller_id: cur.callerId,
+        callee_id: cur.calleeId,
+        chat_id: cur.chatId ?? null,
+        status,
+        ended_reason: endedReason,
+        started_at: cur.startedAt,
+        answered_at: cur.answeredAt ?? null,
+        ended_at: endedAt,
+        duration_sec: durationSec,
+        created_at: cur.startedAt,
+      };
+      recordLocalRealtimeLog(log);
+      if (status === 'missed' && cur.calleeId === activeUserId) {
+        setMissedCallsCount((n) => n + 1);
+      }
+
+      const endedSession: ActiveCallSession = {
+        ...cur,
+        status,
+        stage: 'ended',
+        endedReason,
+      };
+      activeCallRef.current = endedSession;
+      setActiveCall(endedSession);
+
+      endedDismissTimerRef.current = window.setTimeout(() => {
+        setActiveCall((latest) => {
+          if (latest && latest.callId === cur.callId) {
+            activeCallRef.current = null;
+            return null;
+          }
+          return latest;
+        });
+      }, 2200);
+    };
+
+    const inboundChannel = supabase
+      .channel(`gupshup-call-user:${activeUserId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on('broadcast', { event: 'call:ping' }, ({ payload }) => {
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const pingId = typeof payload?.pingId === 'string' ? payload.pingId : '';
+        if (!fromUserId || !pingId || fromUserId === activeUserId || isPairBlocked(fromUserId)) {
+          return;
+        }
+        const busy = Boolean(activeCallRef.current && activeCallRef.current.stage !== 'ended');
+        void sendRealtimeSignal(fromUserId, 'call:pong', { pingId, busy });
+      })
+      .on('broadcast', { event: 'call:pong' }, ({ payload }) => {
+        const pingId = typeof payload?.pingId === 'string' ? payload.pingId : '';
+        const resolver = pendingRealtimePingsRef.current.get(pingId);
+        if (resolver) {
+          pendingRealtimePingsRef.current.delete(pingId);
+          resolver({ busy: Boolean(payload?.busy) });
+        }
+      })
+      .on('broadcast', { event: 'call:incoming' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const callerId = typeof payload?.callerId === 'string' ? payload.callerId : '';
+        const caller = payload?.caller as CallParticipantInfo | undefined;
+        if (!callId || !callerId || !caller || callerId === activeUserId || isPairBlocked(callerId)) {
+          return;
+        }
+        if (activeCallRef.current && activeCallRef.current.stage !== 'ended') {
+          void sendRealtimeSignal(callerId, 'call:decline', {
+            callId,
+            reason: 'User is busy on another call',
+          });
+          return;
+        }
+        if (endedDismissTimerRef.current !== null) {
+          window.clearTimeout(endedDismissTimerRef.current);
+          endedDismissTimerRef.current = null;
+        }
+        callTransportRef.current = 'realtime';
+        setCallError(null);
+        setIsMinimized(false);
+        const incomingSession: ActiveCallSession = {
+          callId,
+          callerId,
+          calleeId: activeUserId,
+          chatId: typeof payload?.chatId === 'string' ? payload.chatId : null,
+          direction: 'incoming',
+          peer: caller,
+          status: 'ringing',
+          stage: 'incoming_ringing',
+          startedAt: typeof payload?.startedAt === 'string' ? payload.startedAt : new Date().toISOString(),
+        };
+        activeCallRef.current = incomingSession;
+        setActiveCall(incomingSession);
+        startIncomingRingtone(soundEnabledRef.current);
+        const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? false;
+        showBrowserNotification(
+          'Incoming Voice Call',
+          `${caller.display_name} is calling you on GupShup`,
+          masked
+        );
+      })
+      .on('broadcast', { event: 'call:accepted' }, async ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const cur = activeCallRef.current;
+        if (
+          !cur ||
+          callTransportRef.current !== 'realtime' ||
+          cur.callId !== callId ||
+          fromUserId !== cur.peer.id
+        ) {
+          return;
+        }
+        if (realtimeRingTimeoutRef.current !== null) {
+          window.clearTimeout(realtimeRingTimeoutRef.current);
+          realtimeRingTimeoutRef.current = null;
+        }
+        stopCallTones();
+        const answeredAt =
+          typeof payload?.answeredAt === 'string' ? payload.answeredAt : new Date().toISOString();
+        const nextSession: ActiveCallSession = {
+          ...cur,
+          status: 'active',
+          stage: 'connecting',
+          answeredAt,
+        };
+        activeCallRef.current = nextSession;
+        setActiveCall(nextSession);
+
+        if (cur.direction === 'outgoing') {
+          try {
+            if (!localStreamRef.current) {
+              await acquireMicrophoneRef.current();
+            }
+            const pc = setupPeerConnectionRef.current(cur.callId, true);
+            const offer = await pc.createOffer({
+              offerToReceiveAudio: true,
+              offerToReceiveVideo: false,
+            });
+            await pc.setLocalDescription(offer);
+            await sendRealtimeSignal(cur.peer.id, 'webrtc:offer', {
+              callId: cur.callId,
+              sdp: { type: offer.type, sdp: offer.sdp },
+            });
+          } catch (err) {
+            const msg = mapMicErrorMessage(err);
+            setCallError(msg);
+            void sendRealtimeSignal(cur.peer.id, 'call:end', {
+              callId: cur.callId,
+              failed: true,
+              reason: msg,
+            });
+            finalizeLocalRealtimeCall(nextSession, 'failed', msg);
+          }
+        }
+      })
+      .on('broadcast', { event: 'webrtc:offer' }, async ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const sdp = payload?.sdp as RTCSessionDescriptionInit | undefined;
+        const cur = activeCallRef.current;
+        if (
+          !cur ||
+          callTransportRef.current !== 'realtime' ||
+          cur.callId !== callId ||
+          fromUserId !== cur.peer.id ||
+          !sdp
+        ) {
+          return;
+        }
+        try {
+          if (!localStreamRef.current) {
+            await acquireMicrophoneRef.current();
+          }
+          const pc =
+            pcRef.current ||
+            setupPeerConnectionRef.current(cur.callId, cur.direction === 'outgoing');
+          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          await flushPendingIceRef.current(pc);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await sendRealtimeSignal(cur.peer.id, 'webrtc:answer', {
+            callId: cur.callId,
+            sdp: { type: answer.type, sdp: answer.sdp },
+          });
+        } catch (err) {
+          const msg = mapMicErrorMessage(err);
+          setCallError(msg);
+          void sendRealtimeSignal(cur.peer.id, 'call:end', {
+            callId: cur.callId,
+            failed: true,
+            reason: msg,
+          });
+          finalizeLocalRealtimeCall(cur, 'failed', msg);
+        }
+      })
+      .on('broadcast', { event: 'webrtc:answer' }, async ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const sdp = payload?.sdp as RTCSessionDescriptionInit | undefined;
+        const cur = activeCallRef.current;
+        const pc = pcRef.current;
+        if (
+          !cur ||
+          !pc ||
+          callTransportRef.current !== 'realtime' ||
+          cur.callId !== callId ||
+          fromUserId !== cur.peer.id ||
+          !sdp
+        ) {
+          return;
+        }
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+          await flushPendingIceRef.current(pc);
+        } catch {
+          // Ignore duplicate answer
+        }
+      })
+      .on('broadcast', { event: 'webrtc:ice-candidate' }, async ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const candidate = payload?.candidate as RTCIceCandidateInit | undefined;
+        const cur = activeCallRef.current;
+        if (
+          !cur ||
+          callTransportRef.current !== 'realtime' ||
+          cur.callId !== callId ||
+          fromUserId !== cur.peer.id ||
+          !candidate
+        ) {
+          return;
+        }
+        const pc = pcRef.current;
+        if (pc && pc.remoteDescription) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(candidate));
+          } catch {
+            // Ignore stale candidate
+          }
+        } else {
+          pendingIceRef.current.push(candidate);
+        }
+      })
+      .on('broadcast', { event: 'call:mute-state' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          callTransportRef.current === 'realtime' &&
+          cur.callId === callId &&
+          fromUserId === cur.peer.id
+        ) {
+          setPeerMuted(Boolean(payload?.muted));
+        }
+      })
+      .on('broadcast', { event: 'call:decline' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          callTransportRef.current === 'realtime' &&
+          cur.callId === callId &&
+          fromUserId === cur.peer.id
+        ) {
+          finalizeLocalRealtimeCall(
+            cur,
+            'declined',
+            typeof payload?.reason === 'string' ? payload.reason : 'Declined'
+          );
+        }
+      })
+      .on('broadcast', { event: 'call:cancel' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          callTransportRef.current === 'realtime' &&
+          cur.callId === callId &&
+          fromUserId === cur.peer.id
+        ) {
+          finalizeLocalRealtimeCall(cur, 'cancelled', 'Cancelled by caller');
+        }
+      })
+      .on('broadcast', { event: 'call:end' }, ({ payload }) => {
+        const callId = typeof payload?.callId === 'string' ? payload.callId : '';
+        const fromUserId = typeof payload?.fromUserId === 'string' ? payload.fromUserId : '';
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          callTransportRef.current === 'realtime' &&
+          cur.callId === callId &&
+          fromUserId === cur.peer.id
+        ) {
+          const isFailed = payload?.failed === true;
+          const isMissed = payload?.missed === true;
+          finalizeLocalRealtimeCall(
+            cur,
+            isFailed ? 'failed' : isMissed ? 'missed' : 'ended',
+            typeof payload?.reason === 'string' ? payload.reason : 'Call ended'
+          );
+        }
+      })
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(inboundChannel);
+    };
+  }, [
+    currentUser?.id,
+    currentUser?.onboarding_completed,
+    isPreviewMode,
+    recordLocalRealtimeLog,
+    sendRealtimeSignal,
+  ]);
+
   // Keep server-side block enforcement synced in real time
   useEffect(() => {
     if (!currentUser || !socketRef.current?.connected) return;
@@ -1136,17 +1604,17 @@ export function CallProvider({
   useEffect(() => {
     const handleBeforeUnload = () => {
       const cur = activeCallRef.current;
-      if (cur && cur.stage !== 'ended' && socketRef.current?.connected) {
+      if (cur && cur.stage !== 'ended') {
         if (cur.status === 'ringing' && cur.direction === 'outgoing') {
-          socketRef.current.emit('call:cancel', { callId: cur.callId });
+          emitPeerSignal(cur.peer.id, 'call:cancel', { callId: cur.callId });
         } else if (cur.status === 'active') {
-          socketRef.current.emit('call:end', { callId: cur.callId, reason: 'Tab closed' });
+          emitPeerSignal(cur.peer.id, 'call:end', { callId: cur.callId, reason: 'Tab closed' });
         }
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, []);
+  }, [emitPeerSignal]);
 
   const startCall = useCallback(
     async (targetUser: UserProfile, chatId?: string | null) => {
@@ -1170,36 +1638,13 @@ export function CallProvider({
         return;
       }
       const socket = socketRef.current;
-      if (!socket) {
+      if (!socket && (isPreviewMode || !isSupabaseConfigured)) {
         setCallError('Call service is initializing. Please try again in a moment.');
         return;
       }
 
       // Prime audio element within the user's click gesture for iOS Safari / mobile autoplay
       primeRemoteAudioPlayback();
-
-      if (!socket.connected) {
-        socket.connect();
-        const connected = await new Promise<boolean>((resolve) => {
-          if (socket.connected) {
-            resolve(true);
-            return;
-          }
-          const timer = window.setTimeout(() => {
-            socket.off('connect', onConnect);
-            resolve(false);
-          }, 5000);
-          const onConnect = () => {
-            window.clearTimeout(timer);
-            resolve(true);
-          };
-          socket.once('connect', onConnect);
-        });
-        if (!connected) {
-          setCallError('Call service is reconnecting. Please try again in a moment.');
-          return;
-        }
-      }
 
       if (endedDismissTimerRef.current !== null) {
         window.clearTimeout(endedDismissTimerRef.current);
@@ -1208,7 +1653,7 @@ export function CallProvider({
 
       const peer = toParticipant(targetUser);
       setIsMinimized(false);
-      setActiveCall({
+      const requestingSession: ActiveCallSession = {
         callId: 'pending',
         callerId: currentUser.id,
         calleeId: targetUser.id,
@@ -1218,52 +1663,220 @@ export function CallProvider({
         status: 'ringing',
         stage: 'requesting_mic',
         startedAt: new Date().toISOString(),
-      });
+      };
+      activeCallRef.current = requestingSession;
+      setActiveCall(requestingSession);
 
       try {
         await acquireMicrophone();
       } catch (err) {
         cleanupPeerAndMedia();
+        activeCallRef.current = null;
         setActiveCall(null);
         setCallError(mapMicErrorMessage(err));
         return;
       }
 
-      socket.emit(
-        'call:initiate',
-        {
-          calleeId: targetUser.id,
-          chatId: chatId ?? null,
-          calleeProfile: peer,
-        },
-        (resp: {
-          ok?: boolean;
-          error?: string;
-          call?: { callId: string; startedAt: string; callee: CallParticipantInfo };
-        }) => {
-          if (!resp?.ok || !resp.call) {
-            cleanupPeerAndMedia();
-            setActiveCall(null);
-            setCallError(resp?.error || 'Could not place the call.');
-            void refreshCallHistory();
+      // If Socket.IO isn't connected yet, reset backoff and try connecting immediately
+      if (socket && !socket.connected) {
+        socket.disconnect();
+        socket.connect();
+        await new Promise<boolean>((resolve) => {
+          if (socket.connected) {
+            resolve(true);
             return;
           }
+          const timer = window.setTimeout(() => {
+            socket.off('connect', onConnect);
+            resolve(false);
+          }, 2500);
+          const onConnect = () => {
+            window.clearTimeout(timer);
+            resolve(true);
+          };
+          socket.once('connect', onConnect);
+        });
+      }
 
-          const startedSession: ActiveCallSession = {
-            callId: resp.call.callId,
-            callerId: currentUser.id,
+      const startRealtimeCall = async () => {
+        const pingId =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `ping_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+        const pongResult = await new Promise<{ reachable: boolean; busy: boolean }>((resolve) => {
+          const timer = window.setTimeout(() => {
+            pendingRealtimePingsRef.current.delete(pingId);
+            resolve({ reachable: false, busy: false });
+          }, 2800);
+          pendingRealtimePingsRef.current.set(pingId, (info) => {
+            window.clearTimeout(timer);
+            resolve({ reachable: true, busy: info.busy });
+          });
+          void sendRealtimeSignal(targetUser.id, 'call:ping', { pingId });
+        });
+
+        if (!pongResult.reachable) {
+          const nowIso = new Date().toISOString();
+          recordLocalRealtimeLog({
+            id:
+              typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `call_${Date.now()}`,
+            caller_id: currentUser.id,
+            callee_id: targetUser.id,
+            chat_id: chatId ?? null,
+            status: 'missed',
+            ended_reason: 'User is offline or unreachable',
+            started_at: nowIso,
+            answered_at: null,
+            ended_at: nowIso,
+            duration_sec: 0,
+            created_at: nowIso,
+          });
+          cleanupPeerAndMedia();
+          activeCallRef.current = null;
+          setActiveCall(null);
+          setCallError(`${targetUser.display_name} is currently offline.`);
+          return;
+        }
+
+        if (pongResult.busy) {
+          cleanupPeerAndMedia();
+          activeCallRef.current = null;
+          setActiveCall(null);
+          setCallError(`${targetUser.display_name} is on another call.`);
+          return;
+        }
+
+        const rtCallId =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        const startedAt = new Date().toISOString();
+        callTransportRef.current = 'realtime';
+
+        const callerProfile = toParticipant(currentUser);
+        const sent = await sendRealtimeSignal(targetUser.id, 'call:incoming', {
+          callId: rtCallId,
+          callerId: currentUser.id,
+          calleeId: targetUser.id,
+          chatId: chatId ?? null,
+          caller: callerProfile,
+          startedAt,
+        });
+
+        if (!sent) {
+          cleanupPeerAndMedia();
+          activeCallRef.current = null;
+          setActiveCall(null);
+          setCallError('Unable to reach recipient. Please try again.');
+          return;
+        }
+
+        const rtSession: ActiveCallSession = {
+          callId: rtCallId,
+          callerId: currentUser.id,
+          calleeId: targetUser.id,
+          chatId: chatId ?? null,
+          direction: 'outgoing',
+          peer,
+          status: 'ringing',
+          stage: 'outgoing_ringing',
+          startedAt,
+        };
+        activeCallRef.current = rtSession;
+        setActiveCall(rtSession);
+        startOutgoingRingtone(soundEnabledRef.current);
+
+        realtimeRingTimeoutRef.current = window.setTimeout(() => {
+          const cur = activeCallRef.current;
+          if (cur && cur.callId === rtCallId && cur.status === 'ringing') {
+            void sendRealtimeSignal(targetUser.id, 'call:end', {
+              callId: rtCallId,
+              missed: true,
+              reason: 'No answer',
+            });
+            recordLocalRealtimeLog({
+              id: rtCallId,
+              caller_id: currentUser.id,
+              callee_id: targetUser.id,
+              chat_id: chatId ?? null,
+              status: 'missed',
+              ended_reason: 'No answer',
+              started_at: startedAt,
+              answered_at: null,
+              ended_at: new Date().toISOString(),
+              duration_sec: 0,
+              created_at: startedAt,
+            });
+            cleanupPeerAndMedia();
+            activeCallRef.current = null;
+            setActiveCall(null);
+            setCallError(`${targetUser.display_name} did not answer.`);
+          }
+        }, 35_000);
+      };
+
+      if (socket && socket.connected) {
+        callTransportRef.current = 'socket';
+        socket.emit(
+          'call:initiate',
+          {
             calleeId: targetUser.id,
             chatId: chatId ?? null,
-            direction: 'outgoing',
-            peer: resp.call.callee || peer,
-            status: 'ringing',
-            stage: 'outgoing_ringing',
-            startedAt: resp.call.startedAt,
-          };
-          activeCallRef.current = startedSession;
-          setActiveCall(startedSession);
-          startOutgoingRingtone(soundEnabledRef.current);
-        }
+            calleeProfile: peer,
+          },
+          (resp: {
+            ok?: boolean;
+            offline?: boolean;
+            error?: string;
+            call?: { callId: string; startedAt: string; callee: CallParticipantInfo };
+          }) => {
+            if (!resp?.ok || !resp.call) {
+              if (resp?.offline && !isPreviewMode && isSupabaseConfigured) {
+                void startRealtimeCall();
+                return;
+              }
+              cleanupPeerAndMedia();
+              activeCallRef.current = null;
+              setActiveCall(null);
+              setCallError(resp?.error || 'Could not place the call.');
+              void refreshCallHistory();
+              return;
+            }
+
+            const startedSession: ActiveCallSession = {
+              callId: resp.call.callId,
+              callerId: currentUser.id,
+              calleeId: targetUser.id,
+              chatId: chatId ?? null,
+              direction: 'outgoing',
+              peer: resp.call.callee || peer,
+              status: 'ringing',
+              stage: 'outgoing_ringing',
+              startedAt: resp.call.startedAt,
+            };
+            activeCallRef.current = startedSession;
+            setActiveCall(startedSession);
+            startOutgoingRingtone(soundEnabledRef.current);
+          }
+        );
+        return;
+      }
+
+      if (!isPreviewMode && isSupabaseConfigured) {
+        await startRealtimeCall();
+        return;
+      }
+
+      cleanupPeerAndMedia();
+      activeCallRef.current = null;
+      setActiveCall(null);
+      setCallError(
+        lastSocketErrorRef.current
+          ? `Call service unavailable (${lastSocketErrorRef.current}). Please try again.`
+          : 'Call service is reconnecting. Please try again in a moment.'
       );
     },
     [
@@ -1271,15 +1884,18 @@ export function CallProvider({
       blockedUsers,
       cleanupPeerAndMedia,
       currentUser,
+      isPreviewMode,
       primeRemoteAudioPlayback,
+      recordLocalRealtimeLog,
       refreshCallHistory,
+      sendRealtimeSignal,
     ]
   );
 
   const acceptCall = useCallback(async () => {
     const cur = activeCallRef.current;
-    const socket = socketRef.current;
-    if (!cur || !socket || cur.direction !== 'incoming' || cur.status !== 'ringing') return;
+    if (!cur || cur.direction !== 'incoming' || cur.status !== 'ringing') return;
+    if (callTransportRef.current === 'socket' && !socketRef.current) return;
 
     stopCallTones();
     setCallError(null);
@@ -1293,20 +1909,46 @@ export function CallProvider({
     } catch (err) {
       const msg = mapMicErrorMessage(err);
       setCallError(msg);
-      socket.emit('call:decline', { callId: cur.callId });
+      emitPeerSignal(cur.peer.id, 'call:decline', { callId: cur.callId });
       cleanupPeerAndMedia();
+      activeCallRef.current = null;
       setActiveCall(null);
       return;
     }
 
     setupPeerConnection(cur.callId, false);
 
-    socket.emit(
+    if (callTransportRef.current === 'realtime') {
+      const answeredAt = new Date().toISOString();
+      const sent = await sendRealtimeSignal(cur.peer.id, 'call:accepted', {
+        callId: cur.callId,
+        answeredAt,
+      });
+      if (!sent) {
+        cleanupPeerAndMedia();
+        activeCallRef.current = null;
+        setActiveCall(null);
+        setCallError('Could not connect to caller.');
+        return;
+      }
+      const nextSession: ActiveCallSession = {
+        ...cur,
+        status: 'active',
+        stage: 'connecting',
+        answeredAt,
+      };
+      activeCallRef.current = nextSession;
+      setActiveCall(nextSession);
+      return;
+    }
+
+    socketRef.current?.emit(
       'call:accept',
       { callId: cur.callId },
       (resp: { ok?: boolean; error?: string; answeredAt?: string }) => {
         if (!resp?.ok) {
           cleanupPeerAndMedia();
+          activeCallRef.current = null;
           setActiveCall(null);
           setCallError(resp?.error || 'Could not answer call.');
           return;
@@ -1323,41 +1965,100 @@ export function CallProvider({
         );
       }
     );
-  }, [acquireMicrophone, cleanupPeerAndMedia, primeRemoteAudioPlayback, setupPeerConnection]);
+  }, [
+    acquireMicrophone,
+    cleanupPeerAndMedia,
+    emitPeerSignal,
+    primeRemoteAudioPlayback,
+    sendRealtimeSignal,
+    setupPeerConnection,
+  ]);
 
   const declineCall = useCallback(() => {
     const cur = activeCallRef.current;
     if (!cur || cur.direction !== 'incoming') return;
-    socketRef.current?.emit('call:decline', { callId: cur.callId });
+    emitPeerSignal(cur.peer.id, 'call:decline', { callId: cur.callId });
+    if (callTransportRef.current === 'realtime') {
+      recordLocalRealtimeLog({
+        id: cur.callId,
+        caller_id: cur.callerId,
+        callee_id: cur.calleeId,
+        chat_id: cur.chatId ?? null,
+        status: 'declined',
+        ended_reason: 'Declined',
+        started_at: cur.startedAt,
+        answered_at: null,
+        ended_at: new Date().toISOString(),
+        duration_sec: 0,
+        created_at: cur.startedAt,
+      });
+    }
     cleanupPeerAndMedia();
+    activeCallRef.current = null;
     setActiveCall(null);
-  }, [cleanupPeerAndMedia]);
+  }, [cleanupPeerAndMedia, emitPeerSignal, recordLocalRealtimeLog]);
 
   const cancelCall = useCallback(() => {
     const cur = activeCallRef.current;
     if (!cur) return;
     if (cur.callId !== 'pending') {
-      socketRef.current?.emit('call:cancel', { callId: cur.callId });
+      emitPeerSignal(cur.peer.id, 'call:cancel', { callId: cur.callId });
+      if (callTransportRef.current === 'realtime') {
+        recordLocalRealtimeLog({
+          id: cur.callId,
+          caller_id: cur.callerId,
+          callee_id: cur.calleeId,
+          chat_id: cur.chatId ?? null,
+          status: 'cancelled',
+          ended_reason: 'Cancelled by caller',
+          started_at: cur.startedAt,
+          answered_at: null,
+          ended_at: new Date().toISOString(),
+          duration_sec: 0,
+          created_at: cur.startedAt,
+        });
+      }
     }
     cleanupPeerAndMedia();
+    activeCallRef.current = null;
     setActiveCall(null);
-  }, [cleanupPeerAndMedia]);
+  }, [cleanupPeerAndMedia, emitPeerSignal, recordLocalRealtimeLog]);
 
   const endCall = useCallback(() => {
     const cur = activeCallRef.current;
     if (!cur) return;
     if (cur.status === 'ringing' && cur.direction === 'outgoing') {
       if (cur.callId !== 'pending') {
-        socketRef.current?.emit('call:cancel', { callId: cur.callId });
+        emitPeerSignal(cur.peer.id, 'call:cancel', { callId: cur.callId });
       }
     } else if (cur.status === 'ringing' && cur.direction === 'incoming') {
-      socketRef.current?.emit('call:decline', { callId: cur.callId });
+      emitPeerSignal(cur.peer.id, 'call:decline', { callId: cur.callId });
     } else if (cur.callId !== 'pending') {
-      socketRef.current?.emit('call:end', { callId: cur.callId });
+      emitPeerSignal(cur.peer.id, 'call:end', { callId: cur.callId, reason: 'Call ended' });
+      if (callTransportRef.current === 'realtime') {
+        const endedAt = new Date().toISOString();
+        const durationSec = cur.answeredAt
+          ? Math.max(0, Math.round((Date.parse(endedAt) - Date.parse(cur.answeredAt)) / 1000))
+          : 0;
+        recordLocalRealtimeLog({
+          id: cur.callId,
+          caller_id: cur.callerId,
+          callee_id: cur.calleeId,
+          chat_id: cur.chatId ?? null,
+          status: 'ended',
+          ended_reason: 'Call ended',
+          started_at: cur.startedAt,
+          answered_at: cur.answeredAt ?? null,
+          ended_at: endedAt,
+          duration_sec: durationSec,
+          created_at: cur.startedAt,
+        });
+      }
     }
     cleanupPeerAndMedia();
+    activeCallRef.current = null;
     setActiveCall(null);
-  }, [cleanupPeerAndMedia]);
+  }, [cleanupPeerAndMedia, emitPeerSignal, recordLocalRealtimeLog]);
 
   const toggleMute = useCallback(() => {
     const stream = localStreamRef.current;
@@ -1368,11 +2069,11 @@ export function CallProvider({
       track.enabled = !nextMuted;
     });
     setIsMuted(nextMuted);
-    socketRef.current?.emit('call:mute-state', {
+    emitPeerSignal(cur.peer.id, 'call:mute-state', {
       callId: cur.callId,
       muted: nextMuted,
     });
-  }, [isMuted]);
+  }, [emitPeerSignal, isMuted]);
 
   const value: CallContextValue = {
     activeCall,
