@@ -3,6 +3,8 @@ import {
   BadgeCheck,
   Ban,
   Crown,
+  Flame,
+  Hourglass,
   Image as ImageIcon,
   Lock,
   Palette,
@@ -16,6 +18,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { CHAT_THEMES } from '../../lib/constants';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { formatStreakPromptText, getChatStreakStatus } from '../../services/streakService';
 import { Chat } from '../../types';
 
 interface DesktopChatDetailsProps {
@@ -54,6 +57,8 @@ export function DesktopChatDetails({
   const isLocked = chat.locked_by?.includes(currentUser.id);
   const isAdmin = chat.admins?.includes(currentUser.id);
   const theme = CHAT_THEMES.find((t) => t.id === chat.theme_id) || CHAT_THEMES[10];
+  const streakStatus = getChatStreakStatus(chat, currentUser.id);
+  const streakPrompt = formatStreakPromptText(streakStatus, chat, currentUser.id, usersById);
 
   const otherId = !chat.is_group
     ? chat.participants.find((id) => id !== currentUser.id) || ''
@@ -176,6 +181,32 @@ export function DesktopChatDetails({
             {isLocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             <span>{isLocked ? 'Unlock' : 'Lock'}</span>
           </button>
+        </div>
+
+        {/* Daily Chat Streak Card */}
+        <div className="rounded-2xl bg-[#151721] border border-white/10 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
+              <Flame
+                className={`w-4 h-4 ${
+                  streakStatus.count > 0 ? `${streakStatus.tier.accentText} fill-current` : 'text-zinc-500'
+                }`}
+              />
+              <span>Daily Chat Streak</span>
+            </span>
+            <span className="text-xs font-extrabold font-mono-num text-white">
+              {streakStatus.count}d
+              {streakStatus.bestCount > 0 ? (
+                <span className="text-zinc-500 font-normal"> · Best {streakStatus.bestCount}d</span>
+              ) : null}
+            </span>
+          </div>
+          <p className="text-[11px] text-zinc-400 leading-relaxed flex items-center gap-1.5">
+            {streakStatus.state === 'at_risk' && !streakStatus.myChattedToday && (
+              <Hourglass className="w-3 h-3 text-amber-300 shrink-0" />
+            )}
+            <span>{streakPrompt}</span>
+          </p>
         </div>
 
         {/* Members & Nicknames */}

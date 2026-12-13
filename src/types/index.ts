@@ -52,6 +52,14 @@ export interface UserProfile {
   updated_at: string;
 }
 
+export interface ChatStreakData {
+  count: number;
+  bestCount: number;
+  lastCompletedDate: string | null;
+  dailySenders: Record<string, string>;
+  startedAt?: string | null;
+}
+
 export interface Chat {
   id: string;
   is_group: boolean;
@@ -62,6 +70,7 @@ export interface Chat {
   participants: string[];
   admins: string[];
   nicknames: Record<string, string>;
+  streak?: ChatStreakData;
   theme_id: string;
   pinned_by: string[];
   locked_by: string[];
@@ -297,4 +306,4 @@ export interface NoteTheme {
 }
 
 export type AppTab = 'chats' | 'sparks' | 'explore' | 'profile';
-export type ChatFilterTab = 'All' | 'Unread' | 'Groups' | 'Pinned';
+export type ChatFilterTab = 'All' | 'Unread' | 'Streaks' | 'Groups' | 'Pinned';

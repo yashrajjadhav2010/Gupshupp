@@ -2,10 +2,13 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Edit,
+  Flame,
+  Hourglass,
   Inbox,
   Lock,
   Pin,
   Search,
+  ShieldCheck,
   Trash2,
   Undo2,
   Users,
@@ -14,8 +17,10 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { ChatFilterTab } from '../../types';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { getChatStreakStatus } from '../../services/streakService';
 import { verifyPinOrSecretCode } from '../../services/vaultCrypto';
 import { BlinkFeed } from '../blinks/BlinkFeed';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SidebarProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
@@ -26,6 +31,8 @@ interface SidebarProps {
   onOpenBlinkCreator: () => void;
   onOpenBlinkViewer: (authorId: string) => void;
   onOpenLockedVault: () => void;
+  canOpenAdminPanel?: boolean;
+  onOpenAdminPanel?: () => void;
 }
 
 function formatChatTime(iso: string): string {
@@ -46,6 +53,8 @@ export function Sidebar({
   onOpenBlinkCreator,
   onOpenBlinkViewer,
   onOpenLockedVault,
+  canOpenAdminPanel = false,
+  onOpenAdminPanel,
 }: SidebarProps) {
   const {
     currentUser,
@@ -105,6 +114,9 @@ export function Sidebar({
         if (chatFilter === 'Unread' && (c.unread_counts?.[currentUser.id] || 0) === 0) {
           return false;
         }
+        if (chatFilter === 'Streaks' && getChatStreakStatus(c, currentUser.id).count <= 0) {
+          return false;
+        }
         if (chatFilter === 'Groups' && !c.is_group) return false;
         if (chatFilter === 'Pinned' && !c.pinned_by?.includes(currentUser.id)) return false;
 
@@ -133,7 +145,7 @@ export function Sidebar({
 
   if (sidebarCollapsed) return null;
 
-  const filterTabs: ChatFilterTab[] = ['All', 'Unread', 'Groups', 'Pinned'];
+  const filterTabs: ChatFilterTab[] = ['All', 'Unread', 'Streaks', 'Groups', 'Pinned'];
 
   return (
     <section
@@ -166,6 +178,18 @@ export function Sidebar({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <PWAInstallButton variant="icon" />
+          {canOpenAdminPanel && onOpenAdminPanel && (
+            <button
+              type="button"
+              onClick={onOpenAdminPanel}
+              title="Admin Panel"
+              aria-label="Admin Panel"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 hover:bg-blue-500/25 active:scale-95 transition-all"
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenNotifications}
@@ -342,6 +366,9 @@ export function Sidebar({
             const typingUsers = typingByChat[chat.id] || [];
             const isActive = activeChatId === chat.id;
             const isSwiped = swipedChatId === chat.id;
+            const streakStatus = currentUser
+              ? getChatStreakStatus(chat, currentUser.id)
+              : null;
 
             return (
               <div
@@ -407,8 +434,24 @@ export function Sidebar({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-white truncate flex items-center gap-1.5">
-                        {title}
+                        <span className="truncate">{title}</span>
                         {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
+                        {streakStatus && streakStatus.count > 0 && (
+                          <span
+                            title={
+                              streakStatus.state === 'at_risk'
+                                ? `${streakStatus.count}-day streak · ${streakStatus.timeRemainingLabel}`
+                                : `${streakStatus.count}-day chat streak`
+                            }
+                            className={`inline-flex items-center gap-0.5 text-[11px] font-bold font-mono-num shrink-0 ${streakStatus.tier.accentText}`}
+                          >
+                            <Flame className="w-3 h-3 fill-current" />
+                            <span>{streakStatus.count}</span>
+                            {streakStatus.state === 'at_risk' && !streakStatus.myChattedToday && (
+                              <Hourglass className="w-2.5 h-2.5 text-amber-300 ml-0.5" />
+                            )}
+                          </span>
+                        )}
                       </span>
                       <span className="text-[11px] text-zinc-500 font-mono-num shrink-0">
                         {formatChatTime(chat.last_message_at)}

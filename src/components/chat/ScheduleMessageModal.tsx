@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Clock, Send, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Clock, Loader2, Send, X } from 'lucide-react';
 
 interface ScheduleMessageModalProps {
   isOpen: boolean;
@@ -8,27 +8,71 @@ interface ScheduleMessageModalProps {
   onSchedule: (text: string, isoTime: string) => Promise<void>;
 }
 
+function toLocalDateTimeInput(msOffset: number): string {
+  const now = new Date();
+  const extraMs = now.getSeconds() >= 40 && msOffset <= 120 * 1000 ? 60 * 1000 : 0;
+  const target = new Date(now.getTime() + msOffset + extraMs);
+  return new Date(target.getTime() - target.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+}
+
+const PRESET_OFFSETS = [
+  { label: '+1 min', ms: 60 * 1000 },
+  { label: '+5 min', ms: 5 * 60 * 1000 },
+  { label: '+15 min', ms: 15 * 60 * 1000 },
+  { label: '+1 hr', ms: 60 * 60 * 1000 },
+];
+
 export function ScheduleMessageModal({
   isOpen,
   onClose,
   initialText,
   onSchedule,
 }: ScheduleMessageModalProps) {
-  const defaultDate = new Date(Date.now() + 10 * 60 * 1000);
-  const localIso = new Date(defaultDate.getTime() - defaultDate.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-
   const [text, setText] = useState(initialText);
-  const [dateTime, setDateTime] = useState(localIso);
+  const [dateTime, setDateTime] = useState(() => toLocalDateTimeInput(5 * 60 * 1000));
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setText(initialText);
+    setDateTime(toLocalDateTimeInput(5 * 60 * 1000));
+    setError('');
+    setSubmitting(false);
+  }, [isOpen, initialText]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || !dateTime) return;
-    await onSchedule(text.trim(), new Date(dateTime).toISOString());
-    onClose();
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setError('Please write a message to schedule.');
+      return;
+    }
+    if (!dateTime) {
+      setError('Please choose a delivery date & time.');
+      return;
+    }
+
+    const targetDate = new Date(dateTime);
+    if (Number.isNaN(targetDate.getTime()) || targetDate.getTime() <= Date.now()) {
+      setError('Please pick a time in the future.');
+      return;
+    }
+
+    setError('');
+    setSubmitting(true);
+    try {
+      await onSchedule(trimmed, targetDate.toISOString());
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not schedule message. Try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -66,25 +110,57 @@ export function ScheduleMessageModal({
           className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
         />
 
-        <div>
-          <label className="block text-xs font-semibold text-zinc-400 mb-1.5">
-            Delivery Date & Time
-          </label>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-semibold text-zinc-400">
+              Delivery Date & Time
+            </label>
+            <span className="text-[11px] text-zinc-500">Quick set</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {PRESET_OFFSETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setDateTime(toLocalDateTimeInput(preset.ms));
+                  setError('');
+                }}
+                className="py-2 rounded-xl bg-white/5 hover:bg-violet-500/20 border border-white/10 hover:border-violet-400/40 text-xs font-semibold text-zinc-200 active:scale-95 transition-all"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
           <input
             type="datetime-local"
             value={dateTime}
-            onChange={(e) => setDateTime(e.target.value)}
+            onChange={(e) => {
+              setDateTime(e.target.value);
+              setError('');
+            }}
             required
             className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-violet-500"
           />
         </div>
 
+        {error && (
+          <p className="text-xs font-medium text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
+            {error}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="w-full min-h-[46px] py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+          disabled={submitting}
+          className="w-full min-h-[46px] py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all disabled:opacity-60"
         >
-          <Send className="w-4 h-4" />
-          <span>Schedule Delivery</span>
+          {submitting ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Send className="w-4 h-4" />
+          )}
+          <span>{submitting ? 'Scheduling...' : 'Schedule Delivery'}</span>
         </button>
       </form>
     </div>

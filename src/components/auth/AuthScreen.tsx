@@ -159,15 +159,21 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
           </div>
         )}
 
-        <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-between text-xs text-zinc-500">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-violet-400" />
-            Clerk + Supabase Realtime
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
-            GupShup Web
-          </span>
+        <div className="mt-6 pt-5 border-t border-white/10 space-y-3">
+          <div className="flex items-center justify-between text-xs text-zinc-500">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-violet-400" />
+              Clerk + Supabase Realtime
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
+              GupShup Web
+            </span>
+          </div>
+          <p className="text-center text-[11px] text-zinc-500 tracking-wide">
+            Crafted with <span aria-hidden="true">💙</span> by{' '}
+            <span className="font-semibold text-zinc-300">YASHRAJ JADHAV</span>
+          </p>
         </div>
       </div>
     </div>

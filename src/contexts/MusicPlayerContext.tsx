@@ -4,12 +4,18 @@ import { MusicTrack } from '../types';
 interface MusicPlayerContextValue {
   currentTrack: MusicTrack | null;
   isPlaying: boolean;
-  progress: number;
-  duration: number;
-  playTrack: (track: MusicTrack) => void;
-  togglePlay: (track?: MusicTrack) => void;
+  progress: number; // 0 to 1 normalized fraction
+  currentTime: number; // seconds elapsed
+  duration: number; // seconds (defaults to 30)
+  activeContextId: string | null;
+  isMuted: boolean;
+  playTrack: (track: MusicTrack, contextId?: string) => void;
+  pauseTrack: () => void;
   pause: () => void;
+  togglePlay: (track?: MusicTrack, contextId?: string) => void;
   seek: (fraction: number) => void;
+  toggleMute: () => void;
+  stop: () => void;
 }
 
 const MusicPlayerContext = createContext<MusicPlayerContextValue | null>(null);
@@ -17,12 +23,16 @@ const MusicPlayerContext = createContext<MusicPlayerContextValue | null>(null);
 export function MusicPlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const currentTrackRef = useRef<MusicTrack | null>(null);
+  const activeContextIdRef = useRef<string | null>(null);
   const isPlayingRef = useRef(false);
 
   const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(30);
+  const [activeContextId, setActiveContextId] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
 
   useEffect(() => {
     const audio = new Audio();
@@ -30,14 +40,24 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     audioRef.current = audio;
 
     const handleTimeUpdate = () => {
-      setProgress(audio.currentTime || 0);
-      if (audio.duration && !Number.isNaN(audio.duration)) {
+      const elapsed = audio.currentTime || 0;
+      const total =
+        audio.duration && !Number.isNaN(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : 30;
+      setCurrentTime(elapsed);
+      setDuration(total);
+      setProgress(Math.max(0, Math.min(1, elapsed / total)));
+    };
+    const handleLoadedMetadata = () => {
+      if (audio.duration && !Number.isNaN(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
       }
     };
     const handleEnded = () => {
       isPlayingRef.current = false;
       setIsPlaying(false);
+      setCurrentTime(0);
       setProgress(0);
     };
     const handlePause = () => {
@@ -50,6 +70,7 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     };
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('ended', handleEnded);
     audio.addEventListener('pause', handlePause);
     audio.addEventListener('play', handlePlay);
@@ -57,15 +78,20 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     return () => {
       audio.pause();
       audio.removeEventListener('timeupdate', handleTimeUpdate);
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('ended', handleEnded);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('play', handlePlay);
     };
   }, []);
 
-  const playTrack = useCallback((track: MusicTrack) => {
+  const playTrack = useCallback((track: MusicTrack, contextId?: string) => {
     const audio = audioRef.current;
     if (!audio) return;
+
+    const nextCtx = contextId ?? null;
+    activeContextIdRef.current = nextCtx;
+    setActiveContextId(nextCtx);
 
     if (!track.previewUrl) {
       currentTrackRef.current = track;
@@ -77,6 +103,8 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
 
     if (currentTrackRef.current?.id === track.id && audio.src === track.previewUrl) {
       audio.currentTime = 0;
+      setCurrentTime(0);
+      setProgress(0);
       audio.play().catch(() => {
         isPlayingRef.current = false;
         setIsPlaying(false);
@@ -89,6 +117,7 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     audio.currentTime = 0;
     currentTrackRef.current = track;
     setCurrentTrack(track);
+    setCurrentTime(0);
     setProgress(0);
     setDuration(30);
     audio.play().catch(() => {
@@ -97,43 +126,80 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     });
   }, []);
 
-  const pause = useCallback(() => {
+  const pauseTrack = useCallback(() => {
     audioRef.current?.pause();
     isPlayingRef.current = false;
     setIsPlaying(false);
   }, []);
 
   const togglePlay = useCallback(
-    (track?: MusicTrack) => {
+    (track?: MusicTrack, contextId?: string) => {
       const audio = audioRef.current;
       if (!audio) return;
 
-      if (track && track.id !== currentTrackRef.current?.id) {
-        playTrack(track);
+      const sameTrack = !track || track.id === currentTrackRef.current?.id;
+      const sameContext =
+        !contextId || !activeContextIdRef.current || contextId === activeContextIdRef.current;
+
+      if (track && (!sameTrack || !sameContext)) {
+        playTrack(track, contextId);
         return;
       }
 
       if (isPlayingRef.current) {
-        pause();
+        pauseTrack();
       } else if (track || currentTrackRef.current) {
         const target = track || currentTrackRef.current!;
         if (!target.previewUrl) return;
+        if (contextId) {
+          activeContextIdRef.current = contextId;
+          setActiveContextId(contextId);
+        }
         if (!audio.src || audio.src !== target.previewUrl) {
-          playTrack(target);
+          playTrack(target, contextId);
         } else {
           audio.play().catch(() => {});
         }
       }
     },
-    [pause, playTrack]
+    [pauseTrack, playTrack]
   );
 
   const seek = useCallback((fraction: number) => {
     const audio = audioRef.current;
-    if (!audio || !audio.duration) return;
+    if (!audio) return;
+    const total =
+      audio.duration && !Number.isNaN(audio.duration) && audio.duration > 0 ? audio.duration : 30;
     const clamped = Math.max(0, Math.min(1, fraction));
-    audio.currentTime = clamped * audio.duration;
-    setProgress(audio.currentTime);
+    const nextTime = clamped * total;
+    audio.currentTime = nextTime;
+    setCurrentTime(nextTime);
+    setProgress(clamped);
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const audio = audioRef.current;
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (audio) audio.muted = next;
+      return next;
+    });
+  }, []);
+
+  const stop = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    isPlayingRef.current = false;
+    currentTrackRef.current = null;
+    activeContextIdRef.current = null;
+    setIsPlaying(false);
+    setCurrentTrack(null);
+    setActiveContextId(null);
+    setCurrentTime(0);
+    setProgress(0);
   }, []);
 
   return (
@@ -142,11 +208,17 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
         currentTrack,
         isPlaying,
         progress,
+        currentTime,
         duration,
+        activeContextId,
+        isMuted,
         playTrack,
+        pauseTrack,
+        pause: pauseTrack,
         togglePlay,
-        pause,
         seek,
+        toggleMute,
+        stop,
       }}
     >
       {children}

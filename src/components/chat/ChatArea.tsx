@@ -7,13 +7,15 @@ import {
   ChevronUp,
   Clock,
   EyeOff,
+  Flame,
   Gamepad2,
+  Hourglass,
   ImagePlus,
   Info,
   LayoutGrid,
   Loader2,
   Mic,
-  MoreHorizontal,
+  Music2,
   Palette,
   PanelLeft,
   Pin,
@@ -28,6 +30,7 @@ import { useApp } from '../../contexts/AppContext';
 import { CHAT_THEMES } from '../../lib/constants';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
+import { getChatStreakStatus } from '../../services/streakService';
 import { Chat, GameData, Message, PollData } from '../../types';
 import { ChatGamesModal } from '../games/ChatGamesModal';
 import { GameArenaModal } from '../games/GameArenaModal';
@@ -42,6 +45,7 @@ import { PunchBoardThreads } from './PunchBoardThreads';
 import { BurstParticle, ReactionEffects } from './ReactionEffects';
 import { ReactionWheelOverlay } from './ReactionWheelOverlay';
 import { ScheduleMessageModal } from './ScheduleMessageModal';
+import { StreakDetailsModal } from './StreakDetailsModal';
 import { VoiceRecorder } from './VoiceRecorder';
 
 interface ChatAreaProps {
@@ -102,6 +106,8 @@ export function ChatArea({
     setSidebarCollapsed,
     showChatDetails,
     setShowChatDetails,
+    lastStreakCelebration,
+    clearStreakCelebration,
   } = useApp();
 
   const [text, setText] = useState('');
@@ -118,6 +124,8 @@ export function ChatArea({
   const [showDoodleModal, setShowDoodleModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showGamesModal, setShowGamesModal] = useState(false);
+  const [showStreakModal, setShowStreakModal] = useState(false);
+  const [streakToastCount, setStreakToastCount] = useState<number | null>(null);
 
   // Composer modes (Spoiler / View-Once)
   const [isHiddenMode, setIsHiddenMode] = useState(false);
@@ -144,6 +152,10 @@ export function ChatArea({
   const [searchMatchIndex, setSearchMatchIndex] = useState(0);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const prevChatIdRef = useRef<string | null>(null);
+  const prevLastMessageIdRef = useRef<string | null>(null);
+  const isPrependingRef = useRef<boolean>(false);
   const typingTimeoutRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -152,18 +164,72 @@ export function ChatArea({
   const theme = CHAT_THEMES.find((t) => t.id === chat.theme_id) || CHAT_THEMES[10];
 
   useEffect(() => {
+    setPunchBoardMode(chat.theme_id === 'punch-board');
+  }, [chat.theme_id]);
+
+  useEffect(() => {
+    prevLastMessageIdRef.current = null;
+    isPrependingRef.current = false;
     loadChatMessages(chat.id);
     markChatRead(chat.id);
-    setPunchBoardMode(chat.theme_id === 'punch-board');
     setInChatSearchOpen(false);
     setInChatQuery('');
     setSearchMatchIndex(0);
-  }, [chat.id, chat.theme_id]);
+  }, [chat.id]);
 
   useEffect(() => {
     markChatRead(chat.id);
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, chat.id]);
+    const lastMsg = messages[messages.length - 1];
+    const lastId = lastMsg?.id ?? null;
+    const isNewChat = prevChatIdRef.current !== chat.id;
+
+    if (isPrependingRef.current) {
+      prevChatIdRef.current = chat.id;
+      prevLastMessageIdRef.current = lastId;
+      return;
+    }
+
+    const el = messagesContainerRef.current;
+    const nearBottom = el ? el.scrollHeight - el.scrollTop - el.clientHeight < 220 : true;
+    const isMyNewMessage = Boolean(lastMsg && currentUser && lastMsg.sender_id === currentUser.id);
+
+    if (isNewChat || (lastId && lastId !== prevLastMessageIdRef.current && (nearBottom || isMyNewMessage))) {
+      messagesEndRef.current?.scrollIntoView({ behavior: isNewChat ? 'auto' : 'smooth' });
+    }
+
+    prevChatIdRef.current = chat.id;
+    prevLastMessageIdRef.current = lastId;
+  }, [messages, chat.id, currentUser?.id]);
+
+  const triggerLoadOlder = async () => {
+    if (!hasMore || loadingOlder) return;
+    const el = messagesContainerRef.current;
+    const prevScrollHeight = el?.scrollHeight || 0;
+    const prevScrollTop = el?.scrollTop || 0;
+    isPrependingRef.current = true;
+    setLoadingOlder(true);
+    try {
+      await loadChatMessages(chat.id, true);
+      window.requestAnimationFrame(() => {
+        if (el) {
+          el.scrollTop = el.scrollHeight - prevScrollHeight + prevScrollTop;
+        }
+        isPrependingRef.current = false;
+      });
+    } catch {
+      isPrependingRef.current = false;
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const handleMessagesScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el || !hasMore || loadingOlder) return;
+    if (el.scrollTop <= 72) {
+      triggerLoadOlder();
+    }
+  };
 
   const searchMatches = useMemo(() => {
     const q = inChatQuery.trim().toLowerCase();
@@ -197,20 +263,45 @@ export function ChatArea({
   const activeGameMsg = activeGameMsgId
     ? messages.find((m) => m.id === activeGameMsgId) || null
     : null;
+  const streakStatus = getChatStreakStatus(chat, currentUser.id);
+
+  useEffect(() => {
+    if (!lastStreakCelebration || lastStreakCelebration.chatId !== chat.id) return;
+    setStreakToastCount(lastStreakCelebration.count);
+    triggerReactionBurst('🔥');
+    clearStreakCelebration();
+    const timer = window.setTimeout(() => setStreakToastCount(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [lastStreakCelebration, chat.id, clearStreakCelebration]);
 
   const triggerReactionBurst = (emoji: string) => {
-    const newParticles: BurstParticle[] = Array.from({ length: 10 }, (_, idx) => ({
-      id: `${Date.now()}_${idx}`,
-      emoji,
-      leftPct: 12 + Math.random() * 76,
-      delayMs: idx * 55,
-    }));
+    const newParticles: BurstParticle[] = Array.from({ length: 12 }, (_, idx) => {
+      const scale = 0.72 + Math.random() * 0.56;
+      return {
+        id: `${Date.now()}_${idx}`,
+        emoji,
+        leftPct: 14 + Math.random() * 72,
+        delayMs: idx * 48,
+        scale,
+        swayPx: Math.round((Math.random() - 0.5) * 52),
+        rotDeg: Math.round((Math.random() - 0.5) * 44),
+        blur: scale < 0.9,
+      };
+    });
     setBurstParticles((prev) => [...prev, ...newParticles]);
     window.setTimeout(() => {
       setBurstParticles((prev) =>
         prev.filter((p) => !newParticles.some((n) => n.id === p.id))
       );
-    }, 2200);
+    }, 2400);
+  };
+
+  const applyReactionWithFeedback = (msg: Message, emoji: string) => {
+    const alreadyReacted = (msg.reactions?.[emoji] || []).includes(currentUser.id);
+    toggleReaction(msg, emoji);
+    if (!alreadyReacted) {
+      triggerReactionBurst(emoji);
+    }
   };
 
   const handleInputChange = (val: string) => {
@@ -400,6 +491,28 @@ export function ChatArea({
         </div>
 
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowStreakModal(true)}
+            title={
+              streakStatus.count > 0
+                ? `${streakStatus.count}-Day Streak · ${streakStatus.timeRemainingLabel}`
+                : 'View Daily Chat Streak'
+            }
+            aria-label="Daily Chat Streak"
+            className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all ${
+              streakStatus.count > 0
+                ? `bg-gradient-to-r ${streakStatus.tier.badgeBg} border ${streakStatus.tier.accentText}`
+                : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/10'
+            }`}
+          >
+            <Flame className={`w-3.5 h-3.5 ${streakStatus.count > 0 ? 'fill-current' : ''}`} />
+            {streakStatus.count > 0 && <span>{streakStatus.count}</span>}
+            {streakStatus.state === 'at_risk' && !streakStatus.myChattedToday && (
+              <Hourglass className="w-3 h-3 text-amber-300" />
+            )}
+          </button>
+
           {theme.id === 'punch-board' && (
             <button
               type="button"
@@ -564,22 +677,44 @@ export function ChatArea({
         </div>
       )}
 
+      {/* Streak Ignited Celebration Banner */}
+      {streakToastCount !== null && (
+        <div className="relative z-20 mx-3 sm:mx-6 mt-2 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-orange-500/20 via-amber-500/15 to-rose-500/20 border border-orange-400/35 backdrop-blur-md flex items-center justify-between gap-2 text-xs shadow-lg">
+          <div className="flex items-center gap-2 min-w-0">
+            <Flame className="w-4 h-4 text-orange-400 fill-current shrink-0" />
+            <span className="font-bold text-white truncate">
+              {streakToastCount === 1
+                ? 'Day 1 Chat Streak started!'
+                : `${streakToastCount}-Day Chat Streak! Keep chatting daily`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStreakToastCount(null)}
+            className="text-zinc-300 hover:text-white p-1 shrink-0"
+            aria-label="Dismiss streak banner"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Messages Viewport */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-4">
+      <div
+        ref={messagesContainerRef}
+        onScroll={handleMessagesScroll}
+        className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-4"
+      >
         {hasMore && (
           <div className="flex justify-center">
             <button
               type="button"
               disabled={loadingOlder}
-              onClick={async () => {
-                setLoadingOlder(true);
-                await loadChatMessages(chat.id, true);
-                setLoadingOlder(false);
-              }}
+              onClick={triggerLoadOlder}
               className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
             >
               {loadingOlder && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Load older messages</span>
+              <span>{loadingOlder ? 'Loading older messages...' : 'Scroll or tap for older messages'}</span>
             </button>
           </div>
         )}
@@ -641,14 +776,8 @@ export function ChatArea({
                     }}
                     onJumpToMessage={handleJumpToMessage}
                     onOpenReactionWheel={(m) => setReactionTarget(m)}
-                    onQuickHeart={(m) => {
-                      toggleReaction(m, '❤️');
-                      triggerReactionBurst('❤️');
-                    }}
-                    onToggleReaction={(m, emoji) => {
-                      toggleReaction(m, emoji);
-                      triggerReactionBurst(emoji);
-                    }}
+                    onQuickHeart={(m) => applyReactionWithFeedback(m, '❤️')}
+                    onToggleReaction={(m, emoji) => applyReactionWithFeedback(m, emoji)}
                     onRevealHidden={(m) => revealHiddenMessage(m)}
                     onOpenViewOnce={(m) => {
                       setEphemeralTarget(m);
@@ -659,6 +788,7 @@ export function ChatArea({
                     onVotePoll={(m, optId) => votePoll(m, optId)}
                     onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
                     onOpenSpark={onOpenSpark}
+                    onViewProfile={onViewProfile}
                   />
                 );
               })}
@@ -789,14 +919,42 @@ export function ChatArea({
 
         {/* Composer Tools Popover */}
         {showToolsMenu && (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 p-2.5 rounded-2xl bg-[#11121A] border border-white/10">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-8 sm:gap-2 sm:overflow-visible p-2 rounded-2xl bg-[#11121A] border border-white/10">
+            <button
+              type="button"
+              disabled={uploadingImage}
+              onClick={() => {
+                setShowToolsMenu(false);
+                fileInputRef.current?.click();
+              }}
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap disabled:opacity-50"
+            >
+              {uploadingImage ? (
+                <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
+              ) : (
+                <ImagePlus className="w-4 h-4 text-pink-400" />
+              )}
+              <span>Photo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setDrawerTab('music');
+                setShowDrawer(true);
+              }}
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+            >
+              <Music2 className="w-4 h-4 text-rose-400" />
+              <span>Music</span>
+            </button>
             <button
               type="button"
               onClick={() => {
                 setShowToolsMenu(false);
                 setShowPollModal(true);
               }}
-              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <BarChart3 className="w-4 h-4 text-violet-400" />
               <span>Poll</span>
@@ -807,7 +965,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowDoodleModal(true);
               }}
-              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Palette className="w-4 h-4 text-fuchsia-400" />
               <span>Doodle</span>
@@ -818,7 +976,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsHiddenMode((s) => !s);
               }}
-              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <span className="text-base leading-none">{hiddenEmoji}</span>
               <span>Spoiler</span>
@@ -829,7 +987,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsViewOnceMode((s) => !s);
               }}
-              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <EyeOff className="w-4 h-4 text-amber-400" />
               <span>View Once</span>
@@ -840,7 +998,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowScheduleModal(true);
               }}
-              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Clock className="w-4 h-4 text-sky-400" />
               <span>Schedule</span>
@@ -851,7 +1009,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowGamesModal(true);
               }}
-              className="min-h-[56px] flex flex-col items-center justify-center gap-1 p-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200"
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Gamepad2 className="w-4 h-4 text-emerald-400" />
               <span>Games</span>
@@ -875,34 +1033,6 @@ export function ChatArea({
           />
         ) : (
           <form onSubmit={handleSendText} className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => setShowToolsMenu((s) => !s)}
-              title="More Chat Tools"
-              aria-label="More Chat Tools"
-              className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
-                showToolsMenu
-                  ? 'bg-violet-600 text-white'
-                  : 'bg-[#151721] text-zinc-300 hover:text-white'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingImage}
-              title="Send Photo"
-              aria-label="Send Photo"
-              className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#151721] text-zinc-300 hover:text-white active:scale-95 transition-all shrink-0"
-            >
-              {uploadingImage ? (
-                <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
-              ) : (
-                <ImagePlus className="w-4 h-4" />
-              )}
-            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -915,52 +1045,110 @@ export function ChatArea({
               className="hidden"
             />
 
-            <button
-              type="button"
-              onClick={() => {
-                if (showDrawer && drawerTab === 'emoji') {
-                  setShowDrawer(false);
-                } else {
-                  setDrawerTab('emoji');
-                  setShowDrawer(true);
-                }
-              }}
-              title="Emoji, GIFs, Music & Games"
-              aria-label="Emoji, GIFs, Music & Games"
-              className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
-                showDrawer
-                  ? 'bg-fuchsia-600 text-white'
-                  : 'bg-[#151721] text-zinc-300 hover:text-white'
+            {text.length === 0 ? (
+              <div key="idle-actions" className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowToolsMenu((s) => !s)}
+                  title="More Chat Tools"
+                  aria-label="More Chat Tools"
+                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
+                    showToolsMenu
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-[#151721] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {uploadingImage ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showDrawer && drawerTab === 'emoji') {
+                      setShowDrawer(false);
+                    } else {
+                      setDrawerTab('emoji');
+                      setShowDrawer(true);
+                    }
+                  }}
+                  title="Emoji, GIFs, Music & Games"
+                  aria-label="Emoji, GIFs, Music & Games"
+                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
+                    showDrawer
+                      ? 'bg-fuchsia-600 text-white'
+                      : 'bg-[#151721] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <Smile className="w-4 h-4" />
+                </button>
+              </div>
+            ) : null}
+
+            <div
+              key="composer-bar"
+              className={`flex-1 min-w-0 flex items-center bg-[#151721] border border-white/10 focus-within:border-violet-500 transition-all duration-200 ${
+                text.length > 0 ? 'rounded-full gap-0.5 pl-1.5 pr-3.5' : 'rounded-2xl px-3.5'
               }`}
             >
-              <Smile className="w-4 h-4" />
-            </button>
+              {text.length > 0 ? (
+                <div key="inline-actions" className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowToolsMenu((s) => !s)}
+                    title="More Chat Tools"
+                    aria-label="More Chat Tools"
+                    className={`w-8 h-8 flex items-center justify-center rounded-full active:scale-95 transition-all shrink-0 ${
+                      showToolsMenu
+                        ? 'bg-violet-600 text-white'
+                        : 'text-zinc-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (showDrawer && drawerTab === 'emoji') {
+                        setShowDrawer(false);
+                      } else {
+                        setDrawerTab('emoji');
+                        setShowDrawer(true);
+                      }
+                    }}
+                    title="Emoji, GIFs, Music & Games"
+                    aria-label="Emoji, GIFs, Music & Games"
+                    className={`w-8 h-8 flex items-center justify-center rounded-full active:scale-95 transition-all shrink-0 ${
+                      showDrawer
+                        ? 'bg-fuchsia-600 text-white'
+                        : 'text-zinc-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : null}
 
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerTab('gifs');
-                setShowDrawer(true);
-              }}
-              title="GIFs, Stickers & Music"
-              className="hidden sm:flex min-w-[42px] min-h-[42px] items-center justify-center rounded-xl bg-[#151721] text-zinc-300 hover:text-white transition-colors shrink-0"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-
-            <input
-              type="text"
-              value={text}
-              onChange={(e) => handleInputChange(e.target.value)}
-              placeholder={
-                editingMsg
-                  ? 'Edit message...'
-                  : isHiddenMode
-                  ? 'Write a hidden spoiler message...'
-                  : 'Message...'
-              }
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[#151721] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
-            />
+              <input
+                key="composer-input"
+                type="text"
+                value={text}
+                onChange={(e) => handleInputChange(e.target.value)}
+                placeholder={
+                  editingMsg
+                    ? 'Edit message...'
+                    : isHiddenMode
+                    ? 'Write a hidden spoiler message...'
+                    : 'Message...'
+                }
+                className={`flex-1 min-w-0 bg-transparent py-2.5 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none ${
+                  text.length > 0 ? 'pl-1' : ''
+                }`}
+              />
+            </div>
 
             {text.trim() ? (
               <button
@@ -994,8 +1182,7 @@ export function ChatArea({
         onClose={() => setReactionTarget(null)}
         onReact={(emoji) => {
           if (reactionTarget) {
-            toggleReaction(reactionTarget, emoji);
-            triggerReactionBurst(emoji);
+            applyReactionWithFeedback(reactionTarget, emoji);
           }
         }}
         onReply={() => reactionTarget && setReplyTo(reactionTarget)}
@@ -1060,13 +1247,17 @@ export function ChatArea({
         onClose={() => setShowScheduleModal(false)}
         initialText={text}
         onSchedule={async (msgText, isoTime) => {
-          setText('');
-          await sendMessage({
+          const sent = await sendMessage({
             chatId: chat.id,
             text: msgText,
             type: 'text',
             scheduledFor: isoTime,
           });
+          if (!sent) {
+            throw new Error('Could not schedule message. Please try again.');
+          }
+          setText('');
+          setReplyTo(null);
         }}
       />
 
@@ -1082,6 +1273,14 @@ export function ChatArea({
         usersById={usersById}
         onClose={() => setActiveGameMsgId(null)}
         onUpdateMove={(m, nextGame: GameData) => updateGameMove(m, nextGame)}
+      />
+
+      <StreakDetailsModal
+        chat={chat}
+        isOpen={showStreakModal}
+        onClose={() => setShowStreakModal(false)}
+        currentUserId={currentUser.id}
+        usersById={usersById}
       />
     </div>
   );

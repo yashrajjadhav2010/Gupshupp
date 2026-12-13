@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  Clock,
   Eye,
   EyeOff,
   Flame,
@@ -17,6 +18,11 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
+import {
+  getReactionBubbleClasses,
+  ReactionBubbleEffects,
+  resolveReactionEffect,
+} from './ReactionBubbleEffects';
 
 interface MessageBubbleProps {
   message: Message;
@@ -39,6 +45,7 @@ interface MessageBubbleProps {
   onVotePoll: (msg: Message, optionId: string) => void;
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
+  onViewProfile?: (userId: string) => void;
 }
 
 function VoiceBubble({
@@ -126,6 +133,7 @@ export function MessageBubble({
   onVotePoll,
   onOpenGameArena,
   onOpenSpark,
+  onViewProfile,
 }: MessageBubbleProps) {
   const touchStartX = useRef(0);
   const lastTapRef = useRef(0);
@@ -139,6 +147,19 @@ export function MessageBubble({
   const reactionEntries = Object.entries(message.reactions || {}).filter(
     ([, users]) => users && users.length > 0
   );
+  const reactionEffect = message.is_deleted
+    ? { kind: 'none' as const, emoji: '' }
+    : resolveReactionEffect(message.reactions);
+  const reactionBubbleClass = getReactionBubbleClasses(reactionEffect.kind);
+  const isPendingScheduled = !message.is_delivered && Boolean(message.scheduled_for);
+  const scheduledLabel = message.scheduled_for
+    ? new Date(message.scheduled_for).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '';
 
   const timeLabel = new Date(message.created_at).toLocaleTimeString([], {
     hour: '2-digit',
@@ -192,6 +213,15 @@ export function MessageBubble({
     setSwipeOffset(0);
   };
 
+  const isStandaloneMusicCard =
+    message.type === 'music' &&
+    Boolean(message.music_track) &&
+    !message.is_deleted &&
+    !message.is_view_once &&
+    isRevealed &&
+    !message.reply_to_preview &&
+    !isPendingScheduled;
+
   return (
     <div
       id={`msg-${message.id}`}
@@ -226,20 +256,31 @@ export function MessageBubble({
         isGroupedWithPrev ? (
           <div className="w-7 shrink-0" />
         ) : (
-          <img
-            src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'user')}
-            alt={senderDisplayName}
-            referrerPolicy="no-referrer"
-            className="w-7 h-7 rounded-full object-cover shrink-0 mb-1"
-          />
+          <button
+            type="button"
+            onClick={() => sender && onViewProfile?.(sender.id)}
+            className="shrink-0 mb-1"
+            aria-label={`View ${senderDisplayName}'s profile`}
+          >
+            <img
+              src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'user')}
+              alt={senderDisplayName}
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 rounded-full object-cover"
+            />
+          </button>
         )
       )}
 
-      <div className={`flex flex-col max-w-[82%] sm:max-w-[68%] ${isMine ? 'items-end' : 'items-start'}`}>
+      <div className={`flex flex-col max-w-[85%] sm:max-w-[72%] ${isMine ? 'items-end' : 'items-start'}`}>
         {!isMine && isGroup && !isGroupedWithPrev && (
-          <span className="text-[11px] font-semibold text-zinc-400 ml-2 mb-0.5">
+          <button
+            type="button"
+            onClick={() => sender && onViewProfile?.(sender.id)}
+            className="text-[11px] font-semibold text-zinc-400 hover:text-fuchsia-300 ml-2 mb-0.5 text-left"
+          >
             {senderDisplayName}
-          </span>
+          </button>
         )}
 
         <div className="relative flex items-center gap-1.5">
@@ -268,19 +309,32 @@ export function MessageBubble({
           {/* Message Content Bubble */}
           <div
             onDoubleClick={triggerQuickHeart}
-            className={`relative rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed break-words shadow-sm select-text ${
-              message.is_deleted
-                ? 'bg-white/[0.04] border border-white/10 text-zinc-500 italic'
+            className={`relative text-sm leading-relaxed break-words select-text transition-shadow duration-300 ${
+              isStandaloneMusicCard
+                ? 'rounded-[1.75rem] p-0 bg-transparent shadow-none'
+                : message.is_deleted
+                ? 'rounded-2xl px-3.5 py-2.5 shadow-sm bg-white/[0.04] border border-white/10 text-zinc-500 italic'
                 : message.type === 'sticker'
-                ? 'bg-transparent shadow-none p-0'
+                ? 'rounded-2xl bg-transparent shadow-none p-0'
                 : isMine
-                ? theme.sentBubbleClass
-                : theme.receivedBubbleClass
-            }`}
+                ? `rounded-2xl px-3.5 py-2.5 shadow-sm ${theme.sentBubbleClass}`
+                : `rounded-2xl px-3.5 py-2.5 shadow-sm ${theme.receivedBubbleClass}`
+            } ${
+              isPendingScheduled ? 'opacity-90 border border-dashed border-sky-300/60' : ''
+            } ${reactionBubbleClass}`}
           >
+            <ReactionBubbleEffects kind={reactionEffect.kind} emoji={reactionEffect.emoji} />
             {heartPop && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-                <Heart className="w-8 h-8 fill-rose-500 text-rose-500 animate-ping" />
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-30">
+                <span className="absolute w-12 h-12 rounded-full border-2 border-rose-400/80 animate-reaction-pop-ring" />
+                <Heart className="w-8 h-8 fill-rose-500 text-rose-500 drop-shadow-[0_4px_14px_rgba(244,63,94,0.85)] animate-reaction-pop-ring" />
+              </div>
+            )}
+            <div className="relative z-10">
+            {isPendingScheduled && !message.is_deleted && (
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200/95 mb-1">
+                <Clock className="w-3 h-3 shrink-0" />
+                <span>Scheduled · {scheduledLabel}</span>
               </div>
             )}
             {/* Quoted Reply Preview */}
@@ -339,7 +393,13 @@ export function MessageBubble({
                 onVote={(optId) => onVotePoll(message, optId)}
               />
             ) : message.type === 'music' && message.music_track ? (
-              <MusicMessageBubble track={message.music_track} isMine={isMine} />
+              <MusicMessageBubble
+                track={message.music_track}
+                isMine={isMine}
+                theme={isStandaloneMusicCard ? theme : undefined}
+                contextId={message.id}
+                caption={message.text}
+              />
             ) : message.type === 'game' ? (
               <GameMessageBubble
                 message={message}
@@ -419,6 +479,7 @@ export function MessageBubble({
                 )}
               </div>
             )}
+            </div>
           </div>
 
           {/* Desktop hover quick actions on right for received messages */}
@@ -462,10 +523,10 @@ export function MessageBubble({
                   key={emoji}
                   type="button"
                   onClick={() => onToggleReaction(message, emoji)}
-                  className={`px-2.5 py-1 rounded-full text-xs flex items-center gap-1 border active:scale-95 transition-all ${
+                  className={`px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 border backdrop-blur-md active:scale-90 hover:scale-105 transition-all duration-150 ${
                     reacted
-                      ? 'bg-violet-600/35 border-fuchsia-400/50 text-white'
-                      : 'bg-[#151721]/90 border-white/10 text-zinc-300'
+                      ? 'bg-violet-600/35 border-fuchsia-400/55 text-white shadow-[0_2px_10px_rgba(192,38,211,0.28)]'
+                      : 'bg-[#151721]/90 border-white/10 text-zinc-300 hover:bg-white/10'
                   }`}
                 >
                   <span>{emoji}</span>
@@ -478,13 +539,25 @@ export function MessageBubble({
 
         {/* Timestamp & Read Receipts */}
         <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-500 font-mono-num">
-          <span>{timeLabel}</span>
+          <span>{isPendingScheduled ? `Sends ${scheduledLabel}` : timeLabel}</span>
           {isMine && !message.is_deleted && (
-            <span>
-              {message.is_read ? (
-                <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
+            <span className="inline-flex items-center gap-0.5">
+              {isPendingScheduled ? (
+                <Clock className="w-3 h-3 text-sky-400 inline" />
+              ) : message.is_read ? (
+                <>
+                  <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
+                  {message.type === 'music' && (
+                    <span className="text-[10px] text-fuchsia-400 font-sans font-semibold">Seen</span>
+                  )}
+                </>
               ) : (
-                <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
+                <>
+                  <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
+                  {message.type === 'music' && (
+                    <span className="text-[10px] text-zinc-500 font-sans">Sent</span>
+                  )}
+                </>
               )}
             </span>
           )}

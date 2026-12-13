@@ -1,7 +1,8 @@
-import React from 'react';
-import { Plus } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Loader2, Plus } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { BlinkStory } from '../../types';
 
 interface BlinkFeedProps {
@@ -10,7 +11,43 @@ interface BlinkFeedProps {
 }
 
 export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
-  const { currentUser, usersById, blinks, onlineUserIds } = useApp();
+  const {
+    currentUser,
+    usersById,
+    blinks,
+    onlineUserIds,
+    hasMoreBlinks,
+    loadingMoreBlinks,
+    loadMoreBlinks,
+  } = useApp();
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    const sentinel = sentinelRef.current;
+    if (!root || !sentinel || !hasMoreBlinks) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && hasMoreBlinks && !loadingMoreBlinks) {
+            loadMoreBlinks();
+          }
+        }
+      },
+      {
+        root,
+        rootMargin: '0px 80px 0px 0px',
+        threshold: 0.1,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreBlinks, loadingMoreBlinks, loadMoreBlinks, blinks.length]);
+
   if (!currentUser) return null;
 
   const activeBlinks = blinks.filter((b) => new Date(b.expires_at) > new Date());
@@ -28,7 +65,10 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
 
   return (
     <div className="px-4 py-2 border-b border-white/5">
-      <div className="flex items-center gap-3.5 overflow-x-auto no-scrollbar py-1">
+      <div
+        ref={scrollContainerRef}
+        className="flex items-center gap-3.5 overflow-x-auto no-scrollbar py-1"
+      >
         {/* Current User's Blink Ring / Add Story */}
         <div className="flex flex-col items-center gap-1 shrink-0 group">
           <div className="relative">
@@ -44,8 +84,12 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
               }`}
             >
               <img
-                src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+                src={optimizeCloudinaryUrl(
+                  currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                  { width: 140 }
+                )}
                 alt="Your Blink"
+                loading="lazy"
                 referrerPolicy="no-referrer"
                 className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
               />
@@ -88,8 +132,12 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
                   }`}
                 >
                   <img
-                    src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'user')}
+                    src={optimizeCloudinaryUrl(
+                      author?.avatar_url || getUserAvatarFallback(author?.handle || 'user'),
+                      { width: 140 }
+                    )}
                     alt={author?.display_name || 'User'}
+                    loading="lazy"
                     referrerPolicy="no-referrer"
                     className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
                   />
@@ -104,6 +152,16 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
             </button>
           );
         })}
+
+        {/* Lazy Scroll Sentinel for Remaining Blinks */}
+        {hasMoreBlinks && (
+          <div
+            ref={sentinelRef}
+            className="shrink-0 w-10 h-14 flex items-center justify-center text-zinc-500"
+          >
+            {loadingMoreBlinks && <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />}
+          </div>
+        )}
       </div>
     </div>
   );

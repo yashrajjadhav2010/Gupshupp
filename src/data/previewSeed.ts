@@ -181,13 +181,28 @@ export const PREVIEW_USERS: UserProfile[] = [
   },
 ];
 
+const toDayKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayKey = toDayKey(new Date(now));
+const yesterdayDate = new Date(now);
+yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+const yesterdayKey = toDayKey(yesterdayDate);
+
 export const PREVIEW_CHATS: Chat[] = [
   {
     id: 'chat_zara',
     is_group: false,
     participants: [PREVIEW_ME_ID, 'u_zara'],
     admins: [PREVIEW_ME_ID, 'u_zara'],
-    nicknames: {},
+    nicknames: {
+      __streak: JSON.stringify({
+        count: 14,
+        bestCount: 21,
+        lastCompletedDate: yesterdayKey,
+        dailySenders: { u_zara: todayKey },
+        startedAt: minsAgo(14 * 1440),
+      }),
+    },
     theme_id: 'live-nebula',
     pinned_by: [PREVIEW_ME_ID],
     locked_by: [],
@@ -211,7 +226,16 @@ export const PREVIEW_CHATS: Chat[] = [
     restrict_group_info: false,
     participants: [PREVIEW_ME_ID, 'u_zara', 'u_kabir', 'u_mira'],
     admins: [PREVIEW_ME_ID],
-    nicknames: { u_kabir: 'Kabir (Champ)' },
+    nicknames: {
+      u_kabir: 'Kabir (Champ)',
+      __streak: JSON.stringify({
+        count: 7,
+        bestCount: 7,
+        lastCompletedDate: todayKey,
+        dailySenders: { u_kabir: todayKey, u_mira: todayKey },
+        startedAt: minsAgo(7 * 1440),
+      }),
+    },
     theme_id: 'punch-board',
     pinned_by: [],
     locked_by: [],
@@ -229,7 +253,15 @@ export const PREVIEW_CHATS: Chat[] = [
     is_group: false,
     participants: [PREVIEW_ME_ID, 'u_mira'],
     admins: [PREVIEW_ME_ID, 'u_mira'],
-    nicknames: {},
+    nicknames: {
+      __streak: JSON.stringify({
+        count: 3,
+        bestCount: 9,
+        lastCompletedDate: yesterdayKey,
+        dailySenders: { u_mira: todayKey },
+        startedAt: minsAgo(3 * 1440),
+      }),
+    },
     theme_id: 'live-aurora',
     pinned_by: [],
     locked_by: [],

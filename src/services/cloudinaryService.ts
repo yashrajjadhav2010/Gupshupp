@@ -5,6 +5,32 @@ const API_KEY = (import.meta.env.VITE_CLOUDINARY_API_KEY as string | undefined)?
 export const isCloudinaryConfigured = Boolean(CLOUD_NAME && UPLOAD_PRESET);
 
 /**
+ * Injects Cloudinary f_auto,q_auto (and optional width limit) on delivery URLs
+ * without altering non-Cloudinary, local, or data URLs.
+ */
+export function optimizeCloudinaryUrl(
+  url?: string | null,
+  options?: { width?: number }
+): string {
+  if (!url) return '';
+  if (!url.includes('res.cloudinary.com') || !url.includes('/image/upload/')) {
+    return url;
+  }
+  const marker = '/image/upload/';
+  const idx = url.indexOf(marker);
+  if (idx === -1) return url;
+  const after = url.slice(idx + marker.length);
+  if (/^(?:f_|q_|w_|c_|dpr_|ar_)/.test(after) || /^[^/]*,[^/]*\//.test(after)) {
+    return url;
+  }
+  const transforms = ['f_auto', 'q_auto'];
+  if (options?.width) {
+    transforms.push(`w_${Math.round(options.width)}`, 'c_limit');
+  }
+  return `${url.slice(0, idx + marker.length)}${transforms.join(',')}/${after}`;
+}
+
+/**
  * Client-side Canvas image compression before uploading to Cloudinary.
  * Preserves PNG format when requested (e.g. transparent stickers/doodles) and uses JPEG for photos.
  */

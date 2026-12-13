@@ -31,15 +31,18 @@ import { PinPadModal } from './components/vault/PinPadModal';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { MusicPlayerProvider } from './contexts/MusicPlayerContext';
 import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
+import { canAccessAdminPanel } from './lib/admin';
 import { requestBrowserNotifications } from './services/soundService';
 
 interface GupShupShellProps {
   onSignOut?: () => void;
   onOpenAuthSetup?: () => void;
+  authenticatedEmail?: string;
 }
 
-function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
+function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShupShellProps) {
   const {
+    isPreviewMode,
     currentUser,
     chats,
     activeChatId,
@@ -50,7 +53,14 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
     showChatDetails,
     setShowChatDetails,
     vaultUnlocked,
+    openOrCreateDirectChat,
   } = useApp();
+
+  const isOwnerAdmin = canAccessAdminPanel({
+    isPreviewMode,
+    authenticatedEmail,
+    currentUser,
+  });
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -73,6 +83,12 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
   const [showVaultSettings, setShowVaultSettings] = useState(false);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
+
+  useEffect(() => {
+    if (!isOwnerAdmin && showAdminPanel) {
+      setShowAdminPanel(false);
+    }
+  }, [isOwnerAdmin, showAdminPanel]);
 
   // Request notification permission once logged in
   useEffect(() => {
@@ -186,6 +202,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenEditProfile={() => setShowEditProfile(true)}
         onOpenAuthSetup={onOpenAuthSetup}
+        canOpenAdminPanel={isOwnerAdmin}
+        onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
       />
 
       {/* Main Content Area */}
@@ -201,6 +219,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
               onOpenBlinkCreator={() => setShowBlinkCreator(true)}
               onOpenBlinkViewer={(authorId) => setBlinkViewerAuthorId(authorId)}
               onOpenLockedVault={handleOpenLockedVault}
+              canOpenAdminPanel={isOwnerAdmin}
+              onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
             />
 
             {activeChat ? (
@@ -246,8 +266,10 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
         {activeTab === 'profile' && (
           <Profile
             onOpenEditProfile={() => setShowEditProfile(true)}
-            onOpenAdminPanel={() => setShowAdminPanel(true)}
+            canOpenAdminPanel={isOwnerAdmin}
+            onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
             onOpenCreateSpark={() => setShowCreateSpark(true)}
+            onViewProfile={(uid) => setViewProfileUserId(uid)}
             onSignOut={onSignOut}
             onOpenAuthSetup={onOpenAuthSetup}
           />
@@ -280,6 +302,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
       <StoryViewerModal
         authorId={blinkViewerAuthorId}
         onClose={() => setBlinkViewerAuthorId(null)}
+        onViewProfile={(uid) => setViewProfileUserId(uid)}
       />
       <ChatSettingsModal
         chat={activeChat}
@@ -294,10 +317,30 @@ function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
         isOpen={showEditProfile}
         onClose={() => setShowEditProfile(false)}
       />
-      <AdminPanel isOpen={showAdminPanel} onClose={() => setShowAdminPanel(false)} />
+      {isOwnerAdmin && (
+        <AdminPanel
+          isOpen={showAdminPanel}
+          onClose={() => setShowAdminPanel(false)}
+          isOwnerAdmin={isOwnerAdmin}
+          authenticatedEmail={authenticatedEmail}
+          onViewProfile={(uid) => {
+            setShowAdminPanel(false);
+            setViewProfileUserId(uid);
+          }}
+          onStartChat={async (uid) => {
+            const res = await openOrCreateDirectChat(uid);
+            if (res.chatId) {
+              setShowAdminPanel(false);
+              setActiveTab('chats');
+              setActiveChatId(res.chatId);
+            }
+          }}
+        />
+      )}
       <UserProfileModal
         userId={viewProfileUserId}
         onClose={() => setViewProfileUserId(null)}
+        onOpenBlink={(authorId) => setBlinkViewerAuthorId(authorId)}
       />
 
       {/* Secret Vault Modals */}
@@ -365,17 +408,22 @@ function ClerkAuthenticatedGate() {
   const { signOut } = useClerk();
   const { currentUser, loadingProfile, profileSyncError, syncClerkUser } = useApp();
 
+  const primaryEmail =
+    user?.primaryEmailAddress?.emailAddress ||
+    user?.emailAddresses?.[0]?.emailAddress ||
+    '';
+
   useEffect(() => {
     if (isLoaded && isSignedIn && user && isSupabaseConfigured) {
       syncClerkUser({
         id: user.id,
-        email: user.primaryEmailAddress?.emailAddress,
+        email: primaryEmail || undefined,
         fullName: user.fullName || user.firstName || undefined,
         imageUrl: user.imageUrl,
         username: user.username || undefined,
       });
     }
-  }, [isLoaded, isSignedIn, user?.id, syncClerkUser]);
+  }, [isLoaded, isSignedIn, user?.id, primaryEmail, syncClerkUser]);
 
   if (!isLoaded) {
     return (
@@ -407,7 +455,7 @@ function ClerkAuthenticatedGate() {
                 user &&
                 syncClerkUser({
                   id: user.id,
-                  email: user.primaryEmailAddress?.emailAddress,
+                  email: primaryEmail || undefined,
                   fullName: user.fullName || user.firstName || undefined,
                   imageUrl: user.imageUrl,
                   username: user.username || undefined,
@@ -443,7 +491,7 @@ function ClerkAuthenticatedGate() {
     return <OnboardingFlow />;
   }
 
-  return <GupShupShell onSignOut={() => signOut()} />;
+  return <GupShupShell onSignOut={() => signOut()} authenticatedEmail={primaryEmail} />;
 }
 
 export default function App() {

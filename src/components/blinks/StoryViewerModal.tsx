@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Heart, MessageCircle, Music2, Send, X } from 'lucide-react';
+import { Eye, Heart, Loader2, MessageCircle, Music2, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 
 interface StoryViewerModalProps {
   authorId: string | null;
   onClose: () => void;
+  onViewProfile?: (userId: string) => void;
 }
 
-export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
+export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryViewerModalProps) {
   const {
     currentUser,
     usersById,
@@ -18,6 +20,7 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
     markBlinkViewed,
     toggleBlinkLike,
     loadBlinkComments,
+    loadAuthorBlinks,
     addBlinkComment,
     openOrCreateDirectChat,
     sendMessage,
@@ -39,7 +42,10 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
     setIndex(0);
     setShowViewers(false);
     setShowComments(false);
-  }, [authorId]);
+    if (authorId) {
+      loadAuthorBlinks(authorId);
+    }
+  }, [authorId, loadAuthorBlinks]);
 
   useEffect(() => {
     if (!currentStory) return;
@@ -122,13 +128,19 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
             : 'bg-black'
         }`}
       >
-        {currentStory.media_type === 'image' && currentStory.image_url && (
-          <img
-            src={currentStory.image_url}
-            alt="Blink story"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover"
-          />
+        {currentStory.media_type === 'image' && (
+          currentStory.image_url ? (
+            <img
+              src={optimizeCloudinaryUrl(currentStory.image_url, { width: 1080 })}
+              alt="Blink story"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center bg-[#08090f]">
+              <Loader2 className="w-6 h-6 animate-spin text-fuchsia-400" />
+            </div>
+          )
         )}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-black/75" />
 
@@ -147,7 +159,16 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
           </div>
 
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (onViewProfile && authorId) {
+                  onClose();
+                  onViewProfile(authorId);
+                }
+              }}
+              className="flex items-center gap-2.5 text-left"
+            >
               <img
                 src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'user')}
                 alt={author?.display_name || 'User'}
@@ -164,7 +185,7 @@ export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
                   {currentStory.mood_tag ? ` · ${currentStory.mood_tag}` : ''}
                 </div>
               </div>
-            </div>
+            </button>
 
             <button
               type="button"

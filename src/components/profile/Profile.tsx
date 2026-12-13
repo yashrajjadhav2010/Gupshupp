@@ -1,17 +1,24 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BadgeCheck,
+  Bookmark,
   Check,
   Copy,
   Edit3,
   ExternalLink,
+  Grid3X3,
   Heart,
   KeyRound,
   Lock,
   LogOut,
+  MapPin,
   MessageCircle,
+  Music2,
+  Pause,
+  Play,
   QrCode,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Sparkles,
   UserMinus,
@@ -21,20 +28,29 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
+import { SparkPost } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface ProfileProps {
   onOpenEditProfile: () => void;
-  onOpenAdminPanel: () => void;
+  canOpenAdminPanel?: boolean;
+  onOpenAdminPanel?: () => void;
   onOpenCreateSpark: () => void;
+  onViewProfile?: (userId: string) => void;
   onSignOut?: () => void;
   onOpenAuthSetup?: () => void;
 }
 
+const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
+
 export function Profile({
   onOpenEditProfile,
+  canOpenAdminPanel = false,
   onOpenAdminPanel,
   onOpenCreateSpark,
+  onViewProfile,
   onSignOut,
   onOpenAuthSetup,
 }: ProfileProps) {
@@ -46,20 +62,39 @@ export function Profile({
     usersById,
     follows,
     sparks,
+    toggleSparkLike,
     unfollowUser,
   } = useApp();
-  const { currentTrack, isPlaying } = useMusicPlayer();
+  const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
   const [followModalType, setFollowModalType] = useState<'followers' | 'following' | null>(null);
   const [confirmUnfollowId, setConfirmUnfollowId] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [profileTab, setProfileTab] = useState<'sparks' | 'saved'>('sparks');
+  const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
+
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_SPARKS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const savedSparks = useMemo(
+    () => sparks.filter((s) => savedIds.includes(s.id)),
+    [savedIds, sparks]
+  );
 
   if (!currentUser) return null;
 
   const followers = follows.filter((f) => f.following_id === currentUser.id);
   const following = follows.filter((f) => f.follower_id === currentUser.id);
   const mySparks = sparks.filter((s) => s.author_id === currentUser.id);
+  const displayedSparks = profileTab === 'sparks' ? mySparks : savedSparks;
+
   const songPlaying =
     Boolean(currentUser.profile_song) &&
     isPlaying &&
@@ -73,9 +108,21 @@ export function Profile({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const toggleSaveSpark = (sparkId: string) => {
+    setSavedIds((prev) => {
+      const next = prev.includes(sparkId) ? prev.filter((id) => id !== sparkId) : [...prev, sparkId];
+      try {
+        localStorage.setItem(SAVED_SPARKS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  };
+
   return (
     <div className="flex-1 h-full bg-[#08090f] overflow-y-auto pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
-      <div className="max-w-3xl mx-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:p-8 space-y-5 sm:space-y-6">
+      <div className="max-w-3xl mx-auto px-3.5 sm:px-8 pt-[max(0.85rem,env(safe-area-inset-top))] pb-6 space-y-4 sm:space-y-6">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -96,15 +143,17 @@ export function Profile({
             >
               <QrCode className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={onOpenAdminPanel}
-              title="Verification & Admin Panel"
-              aria-label="Verification and Admin Panel"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
-            >
-              <ShieldCheck className="w-4 h-4 text-violet-400" />
-            </button>
+            {canOpenAdminPanel && onOpenAdminPanel && (
+              <button
+                type="button"
+                onClick={onOpenAdminPanel}
+                title="Admin Panel"
+                aria-label="Admin Panel"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 hover:bg-blue-500/25 active:scale-95 transition-all"
+              >
+                <ShieldCheck className="w-4 h-4 text-blue-400" />
+              </button>
+            )}
             {onOpenAuthSetup && (
               <button
                 type="button"
@@ -130,129 +179,172 @@ export function Profile({
           </div>
         </div>
 
-        {/* Profile Hero Card with Gradient Banner */}
-        <div className="rounded-3xl bg-[#11121A] border border-white/10 overflow-hidden shadow-xl shadow-black/40 ring-1 ring-inset ring-white/[0.04]">
-          {/* Ambient Cover Banner */}
-          <div className="relative h-28 sm:h-32 bg-gradient-to-r from-violet-900/60 via-fuchsia-800/45 to-indigo-900/60 overflow-hidden">
-            <div className="absolute -top-12 -left-10 w-52 h-52 rounded-full bg-violet-500/30 blur-3xl" />
-            <div className="absolute -bottom-10 right-0 w-56 h-56 rounded-full bg-fuchsia-500/25 blur-3xl" />
-            <div className="absolute top-3 right-3 flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[11px] font-semibold text-zinc-200">
-                {currentUser.vibe}
-              </span>
+        {/* Mobile-Optimized Instagram-Style Profile Card */}
+        <div className="rounded-3xl bg-[#11121A] border border-white/10 overflow-hidden shadow-xl shadow-black/40">
+          {/* Compact Ambient Banner */}
+          <div className="relative h-16 sm:h-24 bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
+            <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
+            <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
+            <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+              {currentUser.vibe}
             </div>
           </div>
 
-          <div className="px-4 sm:px-6 pb-5 sm:pb-6 -mt-10 sm:-mt-12 space-y-5 relative z-10">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="flex items-end gap-3.5 sm:gap-4">
-                <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
-                  <img
-                    src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
-                    alt={currentUser.display_name}
-                    referrerPolicy="no-referrer"
-                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] ring-2 ring-fuchsia-500/60 shadow-xl"
-                  />
-                  <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
-                </div>
-
-                <div className="pb-1 min-w-0">
-                  <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
-                    {currentUser.display_name}
-                  </h2>
-                  {currentUser.badges?.length ? (
-                    <div className="text-xs text-zinc-400 mt-0.5 truncate">
-                      {currentUser.badges.join(' · ')}
-                    </div>
-                  ) : null}
-                </div>
+          <div className="px-4 sm:px-6 pb-5 -mt-8 sm:-mt-10 space-y-4 relative z-10">
+            {/* Avatar + Inline Stats Row (Instagram Style) */}
+            <div className="flex items-center gap-4 sm:gap-6">
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
+                <img
+                  src={optimizeCloudinaryUrl(
+                    currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                    { width: 240 }
+                  )}
+                  alt={currentUser.display_name}
+                  referrerPolicy="no-referrer"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] ring-2 ring-fuchsia-500/60 shadow-xl"
+                />
+                <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenEditProfile}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 shadow-lg shadow-fuchsia-950/30 hover:opacity-95 active:scale-[0.98] transition-all"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Edit Profile</span>
-              </button>
-            </div>
-
-            {/* Stats Row */}
-            <div className="grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-[#0c0e14]/90 border border-white/5 text-center">
-              <button
-                type="button"
-                onClick={() => setFollowModalType('followers')}
-                className="py-1.5 rounded-xl hover:bg-white/[0.04] transition-colors"
-              >
-                <div className="text-lg font-extrabold text-white font-mono-num">
-                  {followers.length}
+              {/* Stats cleanly aligned beside avatar on mobile & desktop */}
+              <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
+                <div className="py-1.5 rounded-xl">
+                  <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                    {mySparks.length}
+                  </div>
+                  <div className="text-[11px] text-zinc-400">Sparks</div>
                 </div>
-                <div className="text-[11px] text-zinc-400">Followers</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFollowModalType('following')}
-                className="py-1.5 rounded-xl hover:bg-white/[0.04] transition-colors"
-              >
-                <div className="text-lg font-extrabold text-white font-mono-num">
-                  {following.length}
-                </div>
-                <div className="text-[11px] text-zinc-400">Following</div>
-              </button>
-              <div className="py-1.5 rounded-xl">
-                <div className="text-lg font-extrabold text-white font-mono-num">
-                  {mySparks.length}
-                </div>
-                <div className="text-[11px] text-zinc-400">Sparks</div>
+                <button
+                  type="button"
+                  onClick={() => setFollowModalType('followers')}
+                  className="py-1.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                >
+                  <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                    {followers.length}
+                  </div>
+                  <div className="text-[11px] text-zinc-400">Followers</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFollowModalType('following')}
+                  className="py-1.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                >
+                  <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                    {following.length}
+                  </div>
+                  <div className="text-[11px] text-zinc-400">Following</div>
+                </button>
               </div>
             </div>
 
-            {currentUser.bio && (
-              <p className="text-sm text-zinc-200 leading-relaxed">{currentUser.bio}</p>
-            )}
-
-            {currentUser.interests && currentUser.interests.length > 0 && (
-              <div className="text-xs text-zinc-400">{currentUser.interests.join(' · ')}</div>
-            )}
-
-            {currentUser.links && currentUser.links.length > 0 && (
-              <div className="flex flex-wrap gap-3">
-                {currentUser.links.map((lnk, idx) => (
-                  <a
-                    key={idx}
-                    href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-fuchsia-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    <span>{lnk.replace(/^https?:\/\//, '')}</span>
-                  </a>
-                ))}
+            {/* Name, Badges & Bio */}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                  {currentUser.display_name}
+                </h2>
+                {currentUser.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
               </div>
-            )}
 
+              {currentUser.badges?.length ? (
+                <div className="text-[11px] text-zinc-400">{currentUser.badges.join(' · ')}</div>
+              ) : null}
+
+              {currentUser.bio && (
+                <p className="text-sm text-zinc-200 leading-relaxed">{currentUser.bio}</p>
+              )}
+
+              {currentUser.interests && currentUser.interests.length > 0 && (
+                <div className="text-xs text-zinc-400 pt-0.5">
+                  {currentUser.interests.join(' · ')}
+                </div>
+              )}
+
+              {currentUser.links && currentUser.links.length > 0 && (
+                <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                  {currentUser.links.map((lnk, idx) => (
+                    <a
+                      key={idx}
+                      href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-fuchsia-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>{lnk.replace(/^https?:\/\//, '')}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Pinned Profile Song */}
             {currentUser.profile_song && (
               <div className="pt-3 border-t border-white/10 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-zinc-400 flex items-center gap-2">
-                    <span
-                      className={`inline-block w-2.5 h-2.5 rounded-full bg-fuchsia-400 ${
-                        songPlaying ? 'animate-ping' : ''
-                      }`}
-                    />
-                    Pinned Profile Song
+                    <Music2 className="w-3.5 h-3.5 text-fuchsia-400" />
+                    <span>Pinned Profile Song</span>
                   </span>
                   {songPlaying && (
                     <span className="text-[11px] font-semibold text-fuchsia-400">Now Playing</span>
                   )}
                 </div>
-                <MusicMessageBubble track={currentUser.profile_song} />
+                <MusicMessageBubble
+                  track={currentUser.profile_song}
+                  contextId={`profile_song_${currentUser.id}`}
+                  compact
+                />
               </div>
             )}
+
+            {/* Mobile-First Thumb-Friendly Action Row */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={onOpenEditProfile}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-fuchsia-950/30 hover:opacity-95 active:scale-[0.98] transition-all"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit Profile</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share Profile</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        <PWAInstallButton variant="card" />
+
+        {/* Owner-Only Admin Panel Entry */}
+        {canOpenAdminPanel && onOpenAdminPanel && (
+          <button
+            type="button"
+            onClick={onOpenAdminPanel}
+            className="w-full rounded-2xl bg-[#11121A] hover:bg-[#151724] border border-blue-500/30 p-4 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-blue-400" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">Admin Console</div>
+                <div className="text-xs text-zinc-400 truncate">
+                  View all users, emails, last active status &amp; platform stats
+                </div>
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-blue-500/20 border border-blue-500/30 text-xs font-semibold text-blue-300 whitespace-nowrap shrink-0">
+              Open
+            </span>
+          </button>
+        )}
 
         {/* Preview Controls Banner when running without Auth/DB keys */}
         {isPreviewMode && (
@@ -267,7 +359,7 @@ export function Profile({
               <button
                 type="button"
                 onClick={() => setPreviewOnboarding(true)}
-                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
               >
                 <Wand2 className="w-3.5 h-3.5 text-fuchsia-400" />
                 <span>Test Onboarding</span>
@@ -275,7 +367,7 @@ export function Profile({
               <button
                 type="button"
                 onClick={resetPreviewData}
-                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
                 <span>Reset Demo</span>
@@ -284,62 +376,236 @@ export function Profile({
           </div>
         )}
 
-        {/* Sparks Grid */}
+        {/* Instagram-Style Profile Tabs + 3-Column Grid */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-fuchsia-400" />
-              <span>Your Sparks ({mySparks.length})</span>
-            </h3>
+          <div className="flex items-center justify-between border-b border-white/10">
+            <div className="flex items-center flex-1">
+              <button
+                type="button"
+                onClick={() => setProfileTab('sparks')}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-2 text-xs font-bold border-b-2 transition-colors ${
+                  profileTab === 'sparks'
+                    ? 'border-fuchsia-400 text-white'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Grid3X3 className="w-4 h-4" />
+                <span>Sparks</span>
+                <span className="font-mono-num text-[11px] opacity-75">{mySparks.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('saved')}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-2 text-xs font-bold border-b-2 transition-colors ${
+                  profileTab === 'saved'
+                    ? 'border-fuchsia-400 text-white'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Bookmark className="w-4 h-4" />
+                <span>Saved</span>
+                <span className="font-mono-num text-[11px] opacity-75">{savedSparks.length}</span>
+              </button>
+            </div>
             <button
               type="button"
               onClick={onOpenCreateSpark}
-              className="text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300"
+              className="min-h-[40px] px-3 text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300 whitespace-nowrap shrink-0"
             >
-              + Post Spark
+              + New Spark
             </button>
           </div>
 
-          {mySparks.length === 0 ? (
+          {displayedSparks.length === 0 ? (
             <div className="rounded-3xl bg-[#11121A] border border-white/10 p-10 text-center space-y-3">
-              <p className="text-xs text-zinc-400">You haven’t shared any Spark posts yet.</p>
-              <button
-                type="button"
-                onClick={onOpenCreateSpark}
-                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
-              >
-                Create First Spark
-              </button>
+              <Sparkles className="w-6 h-6 text-fuchsia-400 mx-auto" />
+              <p className="text-xs text-zinc-400">
+                {profileTab === 'sparks'
+                  ? 'You haven’t shared any Spark posts yet.'
+                  : 'You haven’t saved any Sparks yet.'}
+              </p>
+              {profileTab === 'sparks' && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateSpark}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+                >
+                  Create First Spark
+                </button>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {mySparks.map((s) => (
-                <div
+            <div className="grid grid-cols-3 gap-1 sm:gap-2">
+              {displayedSparks.map((s) => (
+                <button
                   key={s.id}
-                  className="group relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#11121A] border border-white/10"
+                  type="button"
+                  onClick={() => setSelectedSpark(s)}
+                  className="group relative aspect-square rounded-lg sm:rounded-2xl overflow-hidden bg-[#11121A] border border-white/10 text-left active:scale-[0.98] transition-transform"
                 >
                   <img
-                    src={s.image_url}
+                    src={optimizeCloudinaryUrl(s.image_url, { width: 420 })}
                     alt={s.caption || 'Spark'}
+                    loading="lazy"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-between p-3 text-xs font-bold text-white">
+                  {s.music_track && (
+                    <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white">
+                      <Music2 className="w-3 h-3 text-fuchsia-300" />
+                    </span>
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between text-[11px] font-bold text-white">
                     <span className="inline-flex items-center gap-1 font-mono-num">
-                      <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
+                      <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
                       {s.likes.length}
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono-num">
-                      <MessageCircle className="w-3.5 h-3.5" />
+                      <MessageCircle className="w-3 h-3" />
                       {s.comments_count}
                     </span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
         </div>
+
+        {/* Developer Credit */}
+        <footer className="pt-4 pb-2 border-t border-white/10 text-center">
+          <p className="text-[11px] text-zinc-500 tracking-wide">
+            Crafted with <span aria-hidden="true">💙</span> by{' '}
+            <span className="font-semibold text-zinc-200">YASHRAJ JADHAV</span>
+          </p>
+        </footer>
       </div>
+
+      {/* Spark Lightbox Modal (tap-to-view on mobile & desktop) */}
+      {selectedSpark && (
+        <div
+          onClick={() => setSelectedSpark(null)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl overflow-hidden max-h-[92dvh] flex flex-col shadow-2xl"
+          >
+            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={
+                    usersById[selectedSpark.author_id]?.avatar_url ||
+                    getUserAvatarFallback(usersById[selectedSpark.author_id]?.handle || 'u')
+                  }
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">
+                    @{usersById[selectedSpark.author_id]?.handle || currentUser.handle}
+                  </div>
+                  {selectedSpark.location && (
+                    <div className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
+                      <MapPin className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                      <span className="truncate">{selectedSpark.location}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSpark(null)}
+                aria-label="Close post"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+              <img
+                src={optimizeCloudinaryUrl(selectedSpark.image_url, { width: 960 })}
+                alt={selectedSpark.caption || 'Spark'}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[54dvh] object-cover bg-black"
+              />
+              <div className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleSparkLike(selectedSpark)}
+                      className="flex items-center gap-1.5 text-xs font-bold text-white"
+                    >
+                      <Heart
+                        className={`w-5 h-5 ${
+                          selectedSpark.likes.includes(currentUser.id)
+                            ? 'fill-rose-500 text-rose-500'
+                            : 'text-zinc-300'
+                        }`}
+                      />
+                      <span className="font-mono-num">{selectedSpark.likes.length}</span>
+                    </button>
+                    <span className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
+                      <MessageCircle className="w-5 h-5" />
+                      <span className="font-mono-num">{selectedSpark.comments_count}</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleSaveSpark(selectedSpark.id)}
+                    aria-label="Toggle save Spark"
+                    className="p-2 rounded-xl bg-white/[0.05] text-zinc-200"
+                  >
+                    <Bookmark
+                      className={`w-4 h-4 ${
+                        savedIds.includes(selectedSpark.id)
+                          ? 'fill-amber-400 text-amber-400'
+                          : ''
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {selectedSpark.caption && (
+                  <p className="text-sm text-zinc-200 leading-relaxed">{selectedSpark.caption}</p>
+                )}
+
+                {selectedSpark.music_track && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const playingThis =
+                        isPlaying && currentTrack?.id === selectedSpark.music_track?.id;
+                      if (playingThis) pause();
+                      else playTrack(selectedSpark.music_track!);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Music2 className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {selectedSpark.music_track.title}
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate">
+                          {selectedSpark.music_track.artist}
+                        </div>
+                      </div>
+                    </div>
+                    {isPlaying && currentTrack?.id === selectedSpark.music_track.id ? (
+                      <Pause className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                    ) : (
+                      <Play className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Followers / Following Modal */}
       {followModalType && (
@@ -376,20 +642,28 @@ export function Profile({
                     key={rel.id}
                     className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#0c0e14] border border-white/5"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFollowModalType(null);
+                        onViewProfile?.(u.id);
+                      }}
+                      className="flex items-center gap-3 min-w-0 text-left flex-1"
+                    >
                       <img
                         src={u.avatar_url || getUserAvatarFallback(u.handle)}
                         alt={u.display_name}
                         referrerPolicy="no-referrer"
-                        className="w-9 h-9 rounded-full object-cover"
+                        className="w-10 h-10 rounded-full object-cover shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {u.display_name}
+                        <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                          <span className="truncate">{u.display_name}</span>
+                          {u.is_verified && <BadgeCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">@{u.handle}</div>
                       </div>
-                    </div>
+                    </button>
 
                     {followModalType === 'following' && (
                       confirmUnfollowId === u.id ? (
@@ -400,14 +674,14 @@ export function Profile({
                               await unfollowUser(u.id);
                               setConfirmUnfollowId(null);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
                           >
                             Confirm
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmUnfollowId(null)}
-                            className="px-2 py-1 rounded-lg bg-white/10 text-zinc-300 text-[11px]"
+                            className="px-2 py-1.5 rounded-lg bg-white/10 text-zinc-300 text-[11px]"
                           >
                             Cancel
                           </button>
@@ -416,7 +690,7 @@ export function Profile({
                         <button
                           type="button"
                           onClick={() => setConfirmUnfollowId(u.id)}
-                          className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1"
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 shrink-0"
                         >
                           <UserMinus className="w-3.5 h-3.5" />
                           <span>Unfollow</span>
@@ -486,7 +760,7 @@ export function Profile({
             <button
               type="button"
               onClick={handleCopyShareLink}
-              className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2"
             >
               {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               <span>{copiedLink ? 'Profile Link Copied!' : 'Copy Profile Link'}</span>

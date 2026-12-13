@@ -24,6 +24,7 @@ import {
   VaultSettings,
 } from '../types';
 import { isClerkConfigured, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isOwnerAdminEmail } from '../lib/admin';
 import {
   PREVIEW_BLINKS,
   PREVIEW_CHATS,
@@ -39,6 +40,7 @@ import {
 import { getUserAvatarFallback } from '../services/avatarService';
 import { detectEmbeddedGifUrl } from '../services/giphyService';
 import { playReceiveChime, playSendChime, showBrowserNotification } from '../services/soundService';
+import { computeUpdatedChatStreak, STREAK_NICKNAME_KEY } from '../services/streakService';
 import { hashPin } from '../services/vaultCrypto';
 
 interface SendMessageInput {
@@ -83,6 +85,10 @@ interface AppContextValue {
   sparks: SparkPost[];
   sparkCommentsBySpark: Record<string, SparkComment[]>;
   blinks: BlinkStory[];
+  hasMoreBlinks: boolean;
+  loadingMoreBlinks: boolean;
+  loadMoreBlinks: () => Promise<void>;
+  loadAuthorBlinks: (authorId: string) => Promise<void>;
   blinkCommentsByBlink: Record<string, BlinkComment[]>;
   follows: FollowRelation[];
   followRequests: FollowRequest[];
@@ -101,6 +107,8 @@ interface AppContextValue {
   setVaultUnlocked: (val: boolean) => void;
   pendingDeleteChat: { chatId: string; title: string } | null;
   undoDeleteChat: () => void;
+  lastStreakCelebration: { chatId: string; count: number; timestamp: number } | null;
+  clearStreakCelebration: () => void;
   syncClerkUser: (clerkUser: {
     id: string;
     email?: string;
@@ -188,11 +196,15 @@ interface AppContextValue {
   updateVaultSettings: (patch: Partial<VaultSettings>) => Promise<void>;
   unlockAllChats: () => Promise<void>;
   toggleUserVerified: (targetUserId: string, verified: boolean) => Promise<void>;
+  refreshWorkspaceData: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-const MESSAGES_PAGE_SIZE = 40;
+const MESSAGES_PAGE_SIZE = 15;
+const BLINKS_PAGE_SIZE = 10;
+const BLINK_METADATA_COLS =
+  'id, author_id, media_type, text_content, gradient_style, font_style, mood_tag, mentions, music_track, likes, viewers_data, expires_at, created_at';
 const PREVIEW_STORAGE_KEY = 'gupshup_preview_state_v1';
 
 interface StoredPreviewState {
@@ -277,6 +289,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     Record<string, SparkComment[]>
   >(initialPreview?.sparkCommentsBySpark || {});
   const [blinks, setBlinks] = useState<BlinkStory[]>(initialPreview?.blinks || []);
+  const [hasMoreBlinks, setHasMoreBlinks] = useState<boolean>(false);
+  const [loadingMoreBlinks, setLoadingMoreBlinks] = useState<boolean>(false);
   const [blinkCommentsByBlink, setBlinkCommentsByBlink] = useState<
     Record<string, BlinkComment[]>
   >(initialPreview?.blinkCommentsByBlink || {});
@@ -311,11 +325,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     chatId: string;
     title: string;
   } | null>(null);
+  const [lastStreakCelebration, setLastStreakCelebration] = useState<{
+    chatId: string;
+    count: number;
+    timestamp: number;
+  } | null>(null);
+  const clearStreakCelebration = useCallback(() => setLastStreakCelebration(null), []);
   const deleteTimerRef = useRef<number | null>(null);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimersRef = useRef<Record<string, number>>({});
   const soundEnabledRef = useRef(soundEnabled);
   const currentUserRef = useRef<UserProfile | null>(null);
+  const authenticatedEmailRef = useRef<string | null>(null);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -453,9 +474,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       supabase.from('sparks').select('*').order('created_at', { ascending: false }).limit(50),
       supabase
         .from('blinks')
-        .select('*')
+        .select(BLINK_METADATA_COLS)
         .gt('expires_at', nowIso)
-        .order('created_at', { ascending: true }),
+        .order('created_at', { ascending: false })
+        .limit(BLINKS_PAGE_SIZE),
       supabase.from('follows').select('*'),
       supabase
         .from('follow_requests')
@@ -474,7 +496,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (msgReqRes.data) setMessageRequests(msgReqRes.data as MessageRequest[]);
     if (notifRes.data) setNotifications(notifRes.data as NotificationItem[]);
     if (sparksRes.data) setSparks(sparksRes.data as SparkPost[]);
-    if (blinksRes.data) setBlinks(blinksRes.data as BlinkStory[]);
+    if (blinksRes.data) {
+      const sortedBlinks = ([...blinksRes.data] as BlinkStory[]).sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+      setBlinks(sortedBlinks);
+      setHasMoreBlinks(blinksRes.data.length === BLINKS_PAGE_SIZE);
+    }
     if (followsRes.data) setFollows(followsRes.data as FollowRelation[]);
     if (followReqRes.data) setFollowRequests(followReqRes.data as FollowRequest[]);
     if (blockedRes.data) setBlockedUsers(blockedRes.data as BlockedUser[]);
@@ -489,6 +517,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       username?: string;
     }) => {
       if (isPreviewMode || !isSupabaseConfigured) return;
+      authenticatedEmailRef.current = clerkUser.email ? clerkUser.email.trim() : null;
       setAuthUserId(clerkUser.id);
       setLoadingProfile(true);
       setProfileSyncError(null);
@@ -502,16 +531,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (fetchErr) throw fetchErr;
 
         if (existing) {
-          await supabase
+          const resolvedEmail = (clerkUser.email || existing.email || '').trim();
+          const nowIso = new Date().toISOString();
+          const shouldBeAdmin = isOwnerAdminEmail(resolvedEmail);
+          const updatePayload: Partial<UserProfile> = {
+            is_online: true,
+            last_seen: nowIso,
+            is_admin: shouldBeAdmin,
+          };
+          if (resolvedEmail && resolvedEmail !== existing.email) {
+            updatePayload.email = resolvedEmail;
+          }
+          const { data: updatedExisting } = await supabase
             .from('users')
-            .update({ is_online: true, last_seen: new Date().toISOString() })
-            .eq('id', clerkUser.id);
-          setCurrentUser(existing as UserProfile);
+            .update(updatePayload)
+            .eq('id', clerkUser.id)
+            .select()
+            .single();
+          setCurrentUser((updatedExisting || { ...existing, ...updatePayload }) as UserProfile);
         } else {
+          const resolvedEmail = (clerkUser.email || '').trim();
           const baseHandle =
             (
               clerkUser.username ||
-              clerkUser.email?.split('@')[0] ||
+              resolvedEmail.split('@')[0] ||
               `user_${clerkUser.id.slice(-6)}`
             )
               .toLowerCase()
@@ -523,7 +566,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: clerkUser.id,
             handle: uniqueHandle,
             display_name: clerkUser.fullName || uniqueHandle,
-            email: clerkUser.email || '',
+            email: resolvedEmail,
             avatar_url: clerkUser.imageUrl || getUserAvatarFallback(uniqueHandle),
             bio: '',
             vibe: '✨ Good Vibes',
@@ -532,7 +575,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             badges: ['Early Adopter'],
             is_verified: false,
             is_private: false,
-            is_admin: false,
+            is_admin: isOwnerAdminEmail(resolvedEmail),
             onboarding_completed: false,
             is_online: true,
             last_seen: new Date().toISOString(),
@@ -560,6 +603,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [fetchAllInitialData, isPreviewMode]
   );
+
+  // Keep user's last_seen and online status accurate across tab visibility and active sessions
+  useEffect(() => {
+    if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+
+    const updateActivity = (online: boolean) => {
+      supabase
+        .from('users')
+        .update({ is_online: online, last_seen: new Date().toISOString() })
+        .eq('id', authUserId)
+        .then(() => {});
+    };
+
+    const handleVisibility = () => {
+      updateActivity(document.visibilityState === 'visible');
+    };
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        updateActivity(true);
+      }
+    }, 90000);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [authUserId, isPreviewMode]);
 
   // Supabase Realtime Subscriptions when live
   useEffect(() => {
@@ -620,15 +692,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (payload.eventType === 'UPDATE') {
           const msg = payload.new as Message;
+          const isDeliveredNow =
+            msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for) <= new Date());
+          let becameNewlyVisibleToRecipient = false;
+
           setMessagesByChat((prev) => {
-            const existing = prev[msg.chat_id];
-            if (!existing) return prev;
+            const existing = prev[msg.chat_id] || [];
             const idx = existing.findIndex((m) => m.id === msg.id);
-            if (idx === -1) return prev;
+            if (idx === -1) {
+              if (!isDeliveredNow && msg.sender_id !== authUserId) return prev;
+              if (msg.sender_id !== authUserId && isDeliveredNow) {
+                becameNewlyVisibleToRecipient = true;
+              }
+              return {
+                ...prev,
+                [msg.chat_id]: [...existing, msg].sort(
+                  (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+                ),
+              };
+            }
             const copy = [...existing];
             copy[idx] = msg;
+            copy.sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            );
             return { ...prev, [msg.chat_id]: copy };
           });
+
+          if (becameNewlyVisibleToRecipient) {
+            playReceiveChime(soundEnabledRef.current);
+            const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
+            showBrowserNotification('GupShup', msg.text || 'Sent an attachment', masked);
+          }
         } else if (payload.eventType === 'DELETE') {
           const oldMsg = payload.old as { id: string; chat_id: string };
           setMessagesByChat((prev) => {
@@ -802,20 +897,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const interval = window.setInterval(async () => {
       const nowIso = new Date().toISOString();
       if (isPreviewMode) {
-        let changed = false;
+        const deliveredMsgs: Message[] = [];
         setMessagesByChat((prev) => {
           const next = { ...prev };
           for (const cid of Object.keys(next)) {
-            next[cid] = next[cid].map((m) => {
+            let chatChanged = false;
+            const updatedList = next[cid].map((m) => {
               if (!m.is_delivered && m.scheduled_for && m.scheduled_for <= nowIso) {
-                changed = true;
-                return { ...m, is_delivered: true, created_at: nowIso };
+                chatChanged = true;
+                const delivered = { ...m, is_delivered: true, created_at: nowIso, updated_at: nowIso };
+                deliveredMsgs.push(delivered);
+                return delivered;
               }
               return m;
             });
+            if (chatChanged) {
+              next[cid] = updatedList.sort(
+                (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+              );
+            }
           }
-          return changed ? next : prev;
+          return deliveredMsgs.length > 0 ? next : prev;
         });
+
+        if (deliveredMsgs.length > 0) {
+          playSendChime(soundEnabledRef.current);
+          setChats((prev) =>
+            prev
+              .map((c) => {
+                const match = deliveredMsgs.filter((d) => d.chat_id === c.id).pop();
+                if (!match) return c;
+                const nextUnreads = { ...(c.unread_counts || {}) };
+                for (const pid of c.participants || []) {
+                  if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
+                }
+                const streakRes = computeUpdatedChatStreak(c, match.sender_id, new Date());
+                if (streakRes.didIncrement) {
+                  setLastStreakCelebration({
+                    chatId: c.id,
+                    count: streakRes.streak.count,
+                    timestamp: Date.now(),
+                  });
+                }
+                const nextNicknames = {
+                  ...(c.nicknames || {}),
+                  [STREAK_NICKNAME_KEY]: JSON.stringify(streakRes.streak),
+                };
+                return {
+                  ...c,
+                  nicknames: nextNicknames,
+                  last_message_text: match.text || 'Scheduled message',
+                  last_message_type: match.type,
+                  last_message_sender_id: match.sender_id,
+                  last_message_at: nowIso,
+                  unread_counts: nextUnreads,
+                  deleted_by: [],
+                };
+              })
+              .sort(
+                (a, b) =>
+                  new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+              )
+          );
+        }
         return;
       }
 
@@ -828,22 +972,103 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (due && due.length > 0) {
         for (const msg of due as Message[]) {
-          await supabase
+          const { data: updatedMsg, error: msgErr } = await supabase
             .from('messages')
-            .update({ is_delivered: true, created_at: nowIso })
-            .eq('id', msg.id);
+            .update({ is_delivered: true, created_at: nowIso, updated_at: nowIso })
+            .eq('id', msg.id)
+            .select()
+            .single();
+
+          if (msgErr) continue;
+
+          const delivered = (updatedMsg as Message) || {
+            ...msg,
+            is_delivered: true,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+
+          setMessagesByChat((prev) => {
+            const list = prev[msg.chat_id] || [];
+            const exists = list.some((m) => m.id === msg.id);
+            const nextList = exists
+              ? list.map((m) => (m.id === msg.id ? delivered : m))
+              : [...list, delivered];
+            return {
+              ...prev,
+              [msg.chat_id]: nextList.sort(
+                (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+              ),
+            };
+          });
+
+          const { data: chatRow } = await supabase
+            .from('chats')
+            .select('*')
+            .eq('id', msg.chat_id)
+            .single();
+
+          const chatObj = chatRow as Chat | null;
+          const nextUnreads = { ...(chatObj?.unread_counts || {}) };
+          for (const pid of chatObj?.participants || []) {
+            if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
+          }
+          const streakRes = chatObj
+            ? computeUpdatedChatStreak(chatObj, msg.sender_id, new Date())
+            : null;
+          const nextNicknames = streakRes
+            ? {
+                ...(chatObj?.nicknames || {}),
+                [STREAK_NICKNAME_KEY]: JSON.stringify(streakRes.streak),
+              }
+            : chatObj?.nicknames || {};
+
+          if (streakRes?.didIncrement) {
+            setLastStreakCelebration({
+              chatId: msg.chat_id,
+              count: streakRes.streak.count,
+              timestamp: Date.now(),
+            });
+          }
+
           await supabase
             .from('chats')
             .update({
+              nicknames: nextNicknames,
               last_message_text: msg.text || 'Scheduled message',
               last_message_type: msg.type,
               last_message_sender_id: msg.sender_id,
               last_message_at: nowIso,
+              unread_counts: nextUnreads,
+              deleted_by: [],
             })
             .eq('id', msg.chat_id);
+
+          setChats((prev) =>
+            prev
+              .map((c) =>
+                c.id === msg.chat_id
+                  ? {
+                      ...c,
+                      nicknames: nextNicknames,
+                      last_message_text: msg.text || 'Scheduled message',
+                      last_message_type: msg.type,
+                      last_message_sender_id: msg.sender_id,
+                      last_message_at: nowIso,
+                      unread_counts: nextUnreads,
+                      deleted_by: [],
+                    }
+                  : c
+              )
+              .sort(
+                (a, b) =>
+                  new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+              )
+          );
+          playSendChime(soundEnabledRef.current);
         }
       }
-    }, 4000);
+    }, 2500);
     return () => window.clearInterval(interval);
   }, [authUserId, isPreviewMode]);
 
@@ -882,10 +1107,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateCurrentUser = useCallback(
     async (patch: Partial<UserProfile>) => {
       if (!authUserId) return;
+      const {
+        is_verified: _blockedVerified,
+        is_admin: _blockedAdmin,
+        id: _blockedId,
+        email: _blockedEmail,
+        ...safePatch
+      } = patch;
       if (isPreviewMode) {
         const updated = {
           ...(currentUser as UserProfile),
-          ...patch,
+          ...safePatch,
           updated_at: new Date().toISOString(),
         };
         setCurrentUser(updated);
@@ -894,7 +1126,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const { data, error } = await supabase
         .from('users')
-        .update({ ...patch, updated_at: new Date().toISOString() })
+        .update({ ...safePatch, updated_at: new Date().toISOString() })
         .eq('id', authUserId)
         .select()
         .single();
@@ -947,17 +1179,85 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setHasMoreMessagesByChat((prev) => ({
         ...prev,
-        [chatId]: data.length === MESSAGES_PAGE_SIZE,
+        [chatId]: loadMore || existing.length === 0 ? data.length === MESSAGES_PAGE_SIZE : prev[chatId] ?? data.length === MESSAGES_PAGE_SIZE,
       }));
 
       setMessagesByChat((prev) => {
-        if (!loadMore) return { ...prev, [chatId]: sorted };
-        const merged = [...sorted, ...(prev[chatId] || [])];
-        const deduped = Array.from(new Map(merged.map((m) => [m.id, m])).values());
+        const cur = prev[chatId] || [];
+        const merged = loadMore ? [...sorted, ...cur] : [...cur, ...sorted];
+        const deduped = Array.from(new Map(merged.map((m) => [m.id, m])).values()).sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
         return { ...prev, [chatId]: deduped };
       });
     },
     [authUserId, isPreviewMode, messagesByChat]
+  );
+
+  const loadMoreBlinks = useCallback(async () => {
+    if (isPreviewMode || !isSupabaseConfigured || loadingMoreBlinks || !hasMoreBlinks) return;
+    setLoadingMoreBlinks(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const oldest = blinks.reduce<string | null>((min, b) => {
+        if (!min || b.created_at < min) return b.created_at;
+        return min;
+      }, null);
+
+      let query = supabase
+        .from('blinks')
+        .select(BLINK_METADATA_COLS)
+        .gt('expires_at', nowIso)
+        .order('created_at', { ascending: false })
+        .limit(BLINKS_PAGE_SIZE);
+
+      if (oldest) {
+        query = query.lt('created_at', oldest);
+      }
+
+      const { data } = await query;
+      if (!data) return;
+
+      setHasMoreBlinks(data.length === BLINKS_PAGE_SIZE);
+      if (data.length > 0) {
+        setBlinks((prev) => {
+          const map = new Map(prev.map((b) => [b.id, b]));
+          for (const row of data as BlinkStory[]) {
+            const existing = map.get(row.id);
+            map.set(row.id, existing ? { ...row, image_url: existing.image_url ?? row.image_url } : row);
+          }
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+          );
+        });
+      }
+    } finally {
+      setLoadingMoreBlinks(false);
+    }
+  }, [blinks, hasMoreBlinks, isPreviewMode, loadingMoreBlinks]);
+
+  const loadAuthorBlinks = useCallback(
+    async (authorId: string) => {
+      if (isPreviewMode || !isSupabaseConfigured || !authorId) return;
+      const nowIso = new Date().toISOString();
+      const { data } = await supabase
+        .from('blinks')
+        .select('*')
+        .eq('author_id', authorId)
+        .gt('expires_at', nowIso)
+        .order('created_at', { ascending: true });
+      if (!data || data.length === 0) return;
+      setBlinks((prev) => {
+        const map = new Map(prev.map((b) => [b.id, b]));
+        for (const row of data as BlinkStory[]) {
+          map.set(row.id, row);
+        }
+        return Array.from(map.values()).sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+      });
+    },
+    [isPreviewMode]
   );
 
   const markChatRead = useCallback(
@@ -1304,7 +1604,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const isScheduled = Boolean(
-        input.scheduledFor && new Date(input.scheduledFor).getTime() > Date.now() + 2000
+        input.scheduledFor && new Date(input.scheduledFor).getTime() > Date.now() + 500
       );
       const nowIso = new Date().toISOString();
 
@@ -1398,12 +1698,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         for (const pid of chat?.participants || []) {
           if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
         }
+        const streakRes = chat ? computeUpdatedChatStreak(chat, authUserId, new Date()) : null;
+        const nextNicknames = streakRes
+          ? {
+              ...(chat?.nicknames || {}),
+              [STREAK_NICKNAME_KEY]: JSON.stringify(streakRes.streak),
+            }
+          : chat?.nicknames || {};
+
+        if (streakRes?.didIncrement) {
+          setLastStreakCelebration({
+            chatId: input.chatId,
+            count: streakRes.streak.count,
+            timestamp: Date.now(),
+          });
+        }
+
         setChats((prev) =>
           prev
             .map((c) =>
               c.id === input.chatId
                 ? {
                     ...c,
+                    nicknames: nextNicknames,
                     last_message_text: lastText,
                     last_message_type: finalType,
                     last_message_sender_id: authUserId,
@@ -1422,6 +1739,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await supabase
             .from('chats')
             .update({
+              nicknames: nextNicknames,
               last_message_text: lastText,
               last_message_type: finalType,
               last_message_sender_id: authUserId,
@@ -2226,18 +2544,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const toggleUserVerified = useCallback(
     async (targetUserId: string, verified: boolean) => {
+      if (isPreviewMode || !isOwnerAdminEmail(authenticatedEmailRef.current)) {
+        return;
+      }
       setUsers((prev) =>
         prev.map((u) => (u.id === targetUserId ? { ...u, is_verified: verified } : u))
       );
       if (targetUserId === authUserId && currentUser) {
         setCurrentUser({ ...currentUser, is_verified: verified });
       }
-      if (!isPreviewMode) {
-        await supabase.from('users').update({ is_verified: verified }).eq('id', targetUserId);
-      }
+      await supabase.from('users').update({ is_verified: verified }).eq('id', targetUserId);
     },
     [authUserId, currentUser, isPreviewMode]
   );
+
+  const refreshWorkspaceData = useCallback(async () => {
+    if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+    await fetchAllInitialData(authUserId);
+  }, [authUserId, fetchAllInitialData, isPreviewMode]);
 
   return (
     <AppContext.Provider
@@ -2267,6 +2591,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sparks,
         sparkCommentsBySpark,
         blinks,
+        hasMoreBlinks,
+        loadingMoreBlinks,
+        loadMoreBlinks,
+        loadAuthorBlinks,
         blinkCommentsByBlink,
         follows,
         followRequests,
@@ -2285,6 +2613,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setVaultUnlocked,
         pendingDeleteChat,
         undoDeleteChat,
+        lastStreakCelebration,
+        clearStreakCelebration,
         syncClerkUser,
         completeOnboarding,
         updateCurrentUser,
@@ -2327,6 +2657,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateVaultSettings,
         unlockAllChats,
         toggleUserVerified,
+        refreshWorkspaceData,
       }}
     >
       {children}

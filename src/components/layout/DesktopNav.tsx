@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Plus,
   Settings,
+  ShieldCheck,
   User,
   Volume2,
   VolumeX,
@@ -16,6 +17,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { AppTab } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface DesktopNavProps {
   onOpenNotifications: () => void;
@@ -23,6 +25,8 @@ interface DesktopNavProps {
   onOpenShortcuts: () => void;
   onOpenEditProfile: () => void;
   onOpenAuthSetup?: () => void;
+  canOpenAdminPanel?: boolean;
+  onOpenAdminPanel?: () => void;
 }
 
 export function DesktopNav({
@@ -31,6 +35,8 @@ export function DesktopNav({
   onOpenShortcuts,
   onOpenEditProfile,
   onOpenAuthSetup,
+  canOpenAdminPanel = false,
+  onOpenAdminPanel,
 }: DesktopNavProps) {
   const {
     isPreviewMode,
@@ -171,6 +177,23 @@ export function DesktopNav({
 
       {/* Bottom Controls & User Snippet */}
       <div className="space-y-2.5">
+        {canOpenAdminPanel && onOpenAdminPanel && (
+          <button
+            type="button"
+            onClick={onOpenAdminPanel}
+            title="Admin Panel"
+            className="w-full flex items-center justify-center lg:justify-between gap-2 px-3 py-2.5 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 text-xs font-semibold text-blue-300 transition-colors whitespace-nowrap"
+          >
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+              <span className="hidden lg:inline">Admin Panel</span>
+            </span>
+            <span className="hidden lg:inline text-[10px] font-mono-num text-blue-300/80">
+              OWNER
+            </span>
+          </button>
+        )}
+
         {isPreviewMode && onOpenAuthSetup && (
           <button
             type="button"
@@ -182,6 +205,8 @@ export function DesktopNav({
             <span className="hidden lg:inline truncate">Connect Auth & DB</span>
           </button>
         )}
+
+        <PWAInstallButton variant="rail" />
 
         <div className="flex flex-col lg:flex-row items-center gap-1.5">
           <button
@@ -243,6 +268,11 @@ export function DesktopNav({
             </button>
           </div>
         )}
+
+        <p className="hidden lg:block text-center text-[10px] text-zinc-500 tracking-wide pt-0.5">
+          Crafted with <span aria-hidden="true">💙</span> by{' '}
+          <span className="font-semibold text-zinc-300">YASHRAJ JADHAV</span>
+        </p>
       </div>
     </aside>
   );

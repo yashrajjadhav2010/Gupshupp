@@ -242,7 +242,11 @@ export function Explore({ onViewProfile }: ExploreProps) {
         )}
       </div>
 
-      <NoteViewerModal user={selectedNoteUser} onClose={() => setSelectedNoteUser(null)} />
+      <NoteViewerModal
+        user={selectedNoteUser}
+        onClose={() => setSelectedNoteUser(null)}
+        onViewProfile={onViewProfile}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
 import { Gamepad2, Music2, Smile, Sticker, X } from 'lucide-react';
 import { GameType, MusicTrack } from '../../types';
@@ -28,6 +28,10 @@ export function ExpressiveMediaDrawer({
   const [tab, setTab] = useState<'emoji' | 'gifs' | 'music' | 'games'>(initialTab);
   const [gifSubMode, setGifSubMode] = useState<'gifs' | 'stickers'>('gifs');
 
+  useEffect(() => {
+    if (isOpen) setTab(initialTab);
+  }, [isOpen, initialTab]);
+
   if (!isOpen) return null;
 
   const gameOptions: { id: GameType; title: string; desc: string; emoji: string }[] = [
@@ -38,14 +42,14 @@ export function ExpressiveMediaDrawer({
   ];
 
   return (
-    <div className="border-t border-white/10 bg-[#11121A]/95 backdrop-blur-2xl h-[50dvh] max-h-[380px] sm:h-[340px] flex flex-col">
+    <div className="border-t border-white/10 bg-[#11121A]/95 backdrop-blur-2xl h-[54dvh] min-h-[320px] max-h-[420px] sm:h-[380px] flex flex-col">
       {/* Drawer Tab Header */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
           <button
             type="button"
             onClick={() => setTab('emoji')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'emoji' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -55,7 +59,7 @@ export function ExpressiveMediaDrawer({
           <button
             type="button"
             onClick={() => setTab('gifs')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'gifs' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -65,7 +69,7 @@ export function ExpressiveMediaDrawer({
           <button
             type="button"
             onClick={() => setTab('music')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'music' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -75,7 +79,7 @@ export function ExpressiveMediaDrawer({
           <button
             type="button"
             onClick={() => setTab('games')}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               tab === 'games' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
             }`}
           >
@@ -150,6 +154,7 @@ export function ExpressiveMediaDrawer({
 
         {tab === 'music' && (
           <MusicPickerContent
+            variant="drawer"
             onSelect={(track) => {
               onSelectMusic(track);
               onClose();

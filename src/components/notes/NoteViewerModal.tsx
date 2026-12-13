@@ -10,9 +10,10 @@ import { MusicMessageBubble } from '../chat/MusicMessageBubble';
 interface NoteViewerModalProps {
   user: UserProfile | null;
   onClose: () => void;
+  onViewProfile?: (userId: string) => void;
 }
 
-export function NoteViewerModal({ user, onClose }: NoteViewerModalProps) {
+export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModalProps) {
   const { currentUser, openOrCreateDirectChat, sendMessage } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [replyText, setReplyText] = useState('');
@@ -21,7 +22,7 @@ export function NoteViewerModal({ user, onClose }: NoteViewerModalProps) {
 
   useEffect(() => {
     if (!note?.musicTrack?.previewUrl) return;
-    playTrack(note.musicTrack);
+    playTrack(note.musicTrack, `note_${note.id}`);
     return () => {
       pause();
     };
@@ -62,7 +63,16 @@ export function NoteViewerModal({ user, onClose }: NoteViewerModalProps) {
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto -mt-1" />
 
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (onViewProfile) {
+                onClose();
+                onViewProfile(user.id);
+              }
+            }}
+            className="flex items-center gap-3 min-w-0 text-left"
+          >
             <img
               src={user.avatar_url || getUserAvatarFallback(user.handle)}
               alt={user.display_name}
@@ -75,7 +85,7 @@ export function NoteViewerModal({ user, onClose }: NoteViewerModalProps) {
               </div>
               <div className={`text-xs opacity-75 truncate ${theme.textClass}`}>@{user.handle}</div>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -96,7 +106,7 @@ export function NoteViewerModal({ user, onClose }: NoteViewerModalProps) {
                 <span>Playing note soundtrack</span>
               </div>
             )}
-            <MusicMessageBubble track={note.musicTrack} compact />
+            <MusicMessageBubble track={note.musicTrack} contextId={`note_${note.id}`} compact />
           </div>
         )}
 

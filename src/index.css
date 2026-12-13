@@ -86,27 +86,326 @@
 
 @keyframes floatBurst {
   0% {
-    transform: translateY(0) scale(0.7);
+    transform: translate3d(0, 14px, 0) scale(0.45) rotate(-8deg);
     opacity: 0;
   }
-  15% {
+  14% {
     opacity: 1;
-    transform: translateY(-20px) scale(1.15);
+    transform: translate3d(calc(var(--sway-x, 14px) * 0.35), -38px, 0) scale(1.12) rotate(4deg);
+  }
+  55% {
+    opacity: 0.92;
+    transform: translate3d(var(--sway-x, 14px), -145px, 0) scale(0.98) rotate(calc(var(--rot-deg, 12deg) * 0.6));
   }
   100% {
-    transform: translateY(-220px) scale(1.4);
+    transform: translate3d(calc(var(--sway-x, 14px) * -0.45), -260px, 0) scale(0.65) rotate(var(--rot-deg, 12deg));
     opacity: 0;
   }
 }
 
 .animate-float-burst {
-  animation: floatBurst 1.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: floatBurst 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes reactionFireGlow {
+  0%, 100% {
+    box-shadow:
+      0 2px 14px -2px rgba(234, 88, 12, 0.42),
+      0 0 26px -4px rgba(220, 38, 38, 0.28),
+      inset 0 -8px 18px -8px rgba(251, 146, 60, 0.28);
+  }
+  35% {
+    box-shadow:
+      0 2px 18px -2px rgba(249, 115, 22, 0.58),
+      0 0 34px -4px rgba(239, 68, 68, 0.36),
+      inset 0 -10px 22px -8px rgba(251, 191, 36, 0.34);
+  }
+  70% {
+    box-shadow:
+      0 2px 15px -2px rgba(234, 88, 12, 0.48),
+      0 0 28px -4px rgba(245, 158, 11, 0.26),
+      inset 0 -7px 16px -8px rgba(249, 115, 22, 0.26);
+  }
+}
+
+@keyframes reactionFlameTongue {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleX(0.96) scaleY(0.92) skewX(-1.5deg);
+    opacity: 0.78;
+  }
+  33% {
+    transform: translate3d(0, -3px, 0) scaleX(1.03) scaleY(1.08) skewX(2deg);
+    opacity: 0.96;
+  }
+  66% {
+    transform: translate3d(0, -1px, 0) scaleX(0.98) scaleY(0.98) skewX(-1deg);
+    opacity: 0.85;
+  }
+}
+
+@keyframes reactionEmberSpark {
+  0% {
+    transform: translate3d(0, 4px, 0) scale(0.3);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+    transform: translate3d(calc(var(--ember-x, 8px) * 0.25), -6px, 0) scale(1);
+  }
+  70% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--ember-x, 8px), -36px, 0) scale(0.15);
+    opacity: 0;
+  }
+}
+
+@keyframes reactionHeartPulse {
+  0%, 100% {
+    box-shadow: 0 2px 16px -2px rgba(244, 63, 94, 0.26), 0 0 24px -6px rgba(236, 72, 153, 0.16);
+  }
+  16% {
+    box-shadow: 0 2px 22px -1px rgba(244, 63, 94, 0.44), 0 0 32px -4px rgba(236, 72, 153, 0.28);
+  }
+  32% {
+    box-shadow: 0 2px 15px -2px rgba(244, 63, 94, 0.28), 0 0 22px -6px rgba(236, 72, 153, 0.18);
+  }
+  46% {
+    box-shadow: 0 2px 20px -1px rgba(244, 63, 94, 0.38), 0 0 28px -4px rgba(236, 72, 153, 0.24);
+  }
+}
+
+@keyframes reactionFloatDrift {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.5);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.88;
+    transform: translate3d(calc(var(--drift-x, 6px) * 0.3), -4px, 0) scale(1);
+  }
+  75% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 6px), -26px, 0) scale(0.75);
+    opacity: 0;
+  }
+}
+
+@keyframes reactionLaughLift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  25% {
+    transform: translate3d(0, -1.5px, 0) scale(1.008);
+  }
+  50% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  75% {
+    transform: translate3d(0, -0.8px, 0) scale(1.004);
+  }
+}
+
+@keyframes reactionShockPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.42), 0 2px 16px -2px rgba(14, 165, 233, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(56, 189, 248, 0), 0 2px 22px -1px rgba(56, 189, 248, 0.48);
+  }
+}
+
+@keyframes reactionElectricArc {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  12%, 24% {
+    opacity: 0.95;
+  }
+  18% {
+    opacity: 0.35;
+  }
+  65% {
+    opacity: 0.15;
+  }
+  72% {
+    opacity: 0.8;
+  }
+  78% {
+    opacity: 0.2;
+  }
+}
+
+@keyframes reactionTearFall {
+  0% {
+    transform: translate3d(0, -12px, 0) scaleY(0.7);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.72;
+  }
+  82% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(0, 46px, 0) scaleY(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes reactionShimmerSweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.38;
+  }
+  65% {
+    opacity: 0.38;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes reactionTwinkle {
+  0%, 100% {
+    transform: scale(0.4) rotate(0deg);
+    opacity: 0.15;
+  }
+  50% {
+    transform: scale(1.05) rotate(22deg);
+    opacity: 0.95;
+  }
+}
+
+@keyframes reactionVaporDrift {
+  0% {
+    transform: translate3d(-4px, 6px, 0) scale(0.85);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(6px, -22px, 0) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes reactionHeartPopRing {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.animate-reaction-fire {
+  animation: reactionFireGlow 2.1s ease-in-out infinite;
+}
+
+.animate-reaction-flame {
+  transform-origin: bottom center;
+  animation: reactionFlameTongue 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-ember {
+  animation: reactionEmberSpark 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-heart {
+  animation: reactionHeartPulse 2.4s ease-in-out infinite;
+}
+
+.animate-reaction-float {
+  animation: reactionFloatDrift 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-laugh {
+  animation: reactionLaughLift 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-reaction-shock {
+  animation: reactionShockPulse 2.2s ease-out infinite;
+}
+
+.animate-reaction-arc {
+  animation: reactionElectricArc 2.4s linear infinite;
+}
+
+.animate-reaction-tear {
+  animation: reactionTearFall 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-shimmer {
+  animation: reactionShimmerSweep 3.4s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-twinkle {
+  animation: reactionTwinkle 2.1s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-vapor {
+  animation: reactionVaporDrift 3.2s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-reaction-pop-ring {
+  animation: reactionHeartPopRing 0.62s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes musicEqBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-music-eq {
+  transform-origin: bottom;
+  animation: musicEqBar 0.75s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-spin-slow,
   .animate-float-burst,
-  .animate-pulse {
+  .animate-pulse,
+  .animate-reaction-fire,
+  .animate-reaction-flame,
+  .animate-reaction-ember,
+  .animate-reaction-heart,
+  .animate-reaction-float,
+  .animate-reaction-laugh,
+  .animate-reaction-shock,
+  .animate-reaction-arc,
+  .animate-reaction-tear,
+  .animate-reaction-shimmer,
+  .animate-reaction-twinkle,
+  .animate-reaction-vapor,
+  .animate-reaction-pop-ring,
+  .animate-music-eq {
     animation: none !important;
   }
 }

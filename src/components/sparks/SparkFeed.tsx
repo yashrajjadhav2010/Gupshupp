@@ -12,10 +12,13 @@ import {
   Play,
   Plus,
   Send,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { CommentsSheet } from './CommentsSheet';
 import { SharePostModal } from './SharePostModal';
@@ -29,12 +32,15 @@ const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
 
 export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) {
   const { currentUser, usersById, sparks, toggleSparkLike } = useApp();
-  const { currentTrack, isPlaying, togglePlay } = useMusicPlayer();
+  const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
   const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all');
   const [burstSparkId, setBurstSparkId] = useState<string | null>(null);
+  const [isFeedMuted, setIsFeedMuted] = useState(false);
+  const [manuallyPausedSparkId, setManuallyPausedSparkId] = useState<string | null>(null);
   const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
 
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
@@ -45,6 +51,13 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
     }
   });
 
+  const visibleSparks =
+    feedFilter === 'saved' ? sparks.filter((s) => savedIds.includes(s.id)) : sparks;
+
+  const [activeSparkId, setActiveSparkId] = useState<string | null>(
+    () => visibleSparks[0]?.id ?? null
+  );
+
   useEffect(() => {
     try {
       localStorage.setItem(SAVED_SPARKS_KEY, JSON.stringify(savedIds));
@@ -52,6 +65,109 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
       // Ignore storage errors
     }
   }, [savedIds]);
+
+  // Keep activeSparkId valid when switching filters or when a new Spark is posted at the top
+  useEffect(() => {
+    if (visibleSparks.length === 0) {
+      setActiveSparkId(null);
+      return;
+    }
+    const stillVisible = activeSparkId && visibleSparks.some((s) => s.id === activeSparkId);
+    const atTop = (feedScrollRef.current?.scrollTop ?? 0) < 40;
+    if (!stillVisible || (atTop && visibleSparks[0].id !== activeSparkId)) {
+      setActiveSparkId(visibleSparks[0].id);
+      setManuallyPausedSparkId(null);
+    }
+  }, [visibleSparks, activeSparkId]);
+
+  // Observe which Spark card is snapped in view
+  useEffect(() => {
+    const container = feedScrollRef.current;
+    if (!container) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            const sparkId = (entry.target as HTMLElement).dataset.sparkId;
+            if (sparkId) {
+              setActiveSparkId((prev) => {
+                if (prev !== sparkId) {
+                  setManuallyPausedSparkId(null);
+                }
+                return sparkId;
+              });
+            }
+          }
+        }
+      },
+      {
+        root: container,
+        threshold: [0.6],
+      }
+    );
+
+    const cards = container.querySelectorAll<HTMLElement>('[data-spark-id]');
+    cards.forEach((el) => observer.observe(el));
+
+    return () => observer.disconnect();
+  }, [visibleSparks.length, feedFilter]);
+
+  // Auto-play the active Spark's attached music track
+  const activeSpark = visibleSparks.find((s) => s.id === activeSparkId) || null;
+  const activeTrack = activeSpark?.music_track || null;
+
+  useEffect(() => {
+    if (!activeSpark || isFeedMuted) {
+      pause();
+      return;
+    }
+    if (manuallyPausedSparkId === activeSpark.id) {
+      return;
+    }
+    if (activeTrack?.previewUrl) {
+      playTrack(activeTrack);
+    } else {
+      pause();
+    }
+  }, [
+    activeSpark?.id,
+    activeTrack?.id,
+    activeTrack?.previewUrl,
+    isFeedMuted,
+    manuallyPausedSparkId,
+    playTrack,
+    pause,
+  ]);
+
+  // If browser autoplay policy blocked initial playback, start on the next user interaction
+  useEffect(() => {
+    if (
+      !activeSpark ||
+      !activeTrack?.previewUrl ||
+      isFeedMuted ||
+      manuallyPausedSparkId === activeSpark.id ||
+      isPlaying
+    ) {
+      return;
+    }
+    const resumeOnGesture = () => {
+      playTrack(activeTrack);
+    };
+    window.addEventListener('pointerdown', resumeOnGesture, { once: true, passive: true });
+    window.addEventListener('keydown', resumeOnGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', resumeOnGesture);
+      window.removeEventListener('keydown', resumeOnGesture);
+    };
+  }, [activeSpark, activeTrack, isFeedMuted, manuallyPausedSparkId, isPlaying, playTrack]);
+
+  // Stop Spark audio when leaving the Sparks tab
+  useEffect(() => {
+    return () => {
+      pause();
+    };
+  }, [pause]);
 
   if (!currentUser) return null;
 
@@ -71,8 +187,16 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
     }
   };
 
-  const visibleSparks =
-    feedFilter === 'saved' ? sparks.filter((s) => savedIds.includes(s.id)) : sparks;
+  const handleToggleFeedMute = () => {
+    const nextMuted = !isFeedMuted;
+    setIsFeedMuted(nextMuted);
+    if (nextMuted) {
+      pause();
+    } else if (activeTrack?.previewUrl) {
+      setManuallyPausedSparkId(null);
+      playTrack(activeTrack);
+    }
+  };
 
   return (
     <div className="relative flex-1 h-full bg-[#05030A] overflow-hidden flex flex-col">
@@ -110,15 +234,31 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenCreateSpark}
-          className="pointer-events-auto min-h-[38px] px-3 sm:px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20 active:scale-95 transition-transform shrink-0 whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4" />
-          <span className="hidden xs:inline sm:inline">New Spark</span>
-          <span className="xs:hidden sm:hidden">Post</span>
-        </button>
+        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleFeedMute}
+            title={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
+            aria-label={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 text-white hover:bg-black/75 active:scale-95 transition-all"
+          >
+            {isFeedMuted ? (
+              <VolumeX className="w-4 h-4 text-zinc-400" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-fuchsia-400" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCreateSpark}
+            className="min-h-[38px] px-3 sm:px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20 active:scale-95 transition-transform whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span className="hidden xs:inline sm:inline">New Spark</span>
+            <span className="xs:hidden sm:hidden">Post</span>
+          </button>
+        </div>
       </div>
 
       {visibleSparks.length === 0 ? (
@@ -159,7 +299,10 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
           )}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-scroll snap-y snap-mandatory no-scrollbar">
+        <div
+          ref={feedScrollRef}
+          className="flex-1 overflow-y-scroll snap-y snap-mandatory no-scrollbar"
+        >
           {visibleSparks.map((spark, index) => {
             const author = usersById[spark.author_id];
             const liked = spark.likes.includes(currentUser.id);
@@ -170,13 +313,15 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
             return (
               <article
                 key={spark.id}
+                data-spark-id={spark.id}
                 className="relative w-full h-[100dvh] snap-start snap-always flex items-center justify-center overflow-hidden bg-black"
               >
                 {/* Desktop blurred ambient backdrop */}
                 <img
-                  src={spark.image_url}
+                  src={optimizeCloudinaryUrl(spark.image_url, { width: 400 })}
                   alt=""
                   aria-hidden="true"
+                  loading="lazy"
                   referrerPolicy="no-referrer"
                   className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 blur-3xl opacity-35"
                 />
@@ -200,8 +345,9 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                   className="relative w-full md:max-w-[460px] h-full md:h-[90dvh] md:rounded-3xl overflow-hidden bg-[#0c0e14] md:border md:border-white/15 shadow-2xl select-none"
                 >
                   <img
-                    src={spark.image_url}
+                    src={optimizeCloudinaryUrl(spark.image_url, { width: 1080 })}
                     alt={spark.caption || 'Spark photo'}
+                    loading={index === 0 ? 'eager' : 'lazy'}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
@@ -333,7 +479,19 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                       {spark.music_track && (
                         <button
                           type="button"
-                          onClick={() => togglePlay(spark.music_track!)}
+                          onClick={() => {
+                            if (isFeedMuted) {
+                              setIsFeedMuted(false);
+                              setManuallyPausedSparkId(null);
+                              playTrack(spark.music_track!);
+                            } else if (trackPlaying) {
+                              setManuallyPausedSparkId(spark.id);
+                              pause();
+                            } else {
+                              setManuallyPausedSparkId(null);
+                              playTrack(spark.music_track!);
+                            }
+                          }}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border transition-colors ${
                             trackPlaying
                               ? 'border-fuchsia-400/70 text-fuchsia-200'
