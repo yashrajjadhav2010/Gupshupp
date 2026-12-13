@@ -11,6 +11,7 @@ import {
   Phone,
   PhoneOff,
   Radio,
+  ShieldCheck,
   Speaker,
   Volume2,
   X,
@@ -48,6 +49,7 @@ export function CallOverlayModal() {
     cancelCall,
     endCall,
     toggleMute,
+    switchToFirewallRelay,
     audioPlaybackBlocked,
     resumeRemoteAudio,
   } = useCall();
@@ -216,7 +218,7 @@ export function CallOverlayModal() {
                     GupShup Voice
                     {activeCall.stage === 'active'
                       ? activeCall.connectionMode === 'relay'
-                        ? ' · Relay'
+                        ? ' · HTTPS Relay'
                         : ' · HD P2P'
                       : ''}
                   </span>
@@ -325,6 +327,17 @@ export function CallOverlayModal() {
                         <MicOff className="w-3.5 h-3.5" />
                         <span>{activeCall.peer.display_name} muted their mic</span>
                       </div>
+                    )}
+
+                    {(activeCall.stage === 'connecting' || activeCall.stage === 'reconnecting') && (
+                      <button
+                        type="button"
+                        onClick={switchToFirewallRelay}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-xs font-semibold text-violet-200 active:scale-95 transition-all"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-fuchsia-300" />
+                        <span>Behind a firewall? Switch to HTTPS Relay</span>
+                      </button>
                     )}
 
                     {audioPlaybackBlocked && (
