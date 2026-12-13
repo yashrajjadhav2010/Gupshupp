@@ -29,7 +29,7 @@ export const PREVIEW_USERS: UserProfile[] = [
     vibe: '🎧 Music Mode',
     interests: ['🎵 Music', '💻 Technology', '📸 Photography', '🚀 Startups'],
     links: ['gupshup.social/arjun'],
-    badges: ['Early Adopter', 'Founder Vibes'],
+    badges: ['Early Adopter', 'Founder Vibes', 'Official Channel'],
     is_verified: true,
     is_private: false,
     is_admin: true,
@@ -227,6 +227,7 @@ export const PREVIEW_CHATS: Chat[] = [
     participants: [PREVIEW_ME_ID, 'u_zara', 'u_kabir', 'u_mira'],
     admins: [PREVIEW_ME_ID],
     nicknames: {
+      __official_channel__: '1',
       u_kabir: 'Kabir (Champ)',
       __streak: JSON.stringify({
         count: 7,

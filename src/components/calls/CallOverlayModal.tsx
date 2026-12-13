@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
-  BadgeCheck,
   Check,
   ChevronDown,
   Maximize2,
@@ -17,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCall } from '../../contexts/CallContext';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 function formatCallDuration(totalSec: number): string {
   const hrs = Math.floor(totalSec / 3600);
@@ -139,8 +139,12 @@ export function CallOverlayModal() {
                 <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-[#11121A]" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
-                  {activeCall.peer.display_name}
+                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                  <span className="truncate">{activeCall.peer.display_name}</span>
+                  <VerificationBadge
+                    tier={getUserVerificationTier(activeCall.peer)}
+                    size="xs"
+                  />
                 </div>
                 <div className="text-[11px] text-emerald-400 font-mono-num truncate">
                   {stageLabel}
@@ -285,9 +289,11 @@ export function CallOverlayModal() {
                   <h2 className="text-2xl font-extrabold text-white tracking-tight">
                     {activeCall.peer.display_name}
                   </h2>
-                  {activeCall.peer.is_verified && (
-                    <BadgeCheck className="w-5 h-5 text-blue-400 shrink-0" />
-                  )}
+                  <VerificationBadge
+                    tier={getUserVerificationTier(activeCall.peer)}
+                    size="md"
+                    showLabel={getUserVerificationTier(activeCall.peer) === 'official'}
+                  />
                 </div>
                 <p className="text-xs text-zinc-400 mt-1">@{activeCall.peer.handle}</p>
 

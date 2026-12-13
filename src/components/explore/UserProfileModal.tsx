@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  BadgeCheck,
   Ban,
   Check,
   Clock,
@@ -29,6 +28,7 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface UserProfileModalProps {
   userId: string | null;
@@ -187,7 +187,7 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                 <span className="text-sm sm:text-base font-extrabold text-white truncate">
                   @{user.handle}
                 </span>
-                {user.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
+                <VerificationBadge tier={getUserVerificationTier(user)} size="sm" />
                 {user.is_private && <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
               </div>
               <div
@@ -312,7 +312,11 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
               <h2 className="text-base sm:text-lg font-extrabold text-white">
                 {user.display_name}
               </h2>
-              {user.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
+              <VerificationBadge
+                tier={getUserVerificationTier(user)}
+                size="sm"
+                showLabel={getUserVerificationTier(user) === 'official'}
+              />
             </div>
 
             <div className="text-xs text-zinc-400">
@@ -539,9 +543,7 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate flex items-center gap-1">
                           <span className="truncate">{listed.display_name}</span>
-                          {listed.is_verified && (
-                            <BadgeCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                          )}
+                          <VerificationBadge tier={getUserVerificationTier(listed)} size="xs" />
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">@{listed.handle}</div>
                       </div>

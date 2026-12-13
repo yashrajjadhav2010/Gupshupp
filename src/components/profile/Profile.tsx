@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  BadgeCheck,
   Bookmark,
   Check,
   Copy,
@@ -31,6 +30,7 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface ProfileProps {
@@ -129,7 +129,7 @@ export function Profile({
             <h1 className="text-lg sm:text-xl font-extrabold text-white truncate">
               @{currentUser.handle}
             </h1>
-            {currentUser.is_verified && <BadgeCheck className="w-5 h-5 text-blue-400 shrink-0" />}
+            <VerificationBadge tier={getUserVerificationTier(currentUser)} size="md" />
             {currentUser.is_private && <Lock className="w-4 h-4 text-zinc-400 shrink-0" />}
           </div>
 
@@ -243,7 +243,11 @@ export function Profile({
                 <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
                   {currentUser.display_name}
                 </h2>
-                {currentUser.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
+                <VerificationBadge
+                  tier={getUserVerificationTier(currentUser)}
+                  size="sm"
+                  showLabel={getUserVerificationTier(currentUser) === 'official'}
+                />
               </div>
 
               {currentUser.badges?.length ? (
@@ -659,7 +663,7 @@ export function Profile({
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate flex items-center gap-1">
                           <span className="truncate">{u.display_name}</span>
-                          {u.is_verified && <BadgeCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                          <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">@{u.handle}</div>
                       </div>

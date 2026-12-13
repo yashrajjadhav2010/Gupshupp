@@ -19,6 +19,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { AppTab } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface DesktopNavProps {
@@ -277,8 +278,9 @@ export function DesktopNav({
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
               </div>
               <div className="hidden lg:block min-w-0">
-                <div className="text-xs font-bold text-white truncate">
-                  {currentUser.display_name}
+                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                  <span className="truncate">{currentUser.display_name}</span>
+                  <VerificationBadge tier={getUserVerificationTier(currentUser)} size="xs" />
                 </div>
                 <div className="text-[11px] text-zinc-400 truncate">@{currentUser.handle}</div>
               </div>

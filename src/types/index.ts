@@ -343,6 +343,7 @@ export interface CallParticipantInfo {
   display_name: string;
   avatar_url: string;
   is_verified?: boolean;
+  badges?: string[];
 }
 
 export interface CallLog {

@@ -6,6 +6,7 @@ import { NOTE_THEMES } from '../../lib/constants';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NoteViewerModalProps {
   user: UserProfile | null;
@@ -80,8 +81,9 @@ export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModa
               className="w-11 h-11 rounded-full object-cover border border-white/25 shrink-0"
             />
             <div className="min-w-0">
-              <div className={`text-sm font-bold truncate ${theme.textClass}`}>
-                {user.display_name}
+              <div className={`text-sm font-bold truncate flex items-center gap-1 ${theme.textClass}`}>
+                <span className="truncate">{user.display_name}</span>
+                <VerificationBadge tier={getUserVerificationTier(user)} size="xs" />
               </div>
               <div className={`text-xs opacity-75 truncate ${theme.textClass}`}>@{user.handle}</div>
             </div>

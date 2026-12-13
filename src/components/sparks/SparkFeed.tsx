@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
-  BadgeCheck,
   Bookmark,
   Flame,
   Heart,
@@ -22,6 +21,7 @@ import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { CommentsSheet } from './CommentsSheet';
 import { SharePostModal } from './SharePostModal';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface SparkFeedProps {
   onOpenCreateSpark: () => void;
@@ -458,7 +458,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                       <div>
                         <div className="text-sm font-bold flex items-center gap-1">
                           <span>{author?.display_name || 'GupShup User'}</span>
-                          {author?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400" />}
+                          <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
                         </div>
                         <div className="text-xs text-white/75">@{author?.handle || 'user'}</div>
                       </div>

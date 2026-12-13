@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { BadgeCheck, Lock, MessageSquarePlus, Search, X } from 'lucide-react';
+import { Lock, MessageSquarePlus, Search, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NewChatModalProps {
   isOpen: boolean;
@@ -96,7 +97,7 @@ export function NewChatModal({ isOpen, onClose }: NewChatModalProps) {
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-white truncate flex items-center gap-1">
                       <span>{u.display_name}</span>
-                      {u.is_verified && <BadgeCheck className="w-3.5 h-3.5 text-blue-400" />}
+                      <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
                       {u.is_private && <Lock className="w-3 h-3 text-zinc-400" />}
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate">

@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Bell, Check, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NotificationsModalProps {
   isOpen: boolean;
@@ -75,8 +76,9 @@ export function NotificationsModal({ isOpen, onClose }: NotificationsModalProps)
                         className="w-9 h-9 rounded-full object-cover"
                       />
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {actor?.display_name || 'User'}
+                        <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                          <span className="truncate">{actor?.display_name || 'User'}</span>
+                          <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">@{actor?.handle}</div>
                       </div>
@@ -124,7 +126,10 @@ export function NotificationsModal({ isOpen, onClose }: NotificationsModalProps)
                   />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-zinc-200">
-                      <b className="text-white">{actor?.display_name || 'Someone'}</b>{' '}
+                      <b className="text-white inline-flex items-center gap-1 align-bottom">
+                        <span>{actor?.display_name || 'Someone'}</span>
+                        <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
+                      </b>{' '}
                       {n.message}
                     </p>
                     <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">

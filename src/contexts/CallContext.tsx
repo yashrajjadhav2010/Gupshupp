@@ -95,6 +95,7 @@ function toParticipant(user: UserProfile): CallParticipantInfo {
     display_name: user.display_name,
     avatar_url: user.avatar_url || getUserAvatarFallback(user.handle),
     is_verified: user.is_verified,
+    badges: user.badges,
   };
 }
 

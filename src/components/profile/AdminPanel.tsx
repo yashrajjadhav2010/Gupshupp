@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   ArrowUpDown,
-  BadgeCheck,
   Calendar,
   Check,
   ChevronRight,
@@ -11,10 +11,12 @@ import {
   Download,
   ExternalLink,
   Flame,
+  LayoutDashboard,
   Lock,
   Mail,
   MessageCircle,
   Music2,
+  Radio,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -27,6 +29,12 @@ import { canAccessAdminPanel, isOwnerAdminEmail } from '../../lib/admin';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
+import {
+  getUserVerificationTier,
+  OFFICIAL_CHAT_KEY,
+  VerificationBadge,
+  VerificationTier,
+} from '../common/VerificationBadge';
 
 interface AdminPanelProps {
   isOpen: boolean;
@@ -37,8 +45,19 @@ interface AdminPanelProps {
   onStartChat?: (userId: string) => Promise<void> | void;
 }
 
-type UserFilter = 'all' | 'online' | 'active24h' | 'verified' | 'pending' | 'private';
+type UserFilter = 'all' | 'online' | 'active24h' | 'official' | 'verified' | 'pending' | 'private';
 type UserSort = 'last_active' | 'newest' | 'sparks' | 'messages' | 'name';
+type AdminSection = 'overview' | 'users' | 'channels';
+
+interface GroupChannelSnapshot {
+  id: string;
+  group_name?: string | null;
+  group_description?: string | null;
+  group_avatar?: string | null;
+  participants: string[];
+  nicknames?: Record<string, string>;
+  last_message_at?: string | null;
+}
 
 interface UserActivityStats {
   sparksCount: number;
@@ -64,6 +83,7 @@ interface PlatformStatsSnapshot {
   perUserMessages: Record<string, number>;
   perUserChats: Record<string, number>;
   perUserTotalBlinks: Record<string, number>;
+  groupChannels: GroupChannelSnapshot[];
   fetchedAt: string;
 }
 
@@ -141,7 +161,8 @@ export function AdminPanel({
     messageRequests,
     followRequests,
     onlineUserIds,
-    toggleUserVerified,
+    setUserVerificationTier,
+    toggleChatOfficialChannel,
     refreshWorkspaceData,
   } = useApp();
 
@@ -153,6 +174,7 @@ export function AdminPanel({
       currentUser,
     });
 
+  const [activeSection, setActiveSection] = useState<AdminSection>('overview');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<UserFilter>('all');
   const [sortBy, setSortBy] = useState<UserSort>('last_active');
@@ -181,7 +203,11 @@ export function AdminPanel({
         pendingMsgReqRes,
         pendingFollowReqRes,
       ] = await Promise.allSettled([
-        supabase.from('chats').select('id, is_group, participants'),
+        supabase
+          .from('chats')
+          .select(
+            'id, is_group, group_name, group_description, group_avatar, participants, nicknames, last_message_at'
+          ),
         supabase.from('messages').select('id', { count: 'exact', head: true }),
         supabase
           .from('messages')
@@ -209,7 +235,12 @@ export function AdminPanel({
           ? (chatsRes.value.data as Array<{
               id: string;
               is_group: boolean;
+              group_name?: string | null;
+              group_description?: string | null;
+              group_avatar?: string | null;
               participants: string[];
+              nicknames?: Record<string, string>;
+              last_message_at?: string | null;
             }>)
           : chats;
 
@@ -239,9 +270,21 @@ export function AdminPanel({
         if (b.expires_at > nowIso) activeBlinkTotal += 1;
       }
 
+      const groupChannels: GroupChannelSnapshot[] = chatRows
+        .filter((c) => c.is_group)
+        .map((c) => ({
+          id: c.id,
+          group_name: c.group_name,
+          group_description: c.group_description,
+          group_avatar: c.group_avatar,
+          participants: c.participants || [],
+          nicknames: c.nicknames || {},
+          last_message_at: c.last_message_at,
+        }));
+
       setStatsSnapshot({
         totalChats: chatRows.length,
-        groupChats: chatRows.filter((c) => c.is_group).length,
+        groupChats: groupChannels.length,
         totalMessages:
           messagesCountRes.status === 'fulfilled' && typeof messagesCountRes.value.count === 'number'
             ? messagesCountRes.value.count
@@ -269,6 +312,7 @@ export function AdminPanel({
         perUserMessages,
         perUserChats,
         perUserTotalBlinks,
+        groupChannels,
         fetchedAt: new Date().toISOString(),
       });
     } finally {
@@ -291,6 +335,20 @@ export function AdminPanel({
       loadDetailedStats();
     }
   }, [isOpen, verifiedAccess, loadDetailedStats]);
+
+  // Close the docked inspector before closing the full-screen console on Escape
+  useEffect(() => {
+    if (!isOpen || !verifiedAccess || !selectedUserId) return;
+    const onCaptureEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedUserId(null);
+      }
+    };
+    window.addEventListener('keydown', onCaptureEscape, true);
+    return () => window.removeEventListener('keydown', onCaptureEscape, true);
+  }, [isOpen, selectedUserId, verifiedAccess]);
 
   const userStatsMap = useMemo(() => {
     const map: Record<string, UserActivityStats> = {};
@@ -352,7 +410,9 @@ export function AdminPanel({
     const active24hCount = users.filter(
       (u) => isUserLiveOnline(u, onlineUserIds) || isWithinHours(u.last_seen, 24)
     ).length;
+    const officialCount = users.filter((u) => getUserVerificationTier(u) === 'official').length;
     const verifiedCount = users.filter((u) => u.is_verified).length;
+    const blueOnlyCount = users.filter((u) => getUserVerificationTier(u) === 'verified').length;
     const onboardedCount = users.filter((u) => u.onboarding_completed).length;
     const pendingOnboardingCount = totalUsers - onboardedCount;
     const privateCount = users.filter((u) => u.is_private).length;
@@ -365,7 +425,9 @@ export function AdminPanel({
       totalUsers,
       onlineCount,
       active24hCount,
+      officialCount,
       verifiedCount,
+      blueOnlyCount,
       onboardedCount,
       pendingOnboardingCount,
       privateCount,
@@ -402,6 +464,58 @@ export function AdminPanel({
     users,
   ]);
 
+  const allGroupChannels = useMemo<GroupChannelSnapshot[]>(() => {
+    const source: GroupChannelSnapshot[] =
+      statsSnapshot?.groupChannels ??
+      chats
+        .filter((c) => c.is_group)
+        .map((c) => ({
+          id: c.id,
+          group_name: c.group_name,
+          group_description: c.group_description,
+          group_avatar: c.group_avatar,
+          participants: c.participants || [],
+          nicknames: c.nicknames || {},
+          last_message_at: c.last_message_at,
+        }));
+
+    return [...source].sort((a, b) => {
+      const aOff = a.nicknames?.[OFFICIAL_CHAT_KEY] === '1' ? 1 : 0;
+      const bOff = b.nicknames?.[OFFICIAL_CHAT_KEY] === '1' ? 1 : 0;
+      if (aOff !== bOff) return bOff - aOff;
+      return (b.last_message_at || '').localeCompare(a.last_message_at || '');
+    });
+  }, [chats, statsSnapshot?.groupChannels]);
+
+  const groupChannels = useMemo<GroupChannelSnapshot[]>(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allGroupChannels;
+    return allGroupChannels.filter(
+      (ch) =>
+        (ch.group_name || '').toLowerCase().includes(q) ||
+        (ch.group_description || '').toLowerCase().includes(q) ||
+        ch.id.toLowerCase().includes(q)
+    );
+  }, [allGroupChannels, query]);
+
+  const officialChannelsCount = useMemo(
+    () => allGroupChannels.filter((c) => c.nicknames?.[OFFICIAL_CHAT_KEY] === '1').length,
+    [allGroupChannels]
+  );
+
+  const recentActiveUsers = useMemo(
+    () =>
+      [...users]
+        .sort((a, b) => {
+          const aOnline = isUserLiveOnline(a, onlineUserIds) ? 1 : 0;
+          const bOnline = isUserLiveOnline(b, onlineUserIds) ? 1 : 0;
+          if (aOnline !== bOnline) return bOnline - aOnline;
+          return new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime();
+        })
+        .slice(0, 5),
+    [onlineUserIds, users]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = query.trim().toLowerCase();
     const base = users.filter((u) => {
@@ -413,6 +527,7 @@ export function AdminPanel({
       ) {
         return false;
       }
+      if (filter === 'official' && getUserVerificationTier(u) !== 'official') return false;
       if (filter === 'verified' && !u.is_verified) return false;
       if (filter === 'pending' && u.onboarding_completed) return false;
       if (filter === 'private' && !u.is_private) return false;
@@ -440,7 +555,6 @@ export function AdminPanel({
       if (sortBy === 'messages') {
         return (userStatsMap[b.id]?.messagesSent || 0) - (userStatsMap[a.id]?.messagesSent || 0);
       }
-      // Default: online first, then most recent last_seen
       const aOnline = isUserLiveOnline(a, onlineUserIds) ? 1 : 0;
       const bOnline = isUserLiveOnline(b, onlineUserIds) ? 1 : 0;
       if (aOnline !== bOnline) return bOnline - aOnline;
@@ -462,9 +576,30 @@ export function AdminPanel({
     window.setTimeout(() => setCopiedKey(null), 1800);
   };
 
-  const handleToggleVerified = (targetUserId: string, nextVerified: boolean) => {
+  const handleSetVerificationTier = (targetUserId: string, tier: VerificationTier) => {
     if (!verifiedAccess) return;
-    toggleUserVerified(targetUserId, nextVerified);
+    setUserVerificationTier(targetUserId, tier);
+  };
+
+  const handleToggleChannelOfficial = (channel: GroupChannelSnapshot, nextOfficial: boolean) => {
+    if (!verifiedAccess) return;
+    const nextNicknames = { ...(channel.nicknames || {}) };
+    if (nextOfficial) {
+      nextNicknames[OFFICIAL_CHAT_KEY] = '1';
+    } else {
+      delete nextNicknames[OFFICIAL_CHAT_KEY];
+    }
+    setStatsSnapshot((prev) =>
+      prev
+        ? {
+            ...prev,
+            groupChannels: prev.groupChannels.map((c) =>
+              c.id === channel.id ? { ...c, nicknames: nextNicknames } : c
+            ),
+          }
+        : prev
+    );
+    toggleChatOfficialChannel(channel.id, nextOfficial, channel.nicknames);
   };
 
   const handleExportCsv = () => {
@@ -475,7 +610,7 @@ export function AdminPanel({
       'Status',
       'Last Active',
       'Joined At',
-      'Verified',
+      'Verification Tier',
       'Onboarding Completed',
       'Private Account',
       'Sparks',
@@ -489,6 +624,7 @@ export function AdminPanel({
     const rows = filteredUsers.map((u) => {
       const st = userStatsMap[u.id];
       const live = isUserLiveOnline(u, onlineUserIds);
+      const tier = getUserVerificationTier(u);
       return [
         u.display_name,
         `@${u.handle}`,
@@ -496,7 +632,7 @@ export function AdminPanel({
         live ? 'Online' : 'Offline',
         u.last_seen,
         u.created_at,
-        u.is_verified ? 'Yes' : 'No',
+        tier === 'official' ? 'Official' : tier === 'verified' ? 'Verified' : 'None',
         u.onboarding_completed ? 'Yes' : 'No',
         u.is_private ? 'Yes' : 'No',
         st?.sparksCount ?? 0,
@@ -520,413 +656,522 @@ export function AdminPanel({
     URL.revokeObjectURL(url);
   };
 
+  const openUsersWithFilter = (nextFilter: UserFilter) => {
+    setActiveSection('users');
+    setFilter(nextFilter);
+  };
+
   const filterChips: { id: UserFilter; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: overview.totalUsers },
     { id: 'online', label: 'Online', count: overview.onlineCount },
     { id: 'active24h', label: '24h Active', count: overview.active24hCount },
+    { id: 'official', label: 'Official', count: overview.officialCount },
     { id: 'verified', label: 'Verified', count: overview.verifiedCount },
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
     { id: 'private', label: 'Private', count: overview.privateCount },
   ];
 
+  const sectionMeta: Record<AdminSection, { title: string; subtitle: string }> = {
+    overview: {
+      title: 'Platform Overview',
+      subtitle: `${overview.totalUsers} accounts · ${overview.onlineCount} online · ${officialChannelsCount} official channels`,
+    },
+    users: {
+      title: 'Accounts & Verification',
+      subtitle: `${filteredUsers.length} of ${overview.totalUsers} accounts shown · manage profiles & badges`,
+    },
+    channels: {
+      title: 'Official Channels & Groups',
+      subtitle: `${officialChannelsCount} official main channels across ${overview.groupChats} group chats`,
+    },
+  };
+
+  const navItems: {
+    id: AdminSection;
+    label: string;
+    shortLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+  }[] = [
+    { id: 'overview', label: 'Overview', shortLabel: 'Overview', icon: LayoutDashboard },
+    {
+      id: 'users',
+      label: 'Accounts & Badges',
+      shortLabel: 'Accounts',
+      icon: Users,
+      count: overview.totalUsers,
+    },
+    {
+      id: 'channels',
+      label: 'Official Channels',
+      shortLabel: 'Channels',
+      icon: Radio,
+      count: overview.groupChats,
+    },
+  ];
+
+  const renderBadgeSegmented = (user: UserProfile, compact = false) => {
+    const tier = getUserVerificationTier(user);
+    return (
+      <div className="inline-flex items-center p-0.5 rounded-lg bg-[#06070c] border border-white/[0.08]">
+        {(['none', 'verified', 'official'] as VerificationTier[]).map((option) => {
+          const active = tier === option;
+          const label =
+            option === 'none' ? 'None' : option === 'verified' ? 'Verified' : 'Official';
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => handleSetVerificationTier(user.id, option)}
+              className={`${
+                compact ? 'min-h-[34px] px-2.5 text-[11px]' : 'min-h-[30px] px-2.5 text-[11px]'
+              } rounded-md font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                active
+                  ? option === 'official'
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                    : option === 'verified'
+                    ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35'
+                    : 'bg-white/12 text-white border border-white/15'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="region"
+      aria-label="GupShup Owner Admin Workspace"
+      className="fixed inset-0 z-50 w-full h-[100dvh] bg-[#06070c] text-zinc-100 flex flex-col md:flex-row overflow-hidden"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-6xl bg-[#0b0d14] border border-white/10 rounded-t-3xl sm:rounded-2xl flex flex-col h-[94dvh] sm:h-[88dvh] shadow-2xl overflow-hidden"
-      >
-        {/* Mobile Handle */}
-        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mt-2.5 shrink-0" />
-
-        {/* Sticky Top Header */}
-        <div className="px-4 sm:px-6 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 bg-[#0f121b] shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4.5 h-4.5 text-blue-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                  GupShup Admin Console
-                </h2>
-                <span className="hidden sm:inline text-[11px] font-mono-num text-zinc-400">
-                  · {authenticatedEmail || currentUser?.email}
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-400 truncate font-mono-num">
-                {overview.totalUsers} registered · {overview.onlineCount} online now
-                {statsSnapshot?.fetchedAt
-                  ? ` · synced ${formatRelativeTime(statsSnapshot.fetchedAt)}`
-                  : ''}
-              </p>
-            </div>
+      {/* Desktop Left Navigation Rail */}
+      <aside className="hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col bg-[#0a0c13] border-r border-white/[0.08]">
+        <div className="px-4 h-16 border-b border-white/[0.08] flex items-center gap-3 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4.5 h-4.5 text-blue-400" />
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={loadDetailedStats}
-              disabled={loadingStats}
-              title="Refresh live user & platform stats"
-              className="min-h-[40px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5 whitespace-nowrap active:scale-95 transition-all disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              title="Export filtered users CSV"
-              className="min-h-[40px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5 whitespace-nowrap active:scale-95 transition-all"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close admin panel"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-zinc-300 hover:text-white active:scale-95 transition-all"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="min-w-0">
+            <div className="text-sm font-bold text-white tracking-tight truncate">
+              GupShup Admin
+            </div>
+            <div className="text-[11px] text-zinc-400 truncate">Owner Workspace</div>
           </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {/* KPI Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-            <div className="rounded-xl bg-[#111420] border border-white/10 p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                <span>Total Accounts</span>
-                <Users className="w-3.5 h-3.5 text-violet-400" />
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-white font-mono-num">
-                {overview.totalUsers}
-              </div>
-              <div className="text-[11px] text-zinc-400 font-mono-num">
-                {overview.onboardedCount} onboarded · {overview.pendingOnboardingCount} pending
-              </div>
-            </div>
+        <div className="px-3 pt-3 pb-2 border-b border-white/[0.07]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full min-h-[40px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-2 whitespace-nowrap transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span>Back to GupShup</span>
+          </button>
+        </div>
 
-            <div className="rounded-xl bg-[#111420] border border-white/10 p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                <span>Live &amp; Active</span>
-                <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-white font-mono-num">
-                {overview.onlineCount}
-                <span className="text-xs font-semibold text-emerald-400 ml-1.5">online</span>
-              </div>
-              <div className="text-[11px] text-zinc-400 font-mono-num">
-                {overview.active24hCount} active in 24h ({overview.active24hPct}%)
-              </div>
+        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+          <nav aria-label="Admin sections" className="space-y-1">
+            <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              Console
             </div>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveSection(item.id)}
+                  className={`w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-white/[0.09] text-white border border-white/[0.12]'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04] border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active
+                          ? item.id === 'channels'
+                            ? 'text-emerald-300'
+                            : 'text-blue-400'
+                          : 'text-zinc-500'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {typeof item.count === 'number' && (
+                    <span className="font-mono-num text-[11px] text-zinc-400 shrink-0">
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-            <div className="rounded-xl bg-[#111420] border border-white/10 p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                <span>Sparks &amp; Blinks</span>
-                <Flame className="w-3.5 h-3.5 text-fuchsia-400" />
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-white font-mono-num">
-                {overview.totalSparks}
-                <span className="text-xs font-normal text-zinc-400 ml-1.5">sparks</span>
-              </div>
-              <div className="text-[11px] text-zinc-400 font-mono-num">
-                {overview.activeBlinks} live blinks · {overview.activeNotesCount} notes
-              </div>
+          <div className="space-y-1 pt-2 border-t border-white/[0.07]">
+            <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              Quick Segments
             </div>
-
-            <div className="rounded-xl bg-[#111420] border border-white/10 p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                <span>Chats &amp; Messages</span>
-                <MessageCircle className="w-3.5 h-3.5 text-sky-400" />
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-white font-mono-num">
-                {overview.totalMessages}
-                <span className="text-xs font-normal text-zinc-400 ml-1.5">msgs</span>
-              </div>
-              <div className="text-[11px] text-zinc-400 font-mono-num">
-                {overview.totalChats} chats ({overview.groupChats} groups) · {overview.messages24h}{' '}
-                today
-              </div>
-            </div>
+            {[
+              { id: 'online' as UserFilter, label: 'Online Now', count: overview.onlineCount },
+              { id: 'official' as UserFilter, label: 'Official Tier', count: overview.officialCount },
+              { id: 'verified' as UserFilter, label: 'All Verified', count: overview.verifiedCount },
+              {
+                id: 'pending' as UserFilter,
+                label: 'Setup Pending',
+                count: overview.pendingOnboardingCount,
+              },
+              { id: 'private' as UserFilter, label: 'Private Accounts', count: overview.privateCount },
+            ].map((seg) => {
+              const isSegActive = activeSection === 'users' && filter === seg.id;
+              return (
+                <button
+                  key={seg.id}
+                  type="button"
+                  onClick={() => openUsersWithFilter(seg.id)}
+                  className={`w-full min-h-[36px] px-3 rounded-lg text-xs font-medium flex items-center justify-between gap-2 whitespace-nowrap transition-colors ${
+                    isSegActive
+                      ? 'bg-blue-500/15 text-blue-200'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <span className="truncate">{seg.label}</span>
+                  <span className="font-mono-num text-[11px] text-zinc-500 shrink-0">
+                    {seg.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Compact Platform Breakdown Strip */}
-          <div className="rounded-xl bg-[#111420] border border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[11px] text-zinc-300 font-mono-num">
-            <span>
-              Onboarding{' '}
-              <strong className="text-white">{overview.onboardingPct}%</strong>
-            </span>
-            <span>
-              Verified <strong className="text-blue-400">{overview.verifiedCount}</strong>
-            </span>
-            <span>
-              Private Profiles <strong className="text-white">{overview.privateCount}</strong>
-            </span>
-            <span>
-              Follow Edges <strong className="text-white">{overview.totalFollows}</strong>
-            </span>
-            <span>
-              Total Blinks <strong className="text-white">{overview.totalBlinks}</strong>
-            </span>
-            <span>
-              Pending Requests <strong className="text-amber-300">{overview.pendingRequests}</strong>
-            </span>
+        <div className="px-4 py-3.5 border-t border-white/[0.08] bg-[#080a10] space-y-1 shrink-0">
+          <div className="text-[11px] font-semibold text-zinc-400">Signed in as Owner</div>
+          <div className="text-xs font-mono text-zinc-200 truncate">
+            {authenticatedEmail || currentUser?.email}
           </div>
+          {statsSnapshot?.fetchedAt && (
+            <div className="text-[11px] font-mono-num text-zinc-500">
+              Synced {formatRelativeTime(statsSnapshot.fetchedAt)}
+            </div>
+          )}
+        </div>
+      </aside>
 
-          {/* Search, Filters, and Sort Toolbar */}
-          <div className="space-y-2.5">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search by name, @handle, email ID, or user ID..."
-                  className="w-full min-h-[44px] pl-9 pr-9 py-2 rounded-xl bg-[#111420] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery('')}
-                    aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl bg-[#111420] border border-white/10 w-full sm:w-auto">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as UserSort)}
-                    aria-label="Sort users"
-                    className="bg-transparent text-base sm:text-xs text-zinc-200 focus:outline-none w-full"
-                  >
-                    <option value="last_active" className="bg-[#111420]">
-                      Sort: Last Active
-                    </option>
-                    <option value="newest" className="bg-[#111420]">
-                      Sort: Newest Joined
-                    </option>
-                    <option value="messages" className="bg-[#111420]">
-                      Sort: Most Messages
-                    </option>
-                    <option value="sparks" className="bg-[#111420]">
-                      Sort: Most Sparks
-                    </option>
-                    <option value="name" className="bg-[#111420]">
-                      Sort: Name A–Z
-                    </option>
-                  </select>
+      {/* Main Workspace Area */}
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        {/* Mobile Top Navigation */}
+        <header className="md:hidden shrink-0 bg-[#0a0c13] border-b border-white/[0.08]">
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Back to GupShup"
+                className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>App</span>
+              </button>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">GupShup Admin</div>
+                <div className="text-[11px] font-mono-num text-zinc-400 truncate">
+                  {overview.totalUsers} accounts · {overview.onlineCount} online
                 </div>
               </div>
             </div>
 
-            {/* Filter Segments */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              {filterChips.map((chip) => {
-                const active = filter === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => setFilter(chip.id)}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors border ${
-                      active
-                        ? 'bg-blue-500/20 border-blue-500/40 text-blue-200'
-                        : 'bg-[#111420] border-white/10 text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <span>{chip.label}</span>
-                    <span className="font-mono-num text-[11px] opacity-80">{chip.count}</span>
-                  </button>
-                );
-              })}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={loadDetailedStats}
+                disabled={loadingStats}
+                aria-label="Refresh stats"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/[0.05] border border-white/[0.08] text-zinc-200 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingStats ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                aria-label="Export CSV"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/[0.05] border border-white/[0.08] text-zinc-200"
+              >
+                <Download className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          {/* Empty State */}
-          {filteredUsers.length === 0 ? (
-            <div className="rounded-xl bg-[#111420] border border-white/10 py-12 px-4 text-center space-y-2">
-              <div className="text-sm font-semibold text-white">No matching users found</div>
-              <p className="text-xs text-zinc-400">
-                Try clearing your search filter or switching to the All tab.
-              </p>
+          <div className="px-3.5 pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveSection(item.id)}
+                  className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 border transition-colors ${
+                    active
+                      ? 'bg-blue-500/20 border-blue-500/40 text-white'
+                      : 'bg-[#06070c] border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.shortLabel}</span>
+                  {typeof item.count === 'number' && (
+                    <span className="font-mono-num text-[11px] opacity-80">{item.count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </header>
+
+        {/* Desktop Sticky Top Workspace Bar */}
+        <header className="hidden md:flex items-center justify-between gap-6 px-6 h-16 shrink-0 border-b border-white/[0.08] bg-[#080a10]">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-xs text-zinc-400">
+              <span>Admin Console</span>
+              <span>/</span>
+              <h1 className="text-sm font-bold text-white truncate">
+                {sectionMeta[activeSection].title}
+              </h1>
             </div>
-          ) : (
-            <>
-              {/* Mobile Card Directory */}
-              <div className="md:hidden space-y-2.5">
-                {filteredUsers.map((u) => {
-                  const st = userStatsMap[u.id];
-                  const live = isUserLiveOnline(u, onlineUserIds);
-                  const isOwner = isOwnerAdminEmail(u.email);
+            <p className="text-[11px] font-mono-num text-zinc-400 truncate mt-0.5">
+              {sectionMeta[activeSection].subtitle}
+            </p>
+          </div>
 
-                  return (
-                    <div
-                      key={u.id}
-                      className="rounded-2xl bg-[#111420] border border-white/10 p-3.5 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedUserId(u.id)}
-                          className="flex items-center gap-3 min-w-0 text-left flex-1"
-                        >
-                          <img
-                            src={u.avatar_url || getUserAvatarFallback(u.handle)}
-                            alt={u.display_name}
-                            referrerPolicy="no-referrer"
-                            className="w-11 h-11 rounded-full object-cover shrink-0 border border-white/10"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-sm font-bold text-white truncate">
-                                {u.display_name}
-                              </span>
-                              {u.is_verified && (
-                                <BadgeCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                              )}
-                              {u.is_private && (
-                                <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
-                              )}
-                              {isOwner && (
-                                <span className="text-[10px] font-bold text-blue-400 shrink-0">
-                                  OWNER
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs text-zinc-400 truncate">
-                              @{u.handle} · {u.vibe}
-                            </div>
-                          </div>
-                        </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={loadDetailedStats}
+              disabled={loadingStats}
+              className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-xs font-semibold text-zinc-200 flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
+              <span>{loadingStats ? 'Syncing...' : 'Refresh'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.09] text-xs font-semibold text-zinc-200 flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Exit full-screen admin panel"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.09] text-zinc-300 hover:text-white shrink-0 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
 
-                        <button
-                          type="button"
-                          onClick={() => handleToggleVerified(u.id, !u.is_verified)}
-                          className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap transition-colors ${
-                            u.is_verified
-                              ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                              : 'bg-white/5 text-zinc-300 border border-white/10 hover:bg-white/10'
-                          }`}
-                        >
-                          {u.is_verified ? 'Verified' : 'Verify'}
-                        </button>
-                      </div>
-
-                      {/* Email & Status Row */}
-                      <div className="space-y-1.5 text-xs border-t border-white/[0.06] pt-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 text-zinc-300 min-w-0">
-                            <Mail className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                            <span className="truncate font-mono text-[11px]">
-                              {u.email || 'No email recorded'}
-                            </span>
-                          </span>
-                          {u.email && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(`email:${u.id}`, u.email || '')}
-                              className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 shrink-0"
-                            >
-                              {copiedKey === `email:${u.id}` ? (
-                                <>
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                  <span className="text-emerald-400">Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3" />
-                                  <span>Copy</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span
-                            className={`font-semibold flex items-center gap-1.5 ${
-                              live ? 'text-emerald-400' : 'text-zinc-400'
-                            }`}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                live ? 'bg-emerald-400' : 'bg-zinc-600'
-                              }`}
-                            />
-                            {live ? 'Online now' : `Last active ${formatRelativeTime(u.last_seen)}`}
-                          </span>
-                          <span className="text-zinc-500 font-mono-num">
-                            Joined {formatRelativeTime(u.created_at)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Compact User Stats + Inspect */}
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
-                        <div className="text-[11px] text-zinc-400 font-mono-num truncate">
-                          {st?.sparksCount ?? 0} sparks · {st?.followersCount ?? 0} followers ·{' '}
-                          {st?.messagesSent ?? 0} msgs
-                          {!u.onboarding_completed ? ' · Onboarding pending' : ''}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedUserId(u.id)}
-                          className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-xs font-semibold text-zinc-200 flex items-center gap-1 shrink-0 whitespace-nowrap"
-                        >
-                          <span>Details</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+        {/* Workspace Split: Main Content + Docked Right Inspector */}
+        <div className="flex-1 min-h-0 flex overflow-hidden relative">
+          <main className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            {activeSection === 'overview' && (
+              <>
+                {/* Unified 4-Column Metric Band */}
+                <section
+                  aria-label="Platform metrics"
+                  className="grid grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08] rounded-xl border border-white/[0.08] bg-[#0b0e17] overflow-hidden"
+                >
+                  <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+                      <span>Total Accounts</span>
+                      <Users className="w-4 h-4 text-violet-400 shrink-0" />
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="text-2xl font-extrabold text-white font-mono-num">
+                      {overview.totalUsers}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-mono-num">
+                      {overview.onboardedCount} onboarded · {overview.pendingOnboardingCount} pending
+                    </div>
+                  </div>
 
-              {/* Desktop Full Table */}
-              <div className="hidden md:block rounded-xl bg-[#111420] border border-white/10 overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-white/10 bg-[#0d1019] text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">
-                        <th className="py-3 px-4">User</th>
-                        <th className="py-3 px-4">Email ID</th>
-                        <th className="py-3 px-4">Last Active</th>
-                        <th className="py-3 px-4">Stats</th>
-                        <th className="py-3 px-4">Joined</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.06] text-xs">
-                      {filteredUsers.map((u) => {
-                        const st = userStatsMap[u.id];
-                        const live = isUserLiveOnline(u, onlineUserIds);
-                        const isOwner = isOwnerAdminEmail(u.email);
+                  <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+                      <span>Live &amp; Active</span>
+                      <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
+                    </div>
+                    <div className="text-2xl font-extrabold text-white font-mono-num">
+                      {overview.onlineCount}
+                      <span className="text-xs font-semibold text-emerald-400 ml-1.5">online</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-mono-num">
+                      {overview.active24hCount} active in 24h · {overview.active24hPct}%
+                    </div>
+                  </div>
 
-                        return (
-                          <tr
-                            key={u.id}
-                            className="hover:bg-white/[0.025] transition-colors group"
-                          >
-                            <td className="py-3 px-4">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedUserId(u.id)}
-                                className="flex items-center gap-3 min-w-0 text-left"
-                              >
+                  <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+                      <span>Sparks &amp; Blinks</span>
+                      <Flame className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                    </div>
+                    <div className="text-2xl font-extrabold text-white font-mono-num">
+                      {overview.totalSparks}
+                      <span className="text-xs font-normal text-zinc-400 ml-1.5">sparks</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-mono-num">
+                      {overview.activeBlinks} live blinks · {overview.activeNotesCount} notes
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
+                      <span>Chats &amp; Messages</span>
+                      <MessageCircle className="w-4 h-4 text-sky-400 shrink-0" />
+                    </div>
+                    <div className="text-2xl font-extrabold text-white font-mono-num">
+                      {overview.totalMessages}
+                      <span className="text-xs font-normal text-zinc-400 ml-1.5">msgs</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 font-mono-num">
+                      {overview.totalChats} chats ({overview.groupChats} groups) ·{' '}
+                      {overview.messages24h} today
+                    </div>
+                  </div>
+                </section>
+
+                {/* 2-Column Platform Health & Recent Active Accounts */}
+                <section className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0b0e17] p-5 flex flex-col justify-between gap-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-white">
+                          Verification &amp; Health
+                        </h2>
+                        <p className="text-xs text-zinc-400">
+                          Adoption rates and badge allotment across the circle
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openUsersWithFilter('all')}
+                        className="text-xs font-semibold text-blue-400 hover:text-blue-300 whitespace-nowrap shrink-0"
+                      >
+                        Open directory →
+                      </button>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      {[
+                        {
+                          label: 'Onboarding Completed',
+                          valueText: `${overview.onboardedCount}/${overview.totalUsers} (${overview.onboardingPct}%)`,
+                          pct: overview.onboardingPct,
+                          barClass: 'bg-blue-500',
+                        },
+                        {
+                          label: '24h Active Accounts',
+                          valueText: `${overview.active24hCount}/${overview.totalUsers} (${overview.active24hPct}%)`,
+                          pct: overview.active24hPct,
+                          barClass: 'bg-emerald-500',
+                        },
+                        {
+                          label: 'Official Main Accounts',
+                          valueText: `${overview.officialCount} allotted`,
+                          pct:
+                            overview.totalUsers > 0
+                              ? Math.round((overview.officialCount / overview.totalUsers) * 100)
+                              : 0,
+                          barClass: 'bg-emerald-400',
+                        },
+                        {
+                          label: 'Verified Blue Accounts',
+                          valueText: `${overview.blueOnlyCount} allotted`,
+                          pct:
+                            overview.totalUsers > 0
+                              ? Math.round((overview.blueOnlyCount / overview.totalUsers) * 100)
+                              : 0,
+                          barClass: 'bg-sky-400',
+                        },
+                      ].map((row) => (
+                        <div key={row.label} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-zinc-300 font-medium">{row.label}</span>
+                            <span className="font-mono-num text-zinc-200">{row.valueText}</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${row.barClass} transition-all duration-300`}
+                              style={{ width: `${Math.min(100, Math.max(0, row.pct))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-zinc-400 font-mono-num">
+                      <span>
+                        Official Channels{' '}
+                        <strong className="text-emerald-300">{officialChannelsCount}</strong>
+                      </span>
+                      <span>
+                        Private <strong className="text-white">{overview.privateCount}</strong>
+                      </span>
+                      <span>
+                        Follow Edges <strong className="text-white">{overview.totalFollows}</strong>
+                      </span>
+                      <span>
+                        Pending Requests{' '}
+                        <strong className="text-amber-300">{overview.pendingRequests}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Recent Active Accounts */}
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0b0e17] p-5 flex flex-col justify-between gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-white">Recent Active Accounts</h2>
+                        <p className="text-xs text-zinc-400">
+                          Click any member to inspect details and allot badges
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openUsersWithFilter('online')}
+                        className="text-xs font-semibold text-blue-400 hover:text-blue-300 whitespace-nowrap shrink-0"
+                      >
+                        {overview.onlineCount} online →
+                      </button>
+                    </div>
+
+                    {recentActiveUsers.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-zinc-400">
+                        No registered user accounts available yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06]">
+                        {recentActiveUsers.map((u) => {
+                          const live = isUserLiveOnline(u, onlineUserIds);
+                          const tier = getUserVerificationTier(u);
+                          const st = userStatsMap[u.id];
+                          const isSelected = selectedUserId === u.id;
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => setSelectedUserId(u.id)}
+                              className={`w-full py-2.5 px-2 -mx-2 rounded-lg flex items-center justify-between gap-3 text-left transition-colors ${
+                                isSelected ? 'bg-blue-500/10' : 'hover:bg-white/[0.03]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
                                 <img
                                   src={u.avatar_url || getUserAvatarFallback(u.handle)}
                                   alt={u.display_name}
@@ -934,174 +1179,648 @@ export function AdminPanel({
                                   className="w-9 h-9 rounded-full object-cover shrink-0 border border-white/10"
                                 />
                                 <div className="min-w-0">
-                                  <div className="font-bold text-white flex items-center gap-1.5">
-                                    <span className="truncate max-w-[160px]">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-xs font-bold text-white truncate">
                                       {u.display_name}
                                     </span>
-                                    {u.is_verified && (
-                                      <BadgeCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                                    )}
-                                    {u.is_private && (
-                                      <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
-                                    )}
-                                    {isOwner && (
-                                      <span className="text-[10px] font-bold text-blue-400">
-                                        OWNER
-                                      </span>
-                                    )}
+                                    <VerificationBadge tier={tier} size="sm" />
                                   </div>
-                                  <div className="text-[11px] text-zinc-400 truncate max-w-[200px]">
-                                    @{u.handle}
-                                    {!u.onboarding_completed && (
-                                      <span className="text-amber-400 ml-1.5">
-                                        · Pending setup
-                                      </span>
-                                    )}
+                                  <div className="text-[11px] text-zinc-400 truncate font-mono-num">
+                                    @{u.handle} · {st?.messagesSent ?? 0} msgs ·{' '}
+                                    {st?.sparksCount ?? 0} sparks
                                   </div>
                                 </div>
-                              </button>
-                            </td>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div
+                                  className={`text-[11px] font-semibold font-mono-num ${
+                                    live ? 'text-emerald-400' : 'text-zinc-400'
+                                  }`}
+                                >
+                                  {live ? 'Online' : formatRelativeTime(u.last_seen)}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </section>
 
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-1.5 max-w-[230px]">
-                                <span className="font-mono text-[11px] text-zinc-200 truncate">
-                                  {u.email || '—'}
+                {/* Official Channels Quick Summary */}
+                <section className="rounded-xl border border-white/[0.08] bg-[#0b0e17] overflow-hidden">
+                  <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-white">
+                        Official &amp; Group Channels
+                      </h2>
+                      <p className="text-xs text-zinc-400 font-mono-num">
+                        {officialChannelsCount} official main channels · {allGroupChannels.length}{' '}
+                        total groups
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('channels')}
+                      className="min-h-[36px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-xs font-semibold text-zinc-200 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      Manage Channels
+                    </button>
+                  </div>
+
+                  {allGroupChannels.length === 0 ? (
+                    <div className="py-10 px-5 text-center space-y-1.5">
+                      <div className="text-sm font-semibold text-white">No group channels yet</div>
+                      <p className="text-xs text-zinc-400">
+                        Group chats created on Gupshup Circle appear here for Official Channel
+                        allotment.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06]">
+                      {allGroupChannels.slice(0, 4).map((ch) => {
+                        const isOfficial = ch.nicknames?.[OFFICIAL_CHAT_KEY] === '1';
+                        const title = ch.group_name || 'Untitled Group';
+                        return (
+                          <div
+                            key={ch.id}
+                            className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={ch.group_avatar || getUserAvatarFallback(title)}
+                                alt={title}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 rounded-full object-cover shrink-0 border border-white/10"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-xs font-bold text-white truncate">
+                                    {title}
+                                  </span>
+                                  <VerificationBadge
+                                    tier={isOfficial ? 'official' : 'none'}
+                                    size="sm"
+                                    showLabel
+                                  />
+                                </div>
+                                <div className="text-[11px] text-zinc-400 truncate font-mono-num">
+                                  {ch.participants.length} members
+                                  {ch.last_message_at
+                                    ? ` · active ${formatRelativeTime(ch.last_message_at)}`
+                                    : ''}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleChannelOfficial(ch, !isOfficial)}
+                              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                                isOfficial
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30'
+                                  : 'bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.09]'
+                              }`}
+                            >
+                              {isOfficial ? 'Revoke Official' : 'Allot Official'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+
+            {(activeSection === 'users' || activeSection === 'channels') && (
+              <>
+                {/* Search, Sort & Filter Toolbar */}
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder={
+                          activeSection === 'channels'
+                            ? 'Search group channels by name, topic, or chat ID...'
+                            : 'Search accounts by name, @handle, email ID, or user ID...'
+                        }
+                        className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-xl bg-[#0b0e17] border border-white/[0.09] text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                      />
+                      {query && (
+                        <button
+                          type="button"
+                          onClick={() => setQuery('')}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-400 hover:text-white"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {activeSection === 'users' && (
+                      <div className="flex items-center gap-2 px-3 min-h-[44px] rounded-xl bg-[#0b0e17] border border-white/[0.09] shrink-0">
+                        <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                        <select
+                          value={sortBy}
+                          onChange={(e) => setSortBy(e.target.value as UserSort)}
+                          aria-label="Sort users"
+                          className="bg-transparent text-base sm:text-xs text-zinc-200 focus:outline-none w-full"
+                        >
+                          <option value="last_active" className="bg-[#0b0e17]">
+                            Sort: Last Active
+                          </option>
+                          <option value="newest" className="bg-[#0b0e17]">
+                            Sort: Newest Joined
+                          </option>
+                          <option value="messages" className="bg-[#0b0e17]">
+                            Sort: Most Messages
+                          </option>
+                          <option value="sparks" className="bg-[#0b0e17]">
+                            Sort: Most Sparks
+                          </option>
+                          <option value="name" className="bg-[#0b0e17]">
+                            Sort: Name A–Z
+                          </option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {activeSection === 'users' && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                      {filterChips.map((chip) => {
+                        const active = filter === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => setFilter(chip.id)}
+                            className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors border ${
+                              active
+                                ? chip.id === 'official'
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
+                                  : 'bg-blue-500/20 border-blue-500/40 text-blue-200'
+                                : 'bg-[#0b0e17] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            <span>{chip.label}</span>
+                            <span className="font-mono-num text-[11px] opacity-80">
+                              {chip.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Channels View */}
+                {activeSection === 'channels' ? (
+                  groupChannels.length === 0 ? (
+                    <div className="rounded-xl bg-[#0b0e17] border border-white/[0.08] py-14 px-4 text-center space-y-2.5">
+                      <div className="text-sm font-semibold text-white">
+                        No matching group channels
+                      </div>
+                      <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                        Group chats created on Gupshup Circle appear here so you can grant Official
+                        Channel badges.
+                      </p>
+                      {query && (
+                        <button
+                          type="button"
+                          onClick={() => setQuery('')}
+                          className="min-h-[38px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-semibold text-white"
+                        >
+                          Clear search
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className={`grid grid-cols-1 gap-3 ${
+                        selectedUser ? 'xl:grid-cols-1' : 'lg:grid-cols-2'
+                      }`}
+                    >
+                      {groupChannels.map((ch) => {
+                        const isOfficial = ch.nicknames?.[OFFICIAL_CHAT_KEY] === '1';
+                        const title = ch.group_name || 'Untitled Group';
+                        return (
+                          <div
+                            key={ch.id}
+                            className="rounded-xl bg-[#0b0e17] border border-white/[0.08] p-4 flex items-center justify-between gap-3 hover:border-white/[0.15] transition-colors"
+                          >
+                            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                              <img
+                                src={ch.group_avatar || getUserAvatarFallback(title)}
+                                alt={title}
+                                referrerPolicy="no-referrer"
+                                className="w-11 h-11 rounded-full object-cover shrink-0 border border-white/10"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-sm font-bold text-white truncate">
+                                    {title}
+                                  </span>
+                                  <VerificationBadge
+                                    tier={isOfficial ? 'official' : 'none'}
+                                    size="sm"
+                                    showLabel
+                                  />
+                                </div>
+                                <div className="text-xs text-zinc-400 truncate font-mono-num">
+                                  {ch.participants.length} members
+                                  {ch.last_message_at
+                                    ? ` · active ${formatRelativeTime(ch.last_message_at)}`
+                                    : ''}
+                                  {ch.group_description ? ` · ${ch.group_description}` : ''}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleChannelOfficial(ch, !isOfficial)}
+                              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-colors ${
+                                isOfficial
+                                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/30'
+                                  : 'bg-white/[0.05] border-white/10 text-zinc-200 hover:bg-white/[0.1]'
+                              }`}
+                            >
+                              {isOfficial ? 'Revoke Official' : 'Allot Official'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : filteredUsers.length === 0 ? (
+                  <div className="rounded-xl bg-[#0b0e17] border border-white/[0.08] py-14 px-4 text-center space-y-2.5">
+                    <div className="text-sm font-semibold text-white">No matching users found</div>
+                    <p className="text-xs text-zinc-400">
+                      Try clearing your search query or switching back to the All accounts view.
+                    </p>
+                    {(query || filter !== 'all') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuery('');
+                          setFilter('all');
+                        }}
+                        className="min-h-[38px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-semibold text-white"
+                      >
+                        Reset filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Account Cards */}
+                    <div className="md:hidden space-y-2.5">
+                      {filteredUsers.map((u) => {
+                        const st = userStatsMap[u.id];
+                        const live = isUserLiveOnline(u, onlineUserIds);
+                        const isOwner = isOwnerAdminEmail(u.email);
+                        const tier = getUserVerificationTier(u);
+
+                        return (
+                          <div
+                            key={u.id}
+                            className="rounded-xl bg-[#0b0e17] border border-white/[0.08] p-3.5 space-y-3"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedUserId(u.id)}
+                              className="w-full flex items-center gap-3 min-w-0 text-left"
+                            >
+                              <img
+                                src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                                alt={u.display_name}
+                                referrerPolicy="no-referrer"
+                                className="w-11 h-11 rounded-full object-cover shrink-0 border border-white/10"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-sm font-bold text-white truncate">
+                                    {u.display_name}
+                                  </span>
+                                  <VerificationBadge tier={tier} size="sm" />
+                                  {u.is_private && (
+                                    <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                                  )}
+                                  {isOwner && (
+                                    <span className="text-[10px] font-bold tracking-wider text-blue-400 shrink-0">
+                                      OWNER
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-zinc-400 truncate">
+                                  @{u.handle} · {u.vibe}
+                                </div>
+                              </div>
+                            </button>
+
+                            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#06070c] border border-white/[0.08]">
+                              {(['none', 'verified', 'official'] as VerificationTier[]).map(
+                                (option) => {
+                                  const active = tier === option;
+                                  return (
+                                    <button
+                                      key={option}
+                                      type="button"
+                                      onClick={() => handleSetVerificationTier(u.id, option)}
+                                      className={`min-h-[36px] rounded-lg text-[11px] font-semibold transition-colors ${
+                                        active
+                                          ? option === 'official'
+                                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                                            : option === 'verified'
+                                            ? 'bg-sky-500/20 text-sky-200 border border-sky-500/40'
+                                            : 'bg-white/12 text-white'
+                                          : 'text-zinc-400 hover:text-zinc-200'
+                                      }`}
+                                    >
+                                      {option === 'none'
+                                        ? 'None'
+                                        : option === 'verified'
+                                        ? 'Verified'
+                                        : 'Official'}
+                                    </button>
+                                  );
+                                }
+                              )}
+                            </div>
+
+                            <div className="space-y-1.5 text-xs border-t border-white/[0.06] pt-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-zinc-300 min-w-0">
+                                  <Mail className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                                  <span className="truncate font-mono text-[11px]">
+                                    {u.email || 'No email recorded'}
+                                  </span>
                                 </span>
                                 {u.email && (
                                   <button
                                     type="button"
                                     onClick={() => handleCopy(`email:${u.id}`, u.email || '')}
-                                    title="Copy email"
-                                    className="p-1 rounded text-zinc-500 hover:text-white shrink-0"
+                                    className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 shrink-0 min-h-[32px] px-1.5"
                                   >
                                     {copiedKey === `email:${u.id}` ? (
-                                      <Check className="w-3 h-3 text-emerald-400" />
+                                      <>
+                                        <Check className="w-3 h-3 text-emerald-400" />
+                                        <span className="text-emerald-400">Copied</span>
+                                      </>
                                     ) : (
-                                      <Copy className="w-3 h-3" />
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        <span>Copy</span>
+                                      </>
                                     )}
                                   </button>
                                 )}
                               </div>
-                            </td>
 
-                            <td className="py-3 px-4 whitespace-nowrap">
-                              <div
-                                className={`font-semibold flex items-center gap-1.5 ${
-                                  live ? 'text-emerald-400' : 'text-zinc-200'
-                                }`}
-                              >
-                                <span
-                                  className={`w-2 h-2 rounded-full ${
-                                    live ? 'bg-emerald-400' : 'bg-zinc-600'
-                                  }`}
-                                />
-                                <span>
-                                  {live ? 'Online now' : formatRelativeTime(u.last_seen)}
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
+                                <span className={live ? 'text-emerald-400 font-semibold' : 'text-zinc-400'}>
+                                  {live ? 'Online now' : `Active ${formatRelativeTime(u.last_seen)}`}
+                                </span>
+                                <span className="text-zinc-500">
+                                  Joined {formatRelativeTime(u.created_at)}
                                 </span>
                               </div>
-                              <div className="text-[11px] text-zinc-500 font-mono-num">
-                                {formatExactDateTime(u.last_seen)}
-                              </div>
-                            </td>
+                            </div>
 
-                            <td className="py-3 px-4 whitespace-nowrap font-mono-num">
-                              <div className="text-zinc-200">
-                                {st?.sparksCount ?? 0} sparks · {st?.messagesSent ?? 0} msgs ·{' '}
-                                {st?.chatsCount ?? 0} chats
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
+                              <div className="text-[11px] text-zinc-400 font-mono-num truncate">
+                                {st?.sparksCount ?? 0} sparks · {st?.followersCount ?? 0} followers ·{' '}
+                                {st?.messagesSent ?? 0} msgs
                               </div>
-                              <div className="text-[11px] text-zinc-500">
-                                {st?.followersCount ?? 0} followers · {st?.followingCount ?? 0}{' '}
-                                following · {st?.activeBlinksCount ?? 0} live blinks
-                              </div>
-                            </td>
-
-                            <td className="py-3 px-4 whitespace-nowrap font-mono-num text-zinc-300">
-                              <div>{formatRelativeTime(u.created_at)}</div>
-                              <div className="text-[11px] text-zinc-500">
-                                {formatExactDateTime(u.created_at)}
-                              </div>
-                            </td>
-
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleVerified(u.id, !u.is_verified)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
-                                    u.is_verified
-                                      ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                                      : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
-                                  }`}
-                                >
-                                  {u.is_verified ? 'Verified' : 'Verify'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedUserId(u.id)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 text-[11px] font-semibold"
-                                >
-                                  Inspect
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedUserId(u.id)}
+                                className="min-h-[38px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-xs font-semibold text-zinc-200 flex items-center gap-1 shrink-0 whitespace-nowrap"
+                              >
+                                <span>Inspect</span>
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </div>
+
+                    {/* Desktop High-Density Directory Table */}
+                    <div className="hidden md:block rounded-xl bg-[#0b0e17] border border-white/[0.08] overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead className="sticky top-0 z-10 bg-[#101421] border-b border-white/[0.08]">
+                            <tr className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">
+                              <th className="py-3 px-4">Account</th>
+                              <th className="py-3 px-4">Email ID</th>
+                              <th className="py-3 px-4">Presence</th>
+                              <th className="py-3 px-4">Activity</th>
+                              <th className="py-3 px-4">Joined</th>
+                              <th className="py-3 px-4 text-right">Badge &amp; Inspect</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/[0.06] text-xs">
+                            {filteredUsers.map((u) => {
+                              const st = userStatsMap[u.id];
+                              const live = isUserLiveOnline(u, onlineUserIds);
+                              const isOwner = isOwnerAdminEmail(u.email);
+                              const tier = getUserVerificationTier(u);
+                              const isSelected = selectedUserId === u.id;
+
+                              return (
+                                <tr
+                                  key={u.id}
+                                  className={`transition-colors ${
+                                    isSelected
+                                      ? 'bg-blue-500/[0.09]'
+                                      : 'hover:bg-white/[0.025]'
+                                  }`}
+                                >
+                                  <td className="py-3 px-4">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedUserId(u.id)}
+                                      className="flex items-center gap-3 min-w-0 text-left"
+                                    >
+                                      <img
+                                        src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                                        alt={u.display_name}
+                                        referrerPolicy="no-referrer"
+                                        className="w-9 h-9 rounded-full object-cover shrink-0 border border-white/10"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="font-bold text-white flex items-center gap-1.5">
+                                          <span className="truncate max-w-[170px]">
+                                            {u.display_name}
+                                          </span>
+                                          <VerificationBadge tier={tier} size="sm" />
+                                          {u.is_private && (
+                                            <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
+                                          )}
+                                          {isOwner && (
+                                            <span className="text-[10px] font-bold tracking-wider text-blue-400 shrink-0">
+                                              OWNER
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="text-[11px] text-zinc-400 truncate max-w-[200px]">
+                                          @{u.handle}
+                                          {!u.onboarding_completed && (
+                                            <span className="text-amber-400 ml-1.5">
+                                              · Pending setup
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </button>
+                                  </td>
+
+                                  <td className="py-3 px-4">
+                                    <div className="flex items-center gap-1.5 max-w-[220px]">
+                                      <span className="font-mono text-[11px] text-zinc-200 truncate">
+                                        {u.email || '—'}
+                                      </span>
+                                      {u.email && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopy(`email:${u.id}`, u.email || '')}
+                                          title="Copy email"
+                                          className="p-1 rounded text-zinc-500 hover:text-white shrink-0"
+                                        >
+                                          {copiedKey === `email:${u.id}` ? (
+                                            <Check className="w-3 h-3 text-emerald-400" />
+                                          ) : (
+                                            <Copy className="w-3 h-3" />
+                                          )}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+
+                                  <td className="py-3 px-4 whitespace-nowrap font-mono-num">
+                                    <div
+                                      className={`font-semibold ${
+                                        live ? 'text-emerald-400' : 'text-zinc-200'
+                                      }`}
+                                    >
+                                      {live ? 'Online' : formatRelativeTime(u.last_seen)}
+                                    </div>
+                                    <div className="text-[11px] text-zinc-500">
+                                      {formatExactDateTime(u.last_seen)}
+                                    </div>
+                                  </td>
+
+                                  <td className="py-3 px-4 whitespace-nowrap font-mono-num">
+                                    <div className="text-zinc-200">
+                                      {st?.sparksCount ?? 0} sparks · {st?.messagesSent ?? 0} msgs ·{' '}
+                                      {st?.chatsCount ?? 0} chats
+                                    </div>
+                                    <div className="text-[11px] text-zinc-500">
+                                      {st?.followersCount ?? 0} followers ·{' '}
+                                      {st?.followingCount ?? 0} following ·{' '}
+                                      {st?.activeBlinksCount ?? 0} blinks
+                                    </div>
+                                  </td>
+
+                                  <td className="py-3 px-4 whitespace-nowrap font-mono-num text-zinc-300">
+                                    <div>{formatRelativeTime(u.created_at)}</div>
+                                    <div className="text-[11px] text-zinc-500">
+                                      {formatExactDateTime(u.created_at)}
+                                    </div>
+                                  </td>
+
+                                  <td className="py-3 px-4 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-2">
+                                      {renderBadgeSegmented(u)}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedUserId(isSelected ? null : u.id)
+                                        }
+                                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                                          isSelected
+                                            ? 'bg-blue-500/20 text-blue-200 border border-blue-500/35'
+                                            : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border border-transparent'
+                                        }`}
+                                      >
+                                        {isSelected ? 'Open' : 'Inspect'}
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </main>
+
+          {/* Docked User Inspector Workspace Pane (Full-screen detail on mobile, docked side pane on desktop) */}
+          {selectedUser && selectedStats && (
+            <aside
+              aria-label="Account Inspector"
+              className="fixed inset-0 z-20 lg:static lg:w-[390px] xl:w-[420px] shrink-0 bg-[#0a0c13] lg:border-l border-white/[0.08] flex flex-col h-full overflow-hidden"
+            >
+              <div className="px-5 h-14 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-[#0d1019]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUserId(null)}
+                    className="lg:hidden min-h-[36px] px-2.5 rounded-lg bg-white/[0.05] text-xs font-semibold text-zinc-200 flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back</span>
+                  </button>
+                  <span className="text-sm font-bold text-white truncate">Account Inspector</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUserId(null)}
+                  aria-label="Close account inspector"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-            </>
-          )}
-        </div>
-      </div>
 
-      {/* Selected User Inspector Sub-Modal */}
-      {selectedUser && selectedStats && (
-        <div
-          onClick={() => setSelectedUserId(null)}
-          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-[#111420] border border-white/15 rounded-t-3xl sm:rounded-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl"
-          >
-            <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mt-2.5 shrink-0" />
-            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
-              <span className="text-sm font-bold text-white">User Account Details</span>
-              <button
-                type="button"
-                onClick={() => setSelectedUserId(null)}
-                aria-label="Close user details"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-              {/* Header */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                {/* Identity Summary */}
+                <div className="flex items-start gap-3.5">
                   <img
                     src={selectedUser.avatar_url || getUserAvatarFallback(selectedUser.handle)}
                     alt={selectedUser.display_name}
                     referrerPolicy="no-referrer"
                     className="w-14 h-14 rounded-full object-cover border border-white/15 shrink-0"
                   />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="text-base font-extrabold text-white truncate">
                         {selectedUser.display_name}
                       </h3>
-                      {selectedUser.is_verified && (
-                        <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />
-                      )}
+                      <VerificationBadge
+                        tier={getUserVerificationTier(selectedUser)}
+                        size="md"
+                        showLabel={getUserVerificationTier(selectedUser) === 'official'}
+                      />
                     </div>
-                    <div className="text-xs text-zinc-400 truncate">
+                    <div className="text-xs text-zinc-400 truncate mt-0.5">
                       @{selectedUser.handle} · {selectedUser.vibe}
                     </div>
-                    <div className="text-[11px] font-mono-num mt-0.5">
+                    <div className="text-[11px] font-mono-num mt-1">
                       {isUserLiveOnline(selectedUser, onlineUserIds) ? (
                         <span className="text-emerald-400 font-semibold">Online now</span>
                       ) : (
@@ -1112,194 +1831,226 @@ export function AdminPanel({
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Identity & Contact */}
-              <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-3.5 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5" />
-                    Email ID
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('detail-email', selectedUser.email || '')}
-                    className="font-mono text-zinc-100 hover:text-blue-300 flex items-center gap-1.5 truncate max-w-[260px]"
-                  >
-                    <span className="truncate">{selectedUser.email || 'Not recorded'}</span>
-                    {selectedUser.email &&
-                      (copiedKey === 'detail-email' ? (
+                {/* Badge Allotment */}
+                <div className="space-y-2 pt-4 border-t border-white/[0.08]">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Badge Allotment
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['none', 'verified', 'official'] as VerificationTier[]).map((t) => {
+                      const active = getUserVerificationTier(selectedUser) === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => handleSetVerificationTier(selectedUser.id, t)}
+                          className={`min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors ${
+                            active
+                              ? t === 'official'
+                                ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-200'
+                                : t === 'verified'
+                                ? 'bg-sky-500/20 border-sky-500/45 text-sky-200'
+                                : 'bg-white/15 border-white/25 text-white'
+                              : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {t === 'none'
+                            ? 'No Badge'
+                            : t === 'verified'
+                            ? 'Verified'
+                            : 'Official Main'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Account Metadata */}
+                <div className="space-y-2.5 pt-4 border-t border-white/[0.08] text-xs">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Identity &amp; Status
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 flex items-center gap-1.5 shrink-0">
+                      <Mail className="w-3.5 h-3.5" />
+                      Email
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('detail-email', selectedUser.email || '')}
+                      className="font-mono text-zinc-100 hover:text-blue-300 flex items-center gap-1.5 truncate max-w-[230px]"
+                    >
+                      <span className="truncate">{selectedUser.email || 'Not recorded'}</span>
+                      {selectedUser.email &&
+                        (copiedKey === 'detail-email' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        ))}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 shrink-0">User ID</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('detail-id', selectedUser.id)}
+                      className="font-mono text-[11px] text-zinc-300 hover:text-blue-300 flex items-center gap-1.5 truncate max-w-[220px]"
+                    >
+                      <span className="truncate">{selectedUser.id}</span>
+                      {copiedKey === 'detail-id' ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       ) : (
                         <Copy className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                      ))}
-                  </button>
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 flex items-center gap-1.5 shrink-0">
+                      <Clock className="w-3.5 h-3.5" />
+                      Last Seen
+                    </span>
+                    <span className="font-mono-num text-zinc-200 text-right">
+                      {formatExactDateTime(selectedUser.last_seen)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 flex items-center gap-1.5 shrink-0">
+                      <Calendar className="w-3.5 h-3.5" />
+                      Joined
+                    </span>
+                    <span className="font-mono-num text-zinc-200 text-right">
+                      {formatExactDateTime(selectedUser.created_at)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-400 shrink-0">Flags</span>
+                    <span className="text-zinc-200 font-mono-num text-right">
+                      {selectedUser.onboarding_completed ? 'Onboarded' : 'Setup pending'} ·{' '}
+                      {selectedUser.is_private ? 'Private' : 'Public'} ·{' '}
+                      {selectedUser.vault_pin_hash ? 'Vault PIN set' : 'No PIN'}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400">User ID</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('detail-id', selectedUser.id)}
-                    className="font-mono text-[11px] text-zinc-300 hover:text-blue-300 flex items-center gap-1.5 truncate max-w-[240px]"
-                  >
-                    <span className="truncate">{selectedUser.id}</span>
-                    {copiedKey === 'detail-id' ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+
+                {/* Activity Matrix */}
+                <div className="space-y-2 pt-4 border-t border-white/[0.08]">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Activity Snapshot
+                  </div>
+                  <div className="grid grid-cols-3 border border-white/[0.08] rounded-xl divide-x divide-y divide-white/[0.08] bg-[#06070c] overflow-hidden text-center">
+                    <div className="p-3">
+                      <div className="text-base font-extrabold text-white font-mono-num">
+                        {selectedStats.messagesSent}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Messages</div>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-base font-extrabold text-white font-mono-num">
+                        {selectedStats.chatsCount}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Chats</div>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-base font-extrabold text-white font-mono-num">
+                        {selectedStats.sparksCount}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        Sparks ({selectedStats.sparkLikesReceived})
+                      </div>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-base font-extrabold text-white font-mono-num">
+                        {selectedStats.followersCount}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Followers</div>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-base font-extrabold text-white font-mono-num">
+                        {selectedStats.followingCount}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Following</div>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-base font-extrabold text-white font-mono-num">
+                        {selectedStats.activeBlinksCount}/{selectedStats.blinksCount}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Live Blinks</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bio, Interests, Links, Note, Song */}
+                {(selectedUser.bio ||
+                  selectedUser.interests?.length > 0 ||
+                  selectedUser.links?.length > 0 ||
+                  selectedUser.active_note ||
+                  selectedUser.profile_song) && (
+                  <div className="space-y-3 pt-4 border-t border-white/[0.08] text-xs">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Profile Content
+                    </div>
+                    {selectedUser.bio && (
+                      <div>
+                        <div className="text-[11px] font-semibold text-zinc-400 mb-0.5">Bio</div>
+                        <p className="text-zinc-200 leading-relaxed">{selectedUser.bio}</p>
+                      </div>
                     )}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5" />
-                    Last Seen
-                  </span>
-                  <span className="font-mono-num text-zinc-200">
-                    {formatExactDateTime(selectedUser.last_seen)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5" />
-                    Joined
-                  </span>
-                  <span className="font-mono-num text-zinc-200">
-                    {formatExactDateTime(selectedUser.created_at)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400">Account Flags</span>
-                  <span className="text-zinc-200 font-mono-num">
-                    {selectedUser.onboarding_completed ? 'Onboarded' : 'Setup pending'} ·{' '}
-                    {selectedUser.is_private ? 'Private' : 'Public'} ·{' '}
-                    {selectedUser.vault_pin_hash ? 'Vault PIN set' : 'No Vault PIN'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Activity Stats Grid */}
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-2.5">
-                  <div className="text-base font-extrabold text-white font-mono-num">
-                    {selectedStats.messagesSent}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Messages</div>
-                </div>
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-2.5">
-                  <div className="text-base font-extrabold text-white font-mono-num">
-                    {selectedStats.chatsCount}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Chats</div>
-                </div>
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-2.5">
-                  <div className="text-base font-extrabold text-white font-mono-num">
-                    {selectedStats.sparksCount}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">
-                    Sparks ({selectedStats.sparkLikesReceived} likes)
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-2.5">
-                  <div className="text-base font-extrabold text-white font-mono-num">
-                    {selectedStats.followersCount}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Followers</div>
-                </div>
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-2.5">
-                  <div className="text-base font-extrabold text-white font-mono-num">
-                    {selectedStats.followingCount}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Following</div>
-                </div>
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-2.5">
-                  <div className="text-base font-extrabold text-white font-mono-num">
-                    {selectedStats.activeBlinksCount}/{selectedStats.blinksCount}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Live/All Blinks</div>
-                </div>
-              </div>
-
-              {/* Bio, Interests, Note, Song */}
-              {(selectedUser.bio ||
-                selectedUser.interests?.length > 0 ||
-                selectedUser.links?.length > 0 ||
-                selectedUser.active_note ||
-                selectedUser.profile_song) && (
-                <div className="rounded-xl bg-[#0b0d14] border border-white/10 p-3.5 space-y-2.5 text-xs">
-                  {selectedUser.bio && (
-                    <div>
-                      <div className="text-[11px] font-semibold text-zinc-400 mb-0.5">Bio</div>
-                      <p className="text-zinc-200 leading-relaxed">{selectedUser.bio}</p>
-                    </div>
-                  )}
-                  {selectedUser.interests?.length > 0 && (
-                    <div>
-                      <div className="text-[11px] font-semibold text-zinc-400 mb-0.5">
-                        Interests
+                    {selectedUser.interests?.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-semibold text-zinc-400 mb-0.5">
+                          Interests
+                        </div>
+                        <div className="text-zinc-300">{selectedUser.interests.join(' · ')}</div>
                       </div>
-                      <div className="text-zinc-300">{selectedUser.interests.join(' · ')}</div>
-                    </div>
-                  )}
-                  {selectedUser.links?.length > 0 && (
-                    <div>
-                      <div className="text-[11px] font-semibold text-zinc-400 mb-0.5">Links</div>
-                      <div className="flex flex-wrap gap-2">
-                        {selectedUser.links.map((lnk, idx) => (
-                          <a
-                            key={idx}
-                            href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-400 hover:underline inline-flex items-center gap-1"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            <span>{lnk.replace(/^https?:\/\//, '')}</span>
-                          </a>
-                        ))}
+                    )}
+                    {selectedUser.links?.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-semibold text-zinc-400 mb-1">Links</div>
+                        <div className="flex flex-wrap gap-2">
+                          {selectedUser.links.map((lnk, idx) => (
+                            <a
+                              key={idx}
+                              href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-400 hover:underline inline-flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>{lnk.replace(/^https?:\/\//, '')}</span>
+                            </a>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  {selectedUser.active_note && (
-                    <div>
-                      <div className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1 mb-0.5">
-                        <Sparkles className="w-3 h-3 text-fuchsia-400" />
-                        Active 24h Note
+                    )}
+                    {selectedUser.active_note && (
+                      <div>
+                        <div className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1 mb-0.5">
+                          <Sparkles className="w-3 h-3 text-fuchsia-400" />
+                          Active 24h Note
+                        </div>
+                        <div className="text-zinc-200">
+                          “{selectedUser.active_note.text}”{' '}
+                          <span className="text-zinc-500 font-mono-num">
+                            (expires {formatExactDateTime(selectedUser.active_note.expiresAt)})
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-zinc-200">
-                        “{selectedUser.active_note.text}”{' '}
-                        <span className="text-zinc-500 font-mono-num">
-                          (expires {formatExactDateTime(selectedUser.active_note.expiresAt)})
+                    )}
+                    {selectedUser.profile_song && (
+                      <div className="flex items-center gap-2 text-zinc-300">
+                        <Music2 className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                        <span className="truncate">
+                          {selectedUser.profile_song.title} — {selectedUser.profile_song.artist}
                         </span>
                       </div>
-                    </div>
-                  )}
-                  {selectedUser.profile_song && (
-                    <div className="flex items-center gap-2 text-zinc-300">
-                      <Music2 className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
-                      <span className="truncate">
-                        {selectedUser.profile_song.title} — {selectedUser.profile_song.artist}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
+              </div>
 
-              {/* Actions */}
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleToggleVerified(selectedUser.id, !selectedUser.is_verified)
-                  }
-                  className={`flex-1 min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
-                    selectedUser.is_verified
-                      ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                      : 'bg-white/10 text-white hover:bg-white/15'
-                  }`}
-                >
-                  {selectedUser.is_verified ? 'Remove Verified Badge' : 'Grant Verified Badge'}
-                </button>
+              {/* Sticky Inspector Actions */}
+              <div className="px-5 py-3.5 border-t border-white/[0.08] bg-[#0d1019] flex items-center gap-2.5 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
                 {onViewProfile && (
                   <button
                     type="button"
@@ -1307,7 +2058,7 @@ export function AdminPanel({
                       setSelectedUserId(null);
                       onViewProfile(selectedUser.id);
                     }}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200"
+                    className="flex-1 min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-100 whitespace-nowrap transition-colors"
                   >
                     View Profile
                   </button>
@@ -1319,16 +2070,16 @@ export function AdminPanel({
                       setSelectedUserId(null);
                       onStartChat(selectedUser.id);
                     }}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-xs font-bold text-white"
+                    className="flex-1 min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:opacity-95 text-xs font-bold text-white whitespace-nowrap transition-opacity"
                   >
                     Message
                   </button>
                 )}
               </div>
-            </div>
-          </div>
+            </aside>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

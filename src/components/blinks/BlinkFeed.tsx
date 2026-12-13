@@ -4,6 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { BlinkStory } from '../../types';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface BlinkFeedProps {
   onOpenCreator: () => void;
@@ -146,8 +147,9 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
                   <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b]" />
                 )}
               </div>
-              <span className="text-[11px] text-zinc-300 max-w-[62px] truncate">
-                {author?.display_name?.split(' ')[0] || 'Friend'}
+              <span className="text-[11px] text-zinc-300 max-w-[70px] truncate inline-flex items-center gap-0.5">
+                <span className="truncate">{author?.display_name?.split(' ')[0] || 'Friend'}</span>
+                <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
               </span>
             </button>
           );

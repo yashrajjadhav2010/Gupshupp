@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface DesktopEmptyDashboardProps {
   onNewChat: () => void;
@@ -159,8 +160,9 @@ export function DesktopEmptyDashboard({
                     />
                     <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#11121A] animate-pulse" />
                   </div>
-                  <span className="text-[11px] text-zinc-300 max-w-[68px] truncate">
-                    {friend.display_name.split(' ')[0]}
+                  <span className="text-[11px] text-zinc-300 max-w-[74px] truncate inline-flex items-center gap-0.5">
+                    <span className="truncate">{friend.display_name.split(' ')[0]}</span>
+                    <VerificationBadge tier={getUserVerificationTier(friend)} size="xs" />
                   </span>
                 </button>
               ))}

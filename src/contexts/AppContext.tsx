@@ -42,6 +42,11 @@ import { detectEmbeddedGifUrl } from '../services/giphyService';
 import { playReceiveChime, playSendChime, showBrowserNotification } from '../services/soundService';
 import { computeUpdatedChatStreak, STREAK_NICKNAME_KEY } from '../services/streakService';
 import { hashPin } from '../services/vaultCrypto';
+import {
+  OFFICIAL_BADGE_MARKER,
+  OFFICIAL_CHAT_KEY,
+  VerificationTier,
+} from '../components/common/VerificationBadge';
 
 interface SendMessageInput {
   chatId: string;
@@ -196,6 +201,12 @@ interface AppContextValue {
   updateVaultSettings: (patch: Partial<VaultSettings>) => Promise<void>;
   unlockAllChats: () => Promise<void>;
   toggleUserVerified: (targetUserId: string, verified: boolean) => Promise<void>;
+  setUserVerificationTier: (targetUserId: string, tier: VerificationTier) => Promise<void>;
+  toggleChatOfficialChannel: (
+    chatId: string,
+    official: boolean,
+    currentNicknames?: Record<string, string>
+  ) => Promise<void>;
   refreshWorkspaceData: () => Promise<void>;
 }
 
@@ -2566,20 +2577,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setVaultUnlocked(false);
   }, [authUserId, chats, updateChatSettings]);
 
-  const toggleUserVerified = useCallback(
-    async (targetUserId: string, verified: boolean) => {
+  const setUserVerificationTier = useCallback(
+    async (targetUserId: string, tier: VerificationTier) => {
       if (isPreviewMode || !isOwnerAdminEmail(authenticatedEmailRef.current)) {
         return;
       }
+      const nextVerified = tier === 'verified' || tier === 'official';
+      const target =
+        users.find((u) => u.id === targetUserId) ||
+        (currentUser?.id === targetUserId ? currentUser : null);
+      const baseBadges = Array.isArray(target?.badges) ? target.badges : [];
+      const stripped = baseBadges.filter((b) => b !== OFFICIAL_BADGE_MARKER);
+      const nextBadges =
+        tier === 'official' ? [...stripped, OFFICIAL_BADGE_MARKER] : stripped;
+
       setUsers((prev) =>
-        prev.map((u) => (u.id === targetUserId ? { ...u, is_verified: verified } : u))
+        prev.map((u) =>
+          u.id === targetUserId ? { ...u, is_verified: nextVerified, badges: nextBadges } : u
+        )
       );
       if (targetUserId === authUserId && currentUser) {
-        setCurrentUser({ ...currentUser, is_verified: verified });
+        setCurrentUser({ ...currentUser, is_verified: nextVerified, badges: nextBadges });
       }
-      await supabase.from('users').update({ is_verified: verified }).eq('id', targetUserId);
+      await supabase
+        .from('users')
+        .update({ is_verified: nextVerified, badges: nextBadges })
+        .eq('id', targetUserId);
     },
-    [authUserId, currentUser, isPreviewMode]
+    [authUserId, currentUser, isPreviewMode, users]
+  );
+
+  const toggleUserVerified = useCallback(
+    async (targetUserId: string, verified: boolean) => {
+      await setUserVerificationTier(targetUserId, verified ? 'verified' : 'none');
+    },
+    [setUserVerificationTier]
+  );
+
+  const toggleChatOfficialChannel = useCallback(
+    async (
+      chatId: string,
+      official: boolean,
+      currentNicknames?: Record<string, string>
+    ) => {
+      if (isPreviewMode || !isOwnerAdminEmail(authenticatedEmailRef.current)) {
+        return;
+      }
+      const existingChat = chats.find((c) => c.id === chatId);
+      const baseNicknames = {
+        ...(currentNicknames || existingChat?.nicknames || {}),
+      };
+      if (official) {
+        baseNicknames[OFFICIAL_CHAT_KEY] = '1';
+      } else {
+        delete baseNicknames[OFFICIAL_CHAT_KEY];
+      }
+
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, nicknames: baseNicknames } : c))
+      );
+      await supabase
+        .from('chats')
+        .update({ nicknames: baseNicknames })
+        .eq('id', chatId);
+    },
+    [chats, isPreviewMode]
   );
 
   const refreshWorkspaceData = useCallback(async () => {
@@ -2681,6 +2743,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateVaultSettings,
         unlockAllChats,
         toggleUserVerified,
+        setUserVerificationTier,
+        toggleChatOfficialChannel,
         refreshWorkspaceData,
       }}
     >

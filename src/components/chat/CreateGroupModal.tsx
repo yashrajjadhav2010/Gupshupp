@@ -3,6 +3,7 @@ import { Camera, Check, Loader2, Users, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface CreateGroupModalProps {
   isOpen: boolean;
@@ -149,8 +150,9 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
                     className="w-8 h-8 rounded-full object-cover"
                   />
                   <div className="text-left min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">
-                      {u.display_name}
+                    <div className="text-xs font-semibold text-white truncate flex items-center gap-1">
+                      <span className="truncate">{u.display_name}</span>
+                      <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
                     </div>
                     <div className="text-[11px] text-zinc-500 truncate">@{u.handle}</div>
                   </div>

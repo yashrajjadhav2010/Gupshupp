@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  BadgeCheck,
   Ban,
   Crown,
   Flame,
@@ -22,6 +21,11 @@ import { CHAT_THEMES } from '../../lib/constants';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { formatStreakPromptText, getChatStreakStatus } from '../../services/streakService';
 import { Chat } from '../../types';
+import {
+  getChatVerificationTier,
+  getUserVerificationTier,
+  VerificationBadge,
+} from '../common/VerificationBadge';
 
 interface DesktopChatDetailsProps {
   chat: Chat;
@@ -136,7 +140,11 @@ export function DesktopChatDetails({
           <div>
             <div className="flex items-center justify-center gap-1.5">
               <h3 className="text-base font-bold text-white">{title}</h3>
-              {otherUser?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400" />}
+              <VerificationBadge
+                tier={getChatVerificationTier(chat, usersById, currentUser.id)}
+                size="sm"
+                showLabel={getChatVerificationTier(chat, usersById, currentUser.id) === 'official'}
+              />
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
               {chat.is_group
@@ -273,6 +281,7 @@ export function DesktopChatDetails({
                       className="w-6 h-6 rounded-full object-cover"
                     />
                     <span className="truncate">{u.display_name}</span>
+                    <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
                   </button>
                 ))
               )}
@@ -311,7 +320,8 @@ export function DesktopChatDetails({
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white truncate flex items-center gap-1">
-                          <span>{nickname || member.display_name}</span>
+                          <span className="truncate">{nickname || member.display_name}</span>
+                          <VerificationBadge tier={getUserVerificationTier(member)} size="xs" />
                           {memberIsAdmin && chat.is_group && (
                             <Crown className="w-3 h-3 text-amber-400 shrink-0" />
                           )}

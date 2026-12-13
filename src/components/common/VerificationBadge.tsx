@@ -1,0 +1,123 @@
+import React from 'react';
+import { BadgeCheck } from 'lucide-react';
+import { Chat, UserProfile } from '../../types';
+
+export type VerificationTier = 'none' | 'verified' | 'official';
+
+export const OFFICIAL_BADGE_MARKER = 'Official Channel';
+export const OFFICIAL_CHAT_KEY = '__official_channel__';
+
+export function getUserVerificationTier(
+  user?: { is_verified?: boolean; badges?: string[] } | null
+): VerificationTier {
+  if (!user) return 'none';
+  if (Array.isArray(user.badges) && user.badges.includes(OFFICIAL_BADGE_MARKER)) {
+    return 'official';
+  }
+  if (user.is_verified) {
+    return 'verified';
+  }
+  return 'none';
+}
+
+export function getChatVerificationTier(
+  chat: Pick<Chat, 'is_group' | 'participants' | 'nicknames'>,
+  usersById: Record<string, UserProfile>,
+  currentUserId?: string
+): VerificationTier {
+  if (chat.is_group) {
+    return chat.nicknames?.[OFFICIAL_CHAT_KEY] === '1' ? 'official' : 'none';
+  }
+  const otherId = chat.participants.find((id) => id !== currentUserId) || '';
+  return getUserVerificationTier(otherId ? usersById[otherId] : null);
+}
+
+interface VerificationBadgeProps {
+  tier: VerificationTier;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  showLabel?: boolean;
+  className?: string;
+}
+
+const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg', string> = {
+  xs: 'w-3.5 h-3.5',
+  sm: 'w-4 h-4',
+  md: 'w-[18px] h-[18px]',
+  lg: 'w-5 h-5',
+};
+
+export function VerificationBadge({
+  tier,
+  size = 'sm',
+  showLabel = false,
+  className = '',
+}: VerificationBadgeProps) {
+  if (tier === 'none') return null;
+
+  const iconSize = SIZE_CLASSES[size];
+
+  const uid = React.useId().replace(/:/g, '');
+  const gradId = `gupshupOfficialEmerald_${uid}`;
+
+  if (tier === 'official') {
+    return (
+      <span
+        title="Official Main Channel"
+        aria-label="Official Main Channel"
+        className={`inline-flex items-center gap-1 shrink-0 align-middle ${className}`}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className={`${iconSize} shrink-0 drop-shadow-[0_0_5px_rgba(16,185,129,0.45)]`}
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#6EE7B7" />
+              <stop offset="50%" stopColor="#10B981" />
+              <stop offset="100%" stopColor="#047857" />
+            </linearGradient>
+          </defs>
+          <path
+            fill={`url(#${gradId})`}
+            d="M12 1.75L4 5v5.75c0 5.3 3.42 10.15 8 11.5 4.58-1.35 8-6.2 8-11.5V5l-8-3.25z"
+          />
+          <path
+            fill="none"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="0.95"
+            d="M12 2.95L5.15 5.7v5.05c0 4.62 2.97 8.85 6.85 10.08 3.88-1.23 6.85-5.46 6.85-10.08V5.7L12 2.95z"
+          />
+          <path
+            fill="none"
+            stroke="#FFFFFF"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M8.5 12.15l2.25 2.25 4.85-5.05"
+          />
+        </svg>
+        {showLabel && (
+          <span className="text-[11px] font-bold text-emerald-300 tracking-tight whitespace-nowrap">
+            Official
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      title="Verified account"
+      aria-label="Verified account"
+      className={`inline-flex items-center gap-1 shrink-0 align-middle ${className}`}
+    >
+      <BadgeCheck className={`${iconSize} text-sky-400 shrink-0`} />
+      {showLabel && (
+        <span className="text-[11px] font-semibold text-sky-300 tracking-tight whitespace-nowrap">
+          Verified
+        </span>
+      )}
+    </span>
+  );
+}

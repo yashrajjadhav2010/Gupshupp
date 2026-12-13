@@ -22,6 +22,7 @@ import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/av
 import { getChatStreakStatus } from '../../services/streakService';
 import { verifyPinOrSecretCode } from '../../services/vaultCrypto';
 import { BlinkFeed } from '../blinks/BlinkFeed';
+import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SidebarProps {
@@ -468,6 +469,10 @@ export function Sidebar({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-white truncate flex items-center gap-1.5">
                         <span className="truncate">{title}</span>
+                        <VerificationBadge
+                          tier={getChatVerificationTier(chat, usersById, currentUser?.id)}
+                          size="xs"
+                        />
                         {isLocked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                         {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
                         {streakStatus && streakStatus.count > 0 && (

@@ -18,6 +18,7 @@ export interface ServerCallParticipant {
   display_name: string;
   avatar_url: string;
   is_verified?: boolean;
+  badges?: string[];
 }
 
 export interface ServerCallLog {
@@ -338,7 +339,7 @@ async function fetchSupabaseUserProfile(
     const res = await supabaseFetch(
       `/rest/v1/users?id=eq.${encodeURIComponent(
         userId
-      )}&select=id,handle,display_name,avatar_url,is_verified&limit=1`,
+      )}&select=id,handle,display_name,avatar_url,is_verified,badges&limit=1`,
       {},
       bearerToken
     );
@@ -415,12 +416,19 @@ function sanitizeParticipant(
   userId: string,
   raw?: Partial<ServerCallParticipant> | null
 ): ServerCallParticipant {
+  const safeBadges = Array.isArray(raw?.badges)
+    ? raw!.badges
+        .filter((b): b is string => typeof b === 'string')
+        .map((b) => b.slice(0, 40))
+        .slice(0, 10)
+    : undefined;
   return {
     id: userId,
     handle: String(raw?.handle || userId).slice(0, 40),
     display_name: String(raw?.display_name || raw?.handle || 'GupShup User').slice(0, 80),
     avatar_url: String(raw?.avatar_url || '').slice(0, 500),
     is_verified: Boolean(raw?.is_verified),
+    ...(safeBadges ? { badges: safeBadges } : {}),
   };
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { Ban, Check, Inbox, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface MessageRequestsInboxProps {
   isOpen: boolean;
@@ -62,8 +63,9 @@ export function MessageRequestsInbox({ isOpen, onClose }: MessageRequestsInboxPr
                       className="w-10 h-10 rounded-full object-cover"
                     />
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-white truncate">
-                        {sender?.display_name || 'GupShup User'}
+                      <div className="text-sm font-bold text-white truncate flex items-center gap-1">
+                        <span className="truncate">{sender?.display_name || 'GupShup User'}</span>
+                        <VerificationBadge tier={getUserVerificationTier(sender)} size="xs" />
                       </div>
                       <div className="text-xs text-zinc-400 truncate">
                         @{sender?.handle || 'user'}

@@ -32,6 +32,7 @@ import {
   ReactionBubbleEffects,
   resolveReactionEffect,
 } from './ReactionBubbleEffects';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface MessageBubbleProps {
   message: Message;
@@ -286,9 +287,10 @@ export function MessageBubble({
           <button
             type="button"
             onClick={() => sender && onViewProfile?.(sender.id)}
-            className="text-[11px] font-semibold text-zinc-400 hover:text-fuchsia-300 ml-2 mb-0.5 text-left"
+            className="text-[11px] font-semibold text-zinc-400 hover:text-fuchsia-300 ml-2 mb-0.5 text-left inline-flex items-center gap-1"
           >
-            {senderDisplayName}
+            <span>{senderDisplayName}</span>
+            <VerificationBadge tier={getUserVerificationTier(sender)} size="xs" />
           </button>
         )}
 

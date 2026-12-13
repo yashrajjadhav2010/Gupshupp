@@ -3,6 +3,7 @@ import { Check, Loader2, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { SparkPost } from '../../types';
+import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface SharePostModalProps {
   spark: SparkPost | null;
@@ -96,7 +97,13 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
                     referrerPolicy="no-referrer"
                     className="w-9 h-9 rounded-full object-cover"
                   />
-                  <span className="text-xs font-semibold text-white truncate">{name}</span>
+                  <span className="text-xs font-semibold text-white truncate flex items-center gap-1 min-w-0">
+                    <span className="truncate">{name}</span>
+                    <VerificationBadge
+                      tier={getChatVerificationTier(c, usersById, currentUser.id)}
+                      size="xs"
+                    />
+                  </span>
                 </div>
                 <span
                   className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 ${

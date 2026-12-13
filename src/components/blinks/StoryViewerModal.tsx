@@ -4,6 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface StoryViewerModalProps {
   authorId: string | null;
@@ -176,7 +177,10 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
                 className="w-9 h-9 rounded-full object-cover border border-white/30"
               />
               <div>
-                <div className="text-xs font-bold text-white">{author?.display_name}</div>
+                <div className="text-xs font-bold text-white flex items-center gap-1">
+                  <span>{author?.display_name}</span>
+                  <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
+                </div>
                 <div className="text-[11px] text-white/75">
                   {new Date(currentStory.created_at).toLocaleTimeString([], {
                     hour: '2-digit',
@@ -260,7 +264,10 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
                       referrerPolicy="no-referrer"
                       className="w-6 h-6 rounded-full object-cover"
                     />
-                    <span>{viewer?.display_name || 'User'}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span>{viewer?.display_name || 'User'}</span>
+                      <VerificationBadge tier={getUserVerificationTier(viewer)} size="xs" />
+                    </span>
                   </div>
                 );
               })}
@@ -272,8 +279,13 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
               <div className="text-xs font-bold text-white">Comments ({comments.length})</div>
               {comments.map((c) => (
                 <div key={c.id} className="text-xs text-zinc-200">
-                  <span className="font-bold text-white">
-                    {usersById[c.author_id]?.display_name || 'User'}:{' '}
+                  <span className="font-bold text-white inline-flex items-center gap-1 mr-1">
+                    <span>{usersById[c.author_id]?.display_name || 'User'}</span>
+                    <VerificationBadge
+                      tier={getUserVerificationTier(usersById[c.author_id])}
+                      size="xs"
+                    />
+                    <span>:</span>
                   </span>
                   <span>{c.text}</span>
                 </div>

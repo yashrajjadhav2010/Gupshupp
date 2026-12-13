@@ -3,6 +3,7 @@ import { Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { SparkPost } from '../../types';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface CommentsSheetProps {
   spark: SparkPost | null;
@@ -69,8 +70,9 @@ export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
                     className="w-8 h-8 rounded-full object-cover shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold text-white">
-                      {author?.display_name || 'User'}{' '}
+                    <div className="text-xs font-bold text-white flex items-center gap-1 flex-wrap">
+                      <span>{author?.display_name || 'User'}</span>
+                      <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
                       <span className="text-zinc-500 font-normal">@{author?.handle}</span>
                     </div>
                     <p className="text-xs text-zinc-200 mt-0.5 break-words">{c.text}</p>

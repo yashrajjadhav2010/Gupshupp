@@ -5,6 +5,7 @@ import { NOTE_THEMES } from '../../lib/constants';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { MusicTrack, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NotesFeedProps {
   onSelectNoteUser: (user: UserProfile) => void;
@@ -88,8 +89,9 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
                   referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-full object-cover border border-white/20 shrink-0"
                 />
-                <span className={`text-xs font-bold truncate ${nTheme.textClass}`}>
-                  {u.display_name}
+                <span className={`text-xs font-bold truncate flex items-center gap-1 min-w-0 ${nTheme.textClass}`}>
+                  <span className="truncate">{u.display_name}</span>
+                  <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
                 </span>
               </div>
               <p className={`text-xs font-medium line-clamp-2 ${nTheme.textClass}`}>

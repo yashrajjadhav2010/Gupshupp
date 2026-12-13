@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  BadgeCheck,
   BarChart3,
   ChevronDown,
   ChevronUp,
@@ -56,6 +55,7 @@ import { ReactionWheelOverlay } from './ReactionWheelOverlay';
 import { ScheduleMessageModal } from './ScheduleMessageModal';
 import { StreakDetailsModal } from './StreakDetailsModal';
 import { VoiceRecorder } from './VoiceRecorder';
+import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface ChatAreaProps {
   chat: Chat;
@@ -491,7 +491,10 @@ export function ChatArea({
             <div className="min-w-0">
               <div className="text-sm font-bold text-white truncate flex items-center gap-1">
                 <span className="truncate">{title}</span>
-                {otherUser?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
+                <VerificationBadge
+                  tier={getChatVerificationTier(chat, usersById, currentUser.id)}
+                  size="sm"
+                />
               </div>
               <div className="text-[11px] truncate">
                 {typingIds.length > 0 ? (

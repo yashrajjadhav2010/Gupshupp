@@ -2,6 +2,7 @@ import React from 'react';
 import { Lock, Settings, Unlock, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { getChatVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface LockedChatsViewProps {
   isOpen: boolean;
@@ -113,7 +114,13 @@ export function LockedChatsView({
                       className="w-10 h-10 rounded-full object-cover"
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">{name}</div>
+                      <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                        <span className="truncate">{name}</span>
+                        <VerificationBadge
+                          tier={getChatVerificationTier(chat, usersById, currentUser.id)}
+                          size="xs"
+                        />
+                      </div>
                       <div className="text-[11px] text-zinc-400 truncate">
                         {chat.last_message_text || 'Locked conversation'}
                       </div>

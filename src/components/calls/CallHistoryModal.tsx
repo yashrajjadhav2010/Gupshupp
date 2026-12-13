@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  BadgeCheck,
   Phone,
   PhoneIncoming,
   PhoneMissed,
@@ -14,6 +13,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { CallLog } from '../../types';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface CallHistoryModalProps {
   isOpen: boolean;
@@ -265,9 +265,7 @@ export function CallHistoryModal({
                         <span className="truncate">
                           {peer?.display_name || 'GupShup User'}
                         </span>
-                        {peer?.is_verified && (
-                          <BadgeCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                        )}
+                        <VerificationBadge tier={getUserVerificationTier(peer)} size="xs" />
                       </div>
                       <div className={`text-[11px] flex items-center gap-1.5 mt-0.5 ${meta.tone}`}>
                         {meta.icon}
