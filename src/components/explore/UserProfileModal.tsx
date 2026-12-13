@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Music2,
   Pause,
+  Phone,
   Play,
   Share2,
   Sparkles,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useCall } from '../../contexts/CallContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -63,6 +65,7 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
     openOrCreateDirectChat,
     toggleSparkLike,
   } = useApp();
+  const { startCall, activeCall } = useCall();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
   const [profileStack, setProfileStack] = useState<string[]>([]);
@@ -369,11 +372,11 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
 
           {/* Action Buttons */}
           {!isMe && (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => (iFollow || requested ? unfollowUser(user.id) : followUser(user.id))}
-                className={`min-h-[44px] py-2.5 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all ${
+                className={`flex-1 min-h-[44px] py-2.5 px-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all ${
                   iFollow
                     ? 'bg-white/10 hover:bg-white/15 text-zinc-100 border border-white/10'
                     : requested
@@ -404,11 +407,27 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                   await openOrCreateDirectChat(user.id);
                   onClose();
                 }}
-                className="min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                className="flex-1 min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
               >
                 <MessageCircle className="w-4 h-4 text-fuchsia-400" />
                 <span>Message</span>
               </button>
+              {!isBlocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    void startCall(user, null);
+                  }}
+                  disabled={Boolean(activeCall && activeCall.stage !== 'ended')}
+                  title={`Voice call ${user.display_name}`}
+                  aria-label={`Voice call ${user.display_name}`}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-all shrink-0"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Call</span>
+                </button>
+              )}
             </div>
           )}
 

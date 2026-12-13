@@ -289,7 +289,15 @@ export interface ChatTheme {
     | 'rain'
     | 'abyss'
     | 'magma'
-    | 'chroma';
+    | 'chroma'
+    | 'constellation'
+    | 'snowfall'
+    | 'ocean_waves'
+    | 'prism_silk'
+    | 'meteor_shower'
+    | 'lofi_ember'
+    | 'holo_circuit'
+    | 'autumn_drift';
   bgClass: string;
   accentGradient: string;
   sentBubbleClass: string;
@@ -307,3 +315,61 @@ export interface NoteTheme {
 
 export type AppTab = 'chats' | 'sparks' | 'explore' | 'profile';
 export type ChatFilterTab = 'All' | 'Unread' | 'Streaks' | 'Groups' | 'Pinned';
+
+export type CallStatus =
+  | 'ringing'
+  | 'active'
+  | 'ended'
+  | 'missed'
+  | 'declined'
+  | 'cancelled'
+  | 'failed';
+
+export type CallDirection = 'incoming' | 'outgoing';
+
+export type CallUiStage =
+  | 'idle'
+  | 'requesting_mic'
+  | 'outgoing_ringing'
+  | 'incoming_ringing'
+  | 'connecting'
+  | 'active'
+  | 'reconnecting'
+  | 'ended';
+
+export interface CallParticipantInfo {
+  id: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string;
+  is_verified?: boolean;
+}
+
+export interface CallLog {
+  id: string;
+  caller_id: string;
+  callee_id: string;
+  chat_id?: string | null;
+  status: CallStatus;
+  ended_reason?: string | null;
+  started_at: string;
+  answered_at?: string | null;
+  ended_at?: string | null;
+  duration_sec: number;
+  created_at: string;
+}
+
+export interface ActiveCallSession {
+  callId: string;
+  callerId: string;
+  calleeId: string;
+  chatId?: string | null;
+  direction: CallDirection;
+  peer: CallParticipantInfo;
+  status: CallStatus;
+  stage: CallUiStage;
+  startedAt: string;
+  answeredAt?: string | null;
+  endedReason?: string | null;
+}
+

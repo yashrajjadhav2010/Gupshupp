@@ -1,0 +1,1255 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { io, type Socket } from 'socket.io-client';
+import {
+  ActiveCallSession,
+  CallLog,
+  CallParticipantInfo,
+  CallStatus,
+  UserProfile,
+} from '../types';
+import { useApp } from './AppContext';
+import { getUserAvatarFallback } from '../services/avatarService';
+import {
+  playCallConnectedTone,
+  playCallEndedTone,
+  showBrowserNotification,
+  startIncomingRingtone,
+  startOutgoingRingtone,
+  stopCallTones,
+} from '../services/soundService';
+
+export interface AudioOutputDevice {
+  deviceId: string;
+  label: string;
+}
+
+interface CallContextValue {
+  activeCall: ActiveCallSession | null;
+  callError: string | null;
+  clearCallError: () => void;
+  isMuted: boolean;
+  peerMuted: boolean;
+  isMinimized: boolean;
+  setIsMinimized: (val: boolean) => void;
+  durationSec: number;
+  localAudioLevel: number;
+  remoteAudioLevel: number;
+  speakerSupported: boolean;
+  audioOutputs: AudioOutputDevice[];
+  selectedAudioOutputId: string;
+  setAudioOutputDevice: (deviceId: string) => Promise<void>;
+  socketConnected: boolean;
+  callOnlineUserIds: Set<string>;
+  callHistory: CallLog[];
+  missedCallsCount: number;
+  clearMissedBadge: () => void;
+  refreshCallHistory: () => Promise<void>;
+  startCall: (targetUser: UserProfile, chatId?: string | null) => Promise<void>;
+  acceptCall: () => Promise<void>;
+  declineCall: () => void;
+  cancelCall: () => void;
+  endCall: () => void;
+  toggleMute: () => void;
+  remoteAudioRef: React.RefObject<HTMLAudioElement | null>;
+}
+
+const CallContext = createContext<CallContextValue | null>(null);
+
+// Strictly zero-cost public STUN configuration (no paid TURN / calling APIs)
+const FREE_STUN_ICE_SERVERS: RTCIceServer[] = [
+  {
+    urls: [
+      'stun:stun.l.google.com:19302',
+      'stun:stun1.l.google.com:19302',
+      'stun:stun2.l.google.com:19302',
+    ],
+  },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
+
+const HISTORY_CACHE_PREFIX = 'gupshup_call_history_v1_';
+
+function toParticipant(user: UserProfile): CallParticipantInfo {
+  return {
+    id: user.id,
+    handle: user.handle,
+    display_name: user.display_name,
+    avatar_url: user.avatar_url || getUserAvatarFallback(user.handle),
+    is_verified: user.is_verified,
+  };
+}
+
+function mapMicErrorMessage(err: unknown): string {
+  const name = err instanceof DOMException ? err.name : (err as { name?: string })?.name || '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'Microphone permission was denied. Please allow microphone access in your browser settings to place or answer voice calls.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No microphone was detected on this device.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Your microphone is currently in use by another application.';
+  }
+  if (name === 'SecurityError') {
+    return 'Voice calling requires HTTPS or localhost for microphone access.';
+  }
+  return err instanceof Error && err.message
+    ? err.message
+    : 'Unable to access microphone for voice calling.';
+}
+
+export function CallProvider({
+  children,
+  getAuthToken,
+}: {
+  children: React.ReactNode;
+  getAuthToken?: () => Promise<string | null>;
+}) {
+  const { isPreviewMode, currentUser, blockedUsers, soundEnabled } = useApp();
+
+  const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
+  const [callError, setCallError] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [peerMuted, setPeerMuted] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(false);
+  const [durationSec, setDurationSec] = useState(0);
+  const [localAudioLevel, setLocalAudioLevel] = useState(0);
+  const [remoteAudioLevel, setRemoteAudioLevel] = useState(0);
+  const [audioOutputs, setAudioOutputs] = useState<AudioOutputDevice[]>([]);
+  const [selectedAudioOutputId, setSelectedAudioOutputId] = useState<string>('default');
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [callOnlineUserIds, setCallOnlineUserIds] = useState<Set<string>>(new Set());
+  const [callHistory, setCallHistory] = useState<CallLog[]>([]);
+  const [missedCallsCount, setMissedCallsCount] = useState(0);
+
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const socketRef = useRef<Socket | null>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const activeCallRef = useRef<ActiveCallSession | null>(null);
+  const soundEnabledRef = useRef(soundEnabled);
+  const authTokenRef = useRef<string | null>(null);
+  const previewTokenCacheRef = useRef<{ userId: string; token: string } | null>(null);
+  const iceRestartAttemptedRef = useRef(false);
+  const disconnectCleanupTimerRef = useRef<number | null>(null);
+  const connectTimeoutRef = useRef<number | null>(null);
+  const audioLevelFrameRef = useRef<number | null>(null);
+  const meterAudioCtxRef = useRef<AudioContext | null>(null);
+  const endedDismissTimerRef = useRef<number | null>(null);
+
+  const speakerSupported = useMemo(() => {
+    if (typeof HTMLMediaElement === 'undefined') return false;
+    return 'setSinkId' in HTMLMediaElement.prototype;
+  }, []);
+
+  useEffect(() => {
+    activeCallRef.current = activeCall;
+  }, [activeCall]);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const clearCallError = useCallback(() => setCallError(null), []);
+  const clearMissedBadge = useCallback(() => setMissedCallsCount(0), []);
+
+  // Load cached call history per user for instant display
+  useEffect(() => {
+    if (!currentUser) {
+      setCallHistory([]);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`${HISTORY_CACHE_PREFIX}${currentUser.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CallLog[];
+        if (Array.isArray(parsed)) setCallHistory(parsed);
+      }
+    } catch {
+      // Ignore corrupt cache
+    }
+  }, [currentUser?.id]);
+
+  // Persist call history cache
+  useEffect(() => {
+    if (!currentUser) return;
+    try {
+      localStorage.setItem(
+        `${HISTORY_CACHE_PREFIX}${currentUser.id}`,
+        JSON.stringify(callHistory.slice(0, 60))
+      );
+    } catch {
+      // Ignore storage limits
+    }
+  }, [callHistory, currentUser?.id]);
+
+  const resolveCallAuthToken = useCallback(async (): Promise<string | null> => {
+    if (!currentUser) return null;
+    if (!isPreviewMode && getAuthToken) {
+      const clerkToken = await getAuthToken();
+      authTokenRef.current = clerkToken;
+      return clerkToken;
+    }
+    if (
+      previewTokenCacheRef.current &&
+      previewTokenCacheRef.current.userId === currentUser.id
+    ) {
+      return previewTokenCacheRef.current.token;
+    }
+    const res = await fetch('/api/calls/preview-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: currentUser.id,
+        ...toParticipant(currentUser),
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { token?: string };
+    if (!data.token) return null;
+    previewTokenCacheRef.current = { userId: currentUser.id, token: data.token };
+    authTokenRef.current = data.token;
+    return data.token;
+  }, [currentUser, getAuthToken, isPreviewMode]);
+
+  const refreshCallHistory = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      const token = await resolveCallAuthToken();
+      if (!token) return;
+      const res = await fetch('/api/calls/history', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { logs?: CallLog[] };
+      if (Array.isArray(data.logs)) {
+        setCallHistory(data.logs);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, [currentUser, resolveCallAuthToken]);
+
+  const stopAudioMeter = useCallback(() => {
+    if (audioLevelFrameRef.current !== null) {
+      window.cancelAnimationFrame(audioLevelFrameRef.current);
+      audioLevelFrameRef.current = null;
+    }
+    if (meterAudioCtxRef.current) {
+      meterAudioCtxRef.current.close().catch(() => {});
+      meterAudioCtxRef.current = null;
+    }
+    setLocalAudioLevel(0);
+    setRemoteAudioLevel(0);
+  }, []);
+
+  const startAudioMeter = useCallback(
+    (localStream: MediaStream | null, remoteStream: MediaStream | null) => {
+      stopAudioMeter();
+      if (typeof window === 'undefined') return;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+
+      try {
+        const ctx = new Ctx();
+        meterAudioCtxRef.current = ctx;
+
+        const createAnalyser = (stream: MediaStream | null) => {
+          if (!stream || stream.getAudioTracks().length === 0) return null;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 128;
+          src.connect(analyser);
+          return {
+            analyser,
+            data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+          };
+        };
+
+        const localMeter = createAnalyser(localStream);
+        const remoteMeter = createAnalyser(remoteStream);
+        if (!localMeter && !remoteMeter) return;
+
+        const computeLevel = (
+          meter: { analyser: AnalyserNode; data: Uint8Array<ArrayBuffer> } | null
+        ) => {
+          if (!meter) return 0;
+          meter.analyser.getByteFrequencyData(meter.data);
+          let sum = 0;
+          for (let i = 0; i < meter.data.length; i++) sum += meter.data[i];
+          const avg = sum / meter.data.length;
+          return Math.min(100, Math.round((avg / 95) * 100));
+        };
+
+        const tick = () => {
+          setLocalAudioLevel(computeLevel(localMeter));
+          setRemoteAudioLevel(computeLevel(remoteMeter));
+          audioLevelFrameRef.current = window.requestAnimationFrame(tick);
+        };
+        audioLevelFrameRef.current = window.requestAnimationFrame(tick);
+      } catch {
+        // Ignore meter setup restrictions
+      }
+    },
+    [stopAudioMeter]
+  );
+
+  const cleanupPeerAndMedia = useCallback(() => {
+    stopCallTones();
+    stopAudioMeter();
+    if (disconnectCleanupTimerRef.current !== null) {
+      window.clearTimeout(disconnectCleanupTimerRef.current);
+      disconnectCleanupTimerRef.current = null;
+    }
+    if (connectTimeoutRef.current !== null) {
+      window.clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+    iceRestartAttemptedRef.current = false;
+    pendingIceRef.current = [];
+
+    if (pcRef.current) {
+      try {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.oniceconnectionstatechange = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+      pcRef.current = null;
+    }
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // Ignore
+        }
+      });
+      localStreamRef.current = null;
+    }
+
+    remoteStreamRef.current = null;
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+
+    setIsMuted(false);
+    setPeerMuted(false);
+    setIsMinimized(false);
+  }, [stopAudioMeter]);
+
+  const enumerateOutputs = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const outputs = devices
+        .filter((d) => d.kind === 'audiooutput')
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label || (d.deviceId === 'default' ? 'System Default Speaker' : `Audio Output ${idx + 1}`),
+        }));
+      setAudioOutputs(outputs);
+    } catch {
+      // Ignore enumerate failure
+    }
+  }, []);
+
+  const setAudioOutputDevice = useCallback(
+    async (deviceId: string) => {
+      setSelectedAudioOutputId(deviceId);
+      const audioEl = remoteAudioRef.current as
+        | (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })
+        | null;
+      if (audioEl && typeof audioEl.setSinkId === 'function') {
+        try {
+          await audioEl.setSinkId(deviceId);
+        } catch (err) {
+          setCallError(
+            err instanceof Error
+              ? `Could not switch audio output: ${err.message}`
+              : 'Could not switch audio output device.'
+          );
+        }
+      }
+    },
+    []
+  );
+
+  const acquireMicrophone = useCallback(async (): Promise<MediaStream> => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Voice calling is not supported or requires HTTPS in this browser.');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    });
+    localStreamRef.current = stream;
+    void enumerateOutputs();
+    return stream;
+  }, [enumerateOutputs]);
+
+  const flushPendingIce = useCallback(async (pc: RTCPeerConnection) => {
+    if (!pc.remoteDescription) return;
+    const queued = [...pendingIceRef.current];
+    pendingIceRef.current = [];
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        // Ignore stale ICE candidate
+      }
+    }
+  }, []);
+
+  const setupPeerConnection = useCallback(
+    (callId: string, isCaller: boolean): RTCPeerConnection => {
+      if (pcRef.current) {
+        try {
+          pcRef.current.close();
+        } catch {
+          // Ignore
+        }
+      }
+
+      const pc = new RTCPeerConnection({
+        iceServers: FREE_STUN_ICE_SERVERS,
+        iceCandidatePoolSize: 4,
+      });
+
+      pcRef.current = pc;
+      iceRestartAttemptedRef.current = false;
+
+      const localStream = localStreamRef.current;
+      if (localStream) {
+        localStream.getTracks().forEach((track) => {
+          pc.addTrack(track, localStream);
+        });
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && socketRef.current?.connected) {
+          socketRef.current.emit('webrtc:ice-candidate', {
+            callId,
+            candidate: event.candidate.toJSON(),
+          });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const remoteStream =
+          event.streams && event.streams[0]
+            ? event.streams[0]
+            : new MediaStream([event.track]);
+        remoteStreamRef.current = remoteStream;
+
+        const audioEl = remoteAudioRef.current;
+        if (audioEl) {
+          audioEl.srcObject = remoteStream;
+          audioEl.muted = false;
+          audioEl.play().catch(() => {
+            // Safari/iOS fallback: plays once user interacts with controls
+          });
+        }
+        startAudioMeter(localStreamRef.current, remoteStream);
+      };
+
+      const handleConnectivityFailure = () => {
+        const cur = activeCallRef.current;
+        if (!cur || cur.callId !== callId) return;
+        const msg =
+          'Direct peer-to-peer audio could not be established (blocked by firewall/NAT without relay).';
+        setCallError(msg);
+        socketRef.current?.emit('call:end', {
+          callId,
+          failed: true,
+          reason: msg,
+        });
+      };
+
+      connectTimeoutRef.current = window.setTimeout(() => {
+        const cur = activeCallRef.current;
+        if (
+          cur &&
+          cur.callId === callId &&
+          pcRef.current === pc &&
+          !['connected', 'completed'].includes(pc.iceConnectionState) &&
+          pc.connectionState !== 'connected'
+        ) {
+          handleConnectivityFailure();
+        }
+      }, 14_000);
+
+      pc.oniceconnectionstatechange = () => {
+        const state = pc.iceConnectionState;
+        const cur = activeCallRef.current;
+        if (!cur || cur.callId !== callId) return;
+
+        if (state === 'connected' || state === 'completed') {
+          if (connectTimeoutRef.current !== null) {
+            window.clearTimeout(connectTimeoutRef.current);
+            connectTimeoutRef.current = null;
+          }
+          if (disconnectCleanupTimerRef.current !== null) {
+            window.clearTimeout(disconnectCleanupTimerRef.current);
+            disconnectCleanupTimerRef.current = null;
+          }
+          setActiveCall((prev) =>
+            prev && prev.callId === callId ? { ...prev, stage: 'active', status: 'active' } : prev
+          );
+          playCallConnectedTone(soundEnabledRef.current);
+        } else if (state === 'disconnected') {
+          setActiveCall((prev) =>
+            prev && prev.callId === callId ? { ...prev, stage: 'reconnecting' } : prev
+          );
+          if (!iceRestartAttemptedRef.current && isCaller) {
+            iceRestartAttemptedRef.current = true;
+            try {
+              pc.restartIce();
+              pc.createOffer({ iceRestart: true })
+                .then((offer) => pc.setLocalDescription(offer))
+                .then(() => {
+                  if (pc.localDescription) {
+                    socketRef.current?.emit('webrtc:offer', {
+                      callId,
+                      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+                    });
+                  }
+                })
+                .catch(() => {});
+            } catch {
+              // Ignore
+            }
+          }
+          if (disconnectCleanupTimerRef.current === null) {
+            disconnectCleanupTimerRef.current = window.setTimeout(() => {
+              if (
+                pcRef.current &&
+                ['disconnected', 'failed', 'closed'].includes(pcRef.current.iceConnectionState)
+              ) {
+                handleConnectivityFailure();
+              }
+            }, 9000);
+          }
+        } else if (state === 'failed') {
+          if (!iceRestartAttemptedRef.current && isCaller) {
+            iceRestartAttemptedRef.current = true;
+            try {
+              pc.restartIce();
+              pc.createOffer({ iceRestart: true })
+                .then((offer) => pc.setLocalDescription(offer))
+                .then(() => {
+                  if (pc.localDescription) {
+                    socketRef.current?.emit('webrtc:offer', {
+                      callId,
+                      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+                    });
+                  }
+                })
+                .catch(handleConnectivityFailure);
+            } catch {
+              handleConnectivityFailure();
+            }
+          } else {
+            handleConnectivityFailure();
+          }
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          if (connectTimeoutRef.current !== null) {
+            window.clearTimeout(connectTimeoutRef.current);
+            connectTimeoutRef.current = null;
+          }
+          setActiveCall((prev) =>
+            prev && prev.callId === callId ? { ...prev, stage: 'active', status: 'active' } : prev
+          );
+        }
+      };
+
+      return pc;
+    },
+    [startAudioMeter]
+  );
+
+  // Manage live call duration counter
+  useEffect(() => {
+    if (!activeCall || !['active', 'reconnecting', 'connecting'].includes(activeCall.stage)) {
+      setDurationSec(0);
+      return;
+    }
+    if (!activeCall.answeredAt) {
+      setDurationSec(0);
+      return;
+    }
+    const updateElapsed = () => {
+      const answeredMs = Date.parse(activeCall.answeredAt!);
+      setDurationSec(Math.max(0, Math.floor((Date.now() - answeredMs) / 1000)));
+    };
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeCall?.callId, activeCall?.stage, activeCall?.answeredAt]);
+
+  // Connect & maintain authenticated Socket.IO signaling session
+  useEffect(() => {
+    if (!currentUser || !currentUser.onboarding_completed) {
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
+      setSocketConnected(false);
+      return;
+    }
+
+    let cancelled = false;
+    previewTokenCacheRef.current = null;
+
+    const blockedIds = blockedUsers
+      .filter((b) => b.blocker_id === currentUser.id)
+      .map((b) => b.blocked_id);
+
+    const socket = io({
+      path: '/socket.io',
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      auth: async (cb) => {
+        try {
+          const token = await resolveCallAuthToken();
+          cb({
+            token: token || '',
+            profile: toParticipant(currentUser),
+            blockedIds,
+          });
+        } catch {
+          cb({ token: '' });
+        }
+      },
+    });
+
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      if (cancelled) return;
+      setSocketConnected(true);
+      void refreshCallHistory();
+    });
+
+    socket.on('disconnect', () => {
+      if (cancelled) return;
+      setSocketConnected(false);
+    });
+
+    socket.on('call:ready', (payload: { onlineUserIds?: string[] }) => {
+      if (Array.isArray(payload?.onlineUserIds)) {
+        setCallOnlineUserIds(new Set(payload.onlineUserIds));
+      }
+    });
+
+    socket.on('call:presence', (payload: { userId?: string; online?: boolean }) => {
+      if (!payload?.userId) return;
+      setCallOnlineUserIds((prev) => {
+        const next = new Set(prev);
+        if (payload.online) next.add(payload.userId!);
+        else next.delete(payload.userId!);
+        return next;
+      });
+    });
+
+    socket.on(
+      'call:incoming',
+      (payload: {
+        callId: string;
+        callerId: string;
+        calleeId: string;
+        chatId?: string | null;
+        caller: CallParticipantInfo;
+        startedAt: string;
+      }) => {
+        if (endedDismissTimerRef.current !== null) {
+          window.clearTimeout(endedDismissTimerRef.current);
+          endedDismissTimerRef.current = null;
+        }
+        setCallError(null);
+        setIsMinimized(false);
+        setActiveCall({
+          callId: payload.callId,
+          callerId: payload.callerId,
+          calleeId: payload.calleeId,
+          chatId: payload.chatId ?? null,
+          direction: 'incoming',
+          peer: payload.caller,
+          status: 'ringing',
+          stage: 'incoming_ringing',
+          startedAt: payload.startedAt,
+        });
+        startIncomingRingtone(soundEnabledRef.current);
+        const masked = currentUser.vault_settings?.maskNotifications ?? false;
+        showBrowserNotification(
+          'Incoming Voice Call',
+          `${payload.caller.display_name} is calling you on GupShup`,
+          masked
+        );
+      }
+    );
+
+    socket.on(
+      'call:accepted',
+      async (payload: { callId: string; answeredAt: string }) => {
+        stopCallTones();
+        const current = activeCallRef.current;
+        if (!current || current.callId !== payload.callId) return;
+
+        setActiveCall((prev) =>
+          prev && prev.callId === payload.callId
+            ? {
+                ...prev,
+                status: 'active',
+                stage: 'connecting',
+                answeredAt: payload.answeredAt,
+              }
+            : prev
+        );
+
+        // Caller creates peer connection + SDP offer
+        if (current.direction === 'outgoing') {
+          try {
+            if (!localStreamRef.current) {
+              await acquireMicrophone();
+            }
+            const pc = setupPeerConnection(current.callId, true);
+            const offer = await pc.createOffer({
+              offerToReceiveAudio: true,
+              offerToReceiveVideo: false,
+            });
+            await pc.setLocalDescription(offer);
+            socket.emit('webrtc:offer', {
+              callId: current.callId,
+              sdp: { type: offer.type, sdp: offer.sdp },
+            });
+          } catch (err) {
+            const msg = mapMicErrorMessage(err);
+            setCallError(msg);
+            socket.emit('call:end', { callId: current.callId, failed: true, reason: msg });
+          }
+        }
+      }
+    );
+
+    socket.on('call:handled-elsewhere', (payload: { callId: string }) => {
+      const cur = activeCallRef.current;
+      if (cur && cur.callId === payload.callId) {
+        cleanupPeerAndMedia();
+        setActiveCall(null);
+      }
+    });
+
+    socket.on(
+      'webrtc:offer',
+      async (payload: { callId: string; sdp: RTCSessionDescriptionInit }) => {
+        const cur = activeCallRef.current;
+        if (!cur || cur.callId !== payload.callId) return;
+        try {
+          if (!localStreamRef.current) {
+            await acquireMicrophone();
+          }
+          const pc = pcRef.current || setupPeerConnection(cur.callId, cur.direction === 'outgoing');
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          await flushPendingIce(pc);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('webrtc:answer', {
+            callId: cur.callId,
+            sdp: { type: answer.type, sdp: answer.sdp },
+          });
+        } catch (err) {
+          const msg = mapMicErrorMessage(err);
+          setCallError(msg);
+          socket.emit('call:end', { callId: cur.callId, failed: true, reason: msg });
+        }
+      }
+    );
+
+    socket.on(
+      'webrtc:answer',
+      async (payload: { callId: string; sdp: RTCSessionDescriptionInit }) => {
+        const cur = activeCallRef.current;
+        const pc = pcRef.current;
+        if (!cur || cur.callId !== payload.callId || !pc) return;
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+          await flushPendingIce(pc);
+        } catch {
+          // Ignore duplicate/late answer
+        }
+      }
+    );
+
+    socket.on(
+      'webrtc:ice-candidate',
+      async (payload: { callId: string; candidate: RTCIceCandidateInit }) => {
+        const cur = activeCallRef.current;
+        if (!cur || cur.callId !== payload.callId || !payload.candidate) return;
+        const pc = pcRef.current;
+        if (pc && pc.remoteDescription) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          } catch {
+            // Ignore stale candidate
+          }
+        } else {
+          pendingIceRef.current.push(payload.candidate);
+        }
+      }
+    );
+
+    socket.on(
+      'call:peer-mute-state',
+      (payload: { callId: string; muted: boolean }) => {
+        const cur = activeCallRef.current;
+        if (cur && cur.callId === payload.callId) {
+          setPeerMuted(Boolean(payload.muted));
+        }
+      }
+    );
+
+    socket.on('call:renegotiate', async (payload: { callId: string }) => {
+      const cur = activeCallRef.current;
+      if (!cur || cur.callId !== payload.callId) return;
+      try {
+        if (!localStreamRef.current) {
+          await acquireMicrophone();
+        }
+        const pc = setupPeerConnection(cur.callId, true);
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: false,
+          iceRestart: true,
+        });
+        await pc.setLocalDescription(offer);
+        socket.emit('webrtc:offer', {
+          callId: cur.callId,
+          sdp: { type: offer.type, sdp: offer.sdp },
+        });
+      } catch {
+        // Ignore renegotiation error
+      }
+    });
+
+    socket.on(
+      'call:ended',
+      (payload: {
+        callId: string;
+        status: CallStatus;
+        endedReason?: string | null;
+        log?: CallLog;
+      }) => {
+        const cur = activeCallRef.current;
+        const endedLog = payload.log;
+        if (endedLog) {
+          setCallHistory((prev) => [endedLog, ...prev.filter((c) => c.id !== endedLog.id)]);
+          if (endedLog.status === 'missed' && endedLog.callee_id === currentUser.id) {
+            setMissedCallsCount((n) => n + 1);
+          }
+        }
+
+        if (!cur || cur.callId !== payload.callId) return;
+
+        cleanupPeerAndMedia();
+        playCallEndedTone(soundEnabledRef.current);
+
+        setActiveCall({
+          ...cur,
+          status: payload.status,
+          stage: 'ended',
+          endedReason: payload.endedReason || 'Call ended',
+        });
+
+        endedDismissTimerRef.current = window.setTimeout(() => {
+          setActiveCall((latest) =>
+            latest && latest.callId === payload.callId ? null : latest
+          );
+        }, 2200);
+      }
+    );
+
+    socket.on('call:history-updated', (log: CallLog) => {
+      if (!log?.id) return;
+      setCallHistory((prev) => [log, ...prev.filter((c) => c.id !== log.id)].slice(0, 60));
+    });
+
+    // Restore ringing or active call across page refresh or brief reconnect
+    socket.on(
+      'call:sync-state',
+      (payload: {
+        activeCall: {
+          callId: string;
+          callerId: string;
+          calleeId: string;
+          chatId?: string | null;
+          direction: 'incoming' | 'outgoing';
+          peer: CallParticipantInfo;
+          status: 'ringing' | 'active';
+          startedAt: string;
+          answeredAt?: string | null;
+        } | null;
+      }) => {
+        const synced = payload?.activeCall;
+        if (!synced) return;
+        const current = activeCallRef.current;
+        if (current && current.callId === synced.callId && pcRef.current) return;
+
+        if (synced.status === 'ringing') {
+          setActiveCall({
+            callId: synced.callId,
+            callerId: synced.callerId,
+            calleeId: synced.calleeId,
+            chatId: synced.chatId ?? null,
+            direction: synced.direction,
+            peer: synced.peer,
+            status: 'ringing',
+            stage: synced.direction === 'incoming' ? 'incoming_ringing' : 'outgoing_ringing',
+            startedAt: synced.startedAt,
+            answeredAt: synced.answeredAt ?? null,
+          });
+          if (synced.direction === 'incoming') {
+            startIncomingRingtone(soundEnabledRef.current);
+          } else {
+            startOutgoingRingtone(soundEnabledRef.current);
+          }
+        } else if (synced.status === 'active') {
+          // Tab reloaded during an active call: re-acquire mic & ask peer to renegotiate
+          setActiveCall({
+            callId: synced.callId,
+            callerId: synced.callerId,
+            calleeId: synced.calleeId,
+            chatId: synced.chatId ?? null,
+            direction: synced.direction,
+            peer: synced.peer,
+            status: 'active',
+            stage: 'reconnecting',
+            startedAt: synced.startedAt,
+            answeredAt: synced.answeredAt ?? null,
+          });
+          acquireMicrophone()
+            .then(() => {
+              setupPeerConnection(synced.callId, false);
+              socket.emit('call:renegotiate', { callId: synced.callId });
+            })
+            .catch((err) => {
+              const msg = mapMicErrorMessage(err);
+              setCallError(msg);
+              socket.emit('call:end', { callId: synced.callId, failed: true, reason: msg });
+            });
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      cleanupPeerAndMedia();
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [
+    acquireMicrophone,
+    cleanupPeerAndMedia,
+    currentUser?.id,
+    currentUser?.onboarding_completed,
+    flushPendingIce,
+    refreshCallHistory,
+    resolveCallAuthToken,
+    setupPeerConnection,
+  ]);
+
+  // Keep server-side block enforcement synced in real time
+  useEffect(() => {
+    if (!currentUser || !socketRef.current?.connected) return;
+    const blockedIds = blockedUsers
+      .filter((b) => b.blocker_id === currentUser.id)
+      .map((b) => b.blocked_id);
+    socketRef.current.emit('call:sync-blocks', { blockedIds });
+  }, [blockedUsers, currentUser, socketConnected]);
+
+  // Graceful handling on browser tab close
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      const cur = activeCallRef.current;
+      if (cur && cur.stage !== 'ended' && socketRef.current?.connected) {
+        if (cur.status === 'ringing' && cur.direction === 'outgoing') {
+          socketRef.current.emit('call:cancel', { callId: cur.callId });
+        } else if (cur.status === 'active') {
+          socketRef.current.emit('call:end', { callId: cur.callId, reason: 'Tab closed' });
+        }
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  const startCall = useCallback(
+    async (targetUser: UserProfile, chatId?: string | null) => {
+      setCallError(null);
+      if (!currentUser) return;
+      if (targetUser.id === currentUser.id) {
+        setCallError('You cannot place a voice call to yourself.');
+        return;
+      }
+      const isBlocked = blockedUsers.some(
+        (b) =>
+          (b.blocker_id === currentUser.id && b.blocked_id === targetUser.id) ||
+          (b.blocker_id === targetUser.id && b.blocked_id === currentUser.id)
+      );
+      if (isBlocked) {
+        setCallError('Cannot call a blocked user.');
+        return;
+      }
+      if (activeCallRef.current && activeCallRef.current.stage !== 'ended') {
+        setCallError('Finish your current call before starting a new one.');
+        return;
+      }
+      const socket = socketRef.current;
+      if (!socket || !socket.connected) {
+        setCallError('Call service is reconnecting. Please try again in a moment.');
+        return;
+      }
+
+      if (endedDismissTimerRef.current !== null) {
+        window.clearTimeout(endedDismissTimerRef.current);
+        endedDismissTimerRef.current = null;
+      }
+
+      const peer = toParticipant(targetUser);
+      setIsMinimized(false);
+      setActiveCall({
+        callId: 'pending',
+        callerId: currentUser.id,
+        calleeId: targetUser.id,
+        chatId: chatId ?? null,
+        direction: 'outgoing',
+        peer,
+        status: 'ringing',
+        stage: 'requesting_mic',
+        startedAt: new Date().toISOString(),
+      });
+
+      try {
+        await acquireMicrophone();
+      } catch (err) {
+        cleanupPeerAndMedia();
+        setActiveCall(null);
+        setCallError(mapMicErrorMessage(err));
+        return;
+      }
+
+      socket.emit(
+        'call:initiate',
+        {
+          calleeId: targetUser.id,
+          chatId: chatId ?? null,
+          calleeProfile: peer,
+        },
+        (resp: {
+          ok?: boolean;
+          error?: string;
+          call?: { callId: string; startedAt: string; callee: CallParticipantInfo };
+        }) => {
+          if (!resp?.ok || !resp.call) {
+            cleanupPeerAndMedia();
+            setActiveCall(null);
+            setCallError(resp?.error || 'Could not place the call.');
+            void refreshCallHistory();
+            return;
+          }
+
+          setActiveCall({
+            callId: resp.call.callId,
+            callerId: currentUser.id,
+            calleeId: targetUser.id,
+            chatId: chatId ?? null,
+            direction: 'outgoing',
+            peer: resp.call.callee || peer,
+            status: 'ringing',
+            stage: 'outgoing_ringing',
+            startedAt: resp.call.startedAt,
+          });
+          startOutgoingRingtone(soundEnabledRef.current);
+        }
+      );
+    },
+    [
+      acquireMicrophone,
+      blockedUsers,
+      cleanupPeerAndMedia,
+      currentUser,
+      refreshCallHistory,
+    ]
+  );
+
+  const acceptCall = useCallback(async () => {
+    const cur = activeCallRef.current;
+    const socket = socketRef.current;
+    if (!cur || !socket || cur.direction !== 'incoming' || cur.status !== 'ringing') return;
+
+    stopCallTones();
+    setCallError(null);
+    setActiveCall((prev) =>
+      prev && prev.callId === cur.callId ? { ...prev, stage: 'connecting' } : prev
+    );
+
+    try {
+      await acquireMicrophone();
+    } catch (err) {
+      const msg = mapMicErrorMessage(err);
+      setCallError(msg);
+      socket.emit('call:decline', { callId: cur.callId });
+      cleanupPeerAndMedia();
+      setActiveCall(null);
+      return;
+    }
+
+    setupPeerConnection(cur.callId, false);
+
+    socket.emit(
+      'call:accept',
+      { callId: cur.callId },
+      (resp: { ok?: boolean; error?: string; answeredAt?: string }) => {
+        if (!resp?.ok) {
+          cleanupPeerAndMedia();
+          setActiveCall(null);
+          setCallError(resp?.error || 'Could not answer call.');
+          return;
+        }
+        setActiveCall((prev) =>
+          prev && prev.callId === cur.callId
+            ? {
+                ...prev,
+                status: 'active',
+                stage: 'connecting',
+                answeredAt: resp.answeredAt || new Date().toISOString(),
+              }
+            : prev
+        );
+      }
+    );
+  }, [acquireMicrophone, cleanupPeerAndMedia, setupPeerConnection]);
+
+  const declineCall = useCallback(() => {
+    const cur = activeCallRef.current;
+    if (!cur || cur.direction !== 'incoming') return;
+    socketRef.current?.emit('call:decline', { callId: cur.callId });
+    cleanupPeerAndMedia();
+    setActiveCall(null);
+  }, [cleanupPeerAndMedia]);
+
+  const cancelCall = useCallback(() => {
+    const cur = activeCallRef.current;
+    if (!cur) return;
+    if (cur.callId !== 'pending') {
+      socketRef.current?.emit('call:cancel', { callId: cur.callId });
+    }
+    cleanupPeerAndMedia();
+    setActiveCall(null);
+  }, [cleanupPeerAndMedia]);
+
+  const endCall = useCallback(() => {
+    const cur = activeCallRef.current;
+    if (!cur) return;
+    if (cur.status === 'ringing' && cur.direction === 'outgoing') {
+      if (cur.callId !== 'pending') {
+        socketRef.current?.emit('call:cancel', { callId: cur.callId });
+      }
+    } else if (cur.status === 'ringing' && cur.direction === 'incoming') {
+      socketRef.current?.emit('call:decline', { callId: cur.callId });
+    } else if (cur.callId !== 'pending') {
+      socketRef.current?.emit('call:end', { callId: cur.callId });
+    }
+    cleanupPeerAndMedia();
+    setActiveCall(null);
+  }, [cleanupPeerAndMedia]);
+
+  const toggleMute = useCallback(() => {
+    const stream = localStreamRef.current;
+    const cur = activeCallRef.current;
+    if (!stream || !cur) return;
+    const nextMuted = !isMuted;
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = !nextMuted;
+    });
+    setIsMuted(nextMuted);
+    socketRef.current?.emit('call:mute-state', {
+      callId: cur.callId,
+      muted: nextMuted,
+    });
+  }, [isMuted]);
+
+  const value: CallContextValue = {
+    activeCall,
+    callError,
+    clearCallError,
+    isMuted,
+    peerMuted,
+    isMinimized,
+    setIsMinimized,
+    durationSec,
+    localAudioLevel,
+    remoteAudioLevel,
+    speakerSupported,
+    audioOutputs,
+    selectedAudioOutputId,
+    setAudioOutputDevice,
+    socketConnected,
+    callOnlineUserIds,
+    callHistory,
+    missedCallsCount,
+    clearMissedBadge,
+    refreshCallHistory,
+    startCall,
+    acceptCall,
+    declineCall,
+    cancelCall,
+    endCall,
+    toggleMute,
+    remoteAudioRef,
+  };
+
+  return (
+    <CallContext.Provider value={value}>
+      {children}
+      {/* Persistent audio element required for WebRTC remote playback across minimized/fullscreen views and iOS Safari */}
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+    </CallContext.Provider>
+  );
+}
+
+export function useCall(): CallContextValue {
+  const ctx = useContext(CallContext);
+  if (!ctx) {
+    throw new Error('useCall must be used inside CallProvider');
+  }
+  return ctx;
+}

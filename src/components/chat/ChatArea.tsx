@@ -18,6 +18,7 @@ import {
   Music2,
   Palette,
   PanelLeft,
+  Phone,
   Pin,
   Plus,
   Search,
@@ -27,8 +28,16 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useCall } from '../../contexts/CallContext';
 import { CHAT_THEMES } from '../../lib/constants';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import {
+  getAvatarReactionMood,
+  getTagReactionText,
+  isAvatarReactionKey,
+  isTagReactionKey,
+  loadCustomAvatarConfig,
+} from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { getChatStreakStatus } from '../../services/streakService';
 import { Chat, GameData, Message, PollData } from '../../types';
@@ -37,7 +46,7 @@ import { GameArenaModal } from '../games/GameArenaModal';
 import { CreatePollModal } from './CreatePollModal';
 import { DoodleModal } from './DoodleModal';
 import { EphemeralViewModal } from './EphemeralViewModal';
-import { ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
+import { ExpressiveDrawerTab, ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { LiveThemeBackground } from './LiveThemeBackground';
 import { MessageBubble } from './MessageBubble';
@@ -106,9 +115,11 @@ export function ChatArea({
     setSidebarCollapsed,
     showChatDetails,
     setShowChatDetails,
+    blockedUsers,
     lastStreakCelebration,
     clearStreakCelebration,
   } = useApp();
+  const { startCall, activeCall } = useCall();
 
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
@@ -117,7 +128,7 @@ export function ChatArea({
 
   // Expressive tools & modals
   const [showDrawer, setShowDrawer] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'emoji' | 'gifs' | 'music' | 'games'>('emoji');
+  const [drawerTab, setDrawerTab] = useState<ExpressiveDrawerTab>('emoji');
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [showPollModal, setShowPollModal] = useState(false);
@@ -161,7 +172,10 @@ export function ChatArea({
 
   const messages = messagesByChat[chat.id] || [];
   const hasMore = Boolean(hasMoreMessagesByChat[chat.id]);
-  const theme = CHAT_THEMES.find((t) => t.id === chat.theme_id) || CHAT_THEMES[10];
+  const theme =
+    CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
+    CHAT_THEMES.find((t) => t.id === 'y-signature') ||
+    CHAT_THEMES[0];
 
   useEffect(() => {
     setPunchBoardMode(chat.theme_id === 'punch-board');
@@ -275,17 +289,26 @@ export function ChatArea({
   }, [lastStreakCelebration, chat.id, clearStreakCelebration]);
 
   const triggerReactionBurst = (emoji: string) => {
+    const isAvatarReact = isAvatarReactionKey(emoji);
+    const isTagReact = isTagReactionKey(emoji);
+    const avatarMood = isAvatarReact ? getAvatarReactionMood(emoji) : null;
+    const avatarCfg = isAvatarReact ? loadCustomAvatarConfig(currentUser.id) : undefined;
+    const tagLabel = isTagReact ? getTagReactionText(emoji) : undefined;
+    const displayEmoji = avatarMood ? avatarMood.emoji : isTagReact ? '✨' : emoji;
+
     const newParticles: BurstParticle[] = Array.from({ length: 12 }, (_, idx) => {
       const scale = 0.72 + Math.random() * 0.56;
       return {
         id: `${Date.now()}_${idx}`,
-        emoji,
+        emoji: displayEmoji,
         leftPct: 14 + Math.random() * 72,
         delayMs: idx * 48,
         scale,
         swayPx: Math.round((Math.random() - 0.5) * 52),
         rotDeg: Math.round((Math.random() - 0.5) * 44),
         blur: scale < 0.9,
+        avatarConfig: isAvatarReact && idx % 2 === 0 ? avatarCfg : undefined,
+        tagLabel: isTagReact && idx % 2 === 0 ? tagLabel : undefined,
       };
     });
     setBurstParticles((prev) => [...prev, ...newParticles]);
@@ -512,6 +535,25 @@ export function ChatArea({
               <Hourglass className="w-3 h-3 text-amber-300" />
             )}
           </button>
+
+          {!chat.is_group &&
+            otherUser &&
+            !blockedUsers.some(
+              (b) =>
+                (b.blocker_id === currentUser.id && b.blocked_id === otherUser.id) ||
+                (b.blocker_id === otherUser.id && b.blocked_id === currentUser.id)
+            ) && (
+              <button
+                type="button"
+                onClick={() => void startCall(otherUser, chat.id)}
+                disabled={Boolean(activeCall && activeCall.stage !== 'ended')}
+                title={`Voice call ${title}`}
+                aria-label={`Voice call ${title}`}
+                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/15 disabled:opacity-40 active:scale-95 transition-all"
+              >
+                <Phone className="w-4 h-4" />
+              </button>
+            )}
 
           {theme.id === 'punch-board' && (
             <button
@@ -820,11 +862,13 @@ export function ChatArea({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Expressive Media Drawer (4 tabs: Emoji, GIFs/Stickers, Music, Games) */}
+      {/* Expressive Media Drawer (Emoji, Avatar Stickers, GIFs, Music, Games) */}
       <div className="relative z-20">
         <ExpressiveMediaDrawer
           isOpen={showDrawer}
           initialTab={drawerTab}
+          currentUserId={currentUser.id}
+          currentUserAvatarUrl={currentUser.avatar_url}
           onClose={() => setShowDrawer(false)}
           onSelectEmoji={(emoji) => setText((prev) => prev + emoji)}
           onSelectGif={async (item, kind) => {
@@ -834,6 +878,28 @@ export function ChatArea({
               type: kind,
               mediaUrl: item.gifUrl,
             });
+          }}
+          onSendCustomSticker={async (blob) => {
+            setUploadingImage(true);
+            setUploadError('');
+            try {
+              const file = new File([blob], `avatar-sticker-${Date.now()}.png`, {
+                type: 'image/png',
+              });
+              const url = await uploadImageToCloudinary(file);
+              await sendMessage({
+                chatId: chat.id,
+                text: '',
+                type: 'sticker',
+                mediaUrl: url,
+              });
+            } catch (err) {
+              setUploadError(
+                err instanceof Error ? err.message : 'Sticker upload failed. Please try again.'
+              );
+            } finally {
+              setUploadingImage(false);
+            }
           }}
           onSelectMusic={async (track) => {
             await sendMessage({
@@ -919,7 +985,7 @@ export function ChatArea({
 
         {/* Composer Tools Popover */}
         {showToolsMenu && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-8 sm:gap-2 sm:overflow-visible p-2 rounded-2xl bg-[#11121A] border border-white/10">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 lg:grid-cols-9 sm:gap-2 sm:overflow-visible p-2 rounded-2xl bg-[#11121A] border border-white/10">
             <button
               type="button"
               disabled={uploadingImage}
@@ -935,6 +1001,18 @@ export function ChatArea({
                 <ImagePlus className="w-4 h-4 text-pink-400" />
               )}
               <span>Photo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setDrawerTab('avatar');
+                setShowDrawer(true);
+              }}
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4 text-fuchsia-400" />
+              <span>Avatar</span>
             </button>
             <button
               type="button"
@@ -1179,6 +1257,7 @@ export function ChatArea({
       <ReactionWheelOverlay
         message={reactionTarget}
         isMine={reactionTarget?.sender_id === currentUser.id}
+        currentUserId={currentUser.id}
         onClose={() => setReactionTarget(null)}
         onReact={(emoji) => {
           if (reactionTarget) {

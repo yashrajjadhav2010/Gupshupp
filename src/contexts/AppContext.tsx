@@ -247,20 +247,36 @@ function loadInitialPreviewState(): StoredPreviewState {
   };
 }
 
+function resolvePreviewUserId(users: UserProfile[]): string {
+  try {
+    const param = new URLSearchParams(window.location.search).get('previewUser')?.trim();
+    if (param && users.some((u) => u.id === param)) {
+      return param;
+    }
+  } catch {
+    // Ignore URL errors
+  }
+  return PREVIEW_ME_ID;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const isPreviewMode = !isClerkConfigured || !isSupabaseConfigured;
   const initialPreview = useMemo(
     () => (isPreviewMode ? loadInitialPreviewState() : null),
     [isPreviewMode]
   );
+  const resolvedPreviewId = useMemo(
+    () => (isPreviewMode && initialPreview ? resolvePreviewUserId(initialPreview.users) : PREVIEW_ME_ID),
+    [initialPreview, isPreviewMode]
+  );
 
   const [previewOnboarding, setPreviewOnboarding] = useState(false);
   const [authUserId, setAuthUserId] = useState<string | null>(
-    isPreviewMode ? PREVIEW_ME_ID : null
+    isPreviewMode ? resolvedPreviewId : null
   );
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(
     isPreviewMode
-      ? initialPreview!.users.find((u) => u.id === PREVIEW_ME_ID) || PREVIEW_USERS[0]
+      ? initialPreview!.users.find((u) => u.id === resolvedPreviewId) || PREVIEW_USERS[0]
       : null
   );
   const [loadingProfile, setLoadingProfile] = useState(false);
@@ -269,7 +285,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [users, setUsers] = useState<UserProfile[]>(initialPreview?.users || []);
   const [chats, setChats] = useState<Chat[]>(initialPreview?.chats || []);
   const [activeChatId, setActiveChatId] = useState<string | null>(
-    isPreviewMode ? 'chat_zara' : null
+    isPreviewMode
+      ? resolvedPreviewId === PREVIEW_ME_ID
+        ? 'chat_zara'
+        : initialPreview!.chats.find((c) => c.participants.includes(resolvedPreviewId))?.id || null
+      : null
   );
   const [activeTab, setActiveTab] = useState<AppTab>('chats');
   const [chatFilter, setChatFilter] = useState<ChatFilterTab>('All');

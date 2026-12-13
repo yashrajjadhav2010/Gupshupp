@@ -1,17 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
-import { Gamepad2, Music2, Smile, Sticker, X } from 'lucide-react';
+import { Gamepad2, Music2, Smile, Sparkles, Sticker, X } from 'lucide-react';
 import { GameType, MusicTrack } from '../../types';
 import { GiphyItem } from '../../services/giphyService';
+import { AvatarStickerStudio } from './AvatarStickerStudio';
 import { GifPicker } from './GifPicker';
 import { MusicPickerContent } from './MusicPickerModal';
 
+export type ExpressiveDrawerTab = 'emoji' | 'avatar' | 'gifs' | 'music' | 'games';
+
 interface ExpressiveMediaDrawerProps {
   isOpen: boolean;
-  initialTab?: 'emoji' | 'gifs' | 'music' | 'games';
+  initialTab?: ExpressiveDrawerTab;
+  currentUserId: string;
+  currentUserAvatarUrl?: string | null;
   onClose: () => void;
   onSelectEmoji: (emoji: string) => void;
   onSelectGif: (item: GiphyItem, kind: 'gif' | 'sticker') => void;
+  onSendCustomSticker: (blob: Blob) => Promise<void>;
   onSelectMusic: (track: MusicTrack) => void;
   onStartGame: (gameType: GameType) => void;
 }
@@ -19,13 +25,16 @@ interface ExpressiveMediaDrawerProps {
 export function ExpressiveMediaDrawer({
   isOpen,
   initialTab = 'emoji',
+  currentUserId,
+  currentUserAvatarUrl,
   onClose,
   onSelectEmoji,
   onSelectGif,
+  onSendCustomSticker,
   onSelectMusic,
   onStartGame,
 }: ExpressiveMediaDrawerProps) {
-  const [tab, setTab] = useState<'emoji' | 'gifs' | 'music' | 'games'>(initialTab);
+  const [tab, setTab] = useState<ExpressiveDrawerTab>(initialTab);
   const [gifSubMode, setGifSubMode] = useState<'gifs' | 'stickers'>('gifs');
 
   useEffect(() => {
@@ -55,6 +64,16 @@ export function ExpressiveMediaDrawer({
           >
             <Smile className="w-3.5 h-3.5" />
             <span>Emojis</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('avatar')}
+            className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              tab === 'avatar' ? 'bg-fuchsia-600 text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Avatar</span>
           </button>
           <button
             type="button"
@@ -114,30 +133,51 @@ export function ExpressiveMediaDrawer({
           </div>
         )}
 
+        {tab === 'avatar' && (
+          <AvatarStickerStudio
+            userId={currentUserId}
+            userPhotoUrl={currentUserAvatarUrl}
+            onSendStickerBlob={async (blob) => {
+              await onSendCustomSticker(blob);
+              onClose();
+            }}
+          />
+        )}
+
         {tab === 'gifs' && (
           <div className="h-full flex flex-col gap-2">
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setGifSubMode('gifs')}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-semibold ${
+                    gifSubMode === 'gifs'
+                      ? 'bg-fuchsia-600 text-white'
+                      : 'bg-white/5 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  GIFs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGifSubMode('stickers')}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-semibold ${
+                    gifSubMode === 'stickers'
+                      ? 'bg-fuchsia-600 text-white'
+                      : 'bg-white/5 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Stickers
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setGifSubMode('gifs')}
-                className={`px-3 py-1 rounded-lg text-[11px] font-semibold ${
-                  gifSubMode === 'gifs'
-                    ? 'bg-fuchsia-600 text-white'
-                    : 'bg-white/5 text-zinc-400 hover:text-white'
-                }`}
+                onClick={() => setTab('avatar')}
+                className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/30 text-[11px] font-semibold text-fuchsia-300 flex items-center gap-1 whitespace-nowrap"
               >
-                GIFs
-              </button>
-              <button
-                type="button"
-                onClick={() => setGifSubMode('stickers')}
-                className={`px-3 py-1 rounded-lg text-[11px] font-semibold ${
-                  gifSubMode === 'stickers'
-                    ? 'bg-fuchsia-600 text-white'
-                    : 'bg-white/5 text-zinc-400 hover:text-white'
-                }`}
-              >
-                Stickers
+                <Sparkles className="w-3 h-3" />
+                <span>Custom Avatar Stickers</span>
               </button>
             </div>
             <div className="flex-1 min-h-0">

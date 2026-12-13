@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Lock,
   Palette,
+  Phone,
   Pin,
   Shield,
   Tag,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useCall } from '../../contexts/CallContext';
 import { CHAT_THEMES } from '../../lib/constants';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { formatStreakPromptText, getChatStreakStatus } from '../../services/streakService';
@@ -48,6 +50,7 @@ export function DesktopChatDetails({
     toggleBlockUser,
     blockedUsers,
   } = useApp();
+  const { startCall, activeCall } = useCall();
 
   const [addingMember, setAddingMember] = useState(false);
   const [editingNicknameFor, setEditingNicknameFor] = useState<string | null>(null);
@@ -58,7 +61,10 @@ export function DesktopChatDetails({
   const isPinned = chat.pinned_by?.includes(currentUser.id);
   const isLocked = chat.locked_by?.includes(currentUser.id);
   const isAdmin = chat.admins?.includes(currentUser.id);
-  const theme = CHAT_THEMES.find((t) => t.id === chat.theme_id) || CHAT_THEMES[10];
+  const theme =
+    CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
+    CHAT_THEMES.find((t) => t.id === 'y-signature') ||
+    CHAT_THEMES[0];
   const streakStatus = getChatStreakStatus(chat, currentUser.id);
   const streakPrompt = formatStreakPromptText(streakStatus, chat, currentUser.id, usersById);
 
@@ -139,13 +145,26 @@ export function DesktopChatDetails({
             </p>
           </div>
           {!chat.is_group && otherUser && (
-            <button
-              type="button"
-              onClick={() => onViewProfile(otherUser.id)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-xs font-semibold text-white transition-all"
-            >
-              View Full Profile
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onViewProfile(otherUser.id)}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-xs font-semibold text-white transition-all"
+              >
+                View Full Profile
+              </button>
+              {!isBlocked && (
+                <button
+                  type="button"
+                  onClick={() => void startCall(otherUser, chat.id)}
+                  disabled={Boolean(activeCall && activeCall.stage !== 'ended')}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 active:scale-95 disabled:opacity-40 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 transition-all"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Call</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 

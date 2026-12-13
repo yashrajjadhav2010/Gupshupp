@@ -6,6 +6,7 @@ import {
   Hourglass,
   Inbox,
   Lock,
+  Phone,
   Pin,
   Search,
   ShieldCheck,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useCall } from '../../contexts/CallContext';
 import { ChatFilterTab } from '../../types';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { getChatStreakStatus } from '../../services/streakService';
@@ -28,6 +30,7 @@ interface SidebarProps {
   onOpenNewGroup: () => void;
   onOpenRequests: () => void;
   onOpenNotifications: () => void;
+  onOpenCallHistory: () => void;
   onOpenBlinkCreator: () => void;
   onOpenBlinkViewer: (authorId: string) => void;
   onOpenLockedVault: (alreadyVerified?: boolean, targetChatId?: string) => void;
@@ -50,6 +53,7 @@ export function Sidebar({
   onOpenNewGroup,
   onOpenRequests,
   onOpenNotifications,
+  onOpenCallHistory,
   onOpenBlinkCreator,
   onOpenBlinkViewer,
   onOpenLockedVault,
@@ -75,6 +79,7 @@ export function Sidebar({
     setActiveTab,
     vaultUnlocked,
   } = useApp();
+  const { missedCallsCount } = useCall();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [vaultTriggered, setVaultTriggered] = useState(false);
@@ -191,6 +196,18 @@ export function Sidebar({
               <ShieldCheck className="w-4 h-4" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={onOpenCallHistory}
+            title="Voice Calls & History"
+            aria-label="Voice Calls & History"
+            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-emerald-500/15 text-zinc-300 hover:text-emerald-300 active:scale-95 transition-all"
+          >
+            <Phone className="w-4 h-4" />
+            {missedCallsCount > 0 && (
+              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500" />
+            )}
+          </button>
           <button
             type="button"
             onClick={onOpenNotifications}

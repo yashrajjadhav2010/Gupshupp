@@ -2,14 +2,95 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
+import {defineConfig, Plugin} from 'vite';
+import {VitePWA, VitePWAOptions} from 'vite-plugin-pwa';
+
+const pwaManifest: VitePWAOptions['manifest'] = {
+  id: '/',
+  name: 'GupShup',
+  short_name: 'GupShup',
+  description:
+    'GupShup — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience.',
+  theme_color: '#05030A',
+  background_color: '#05030A',
+  display: 'standalone',
+  start_url: '/',
+  scope: '/',
+  icons: [
+    {
+      src: '/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
+};
+
+function pwaSafeDevPlugin(hmrEnabled: boolean): Plugin {
+  return {
+    name: 'pwa-safe-dev',
+    apply: 'serve',
+    configureServer(server) {
+      if (!hmrEnabled) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url === '/manifest.webmanifest') {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'application/manifest+json');
+            res.end(JSON.stringify(pwaManifest, null, 2));
+            return;
+          }
+          next();
+        });
+      }
+    },
+    transformIndexHtml(html) {
+      if (!hmrEnabled && !html.includes('manifest.webmanifest')) {
+        return html.replace(
+          '</head>',
+          '    <link rel="manifest" href="/manifest.webmanifest" />\n  </head>',
+        );
+      }
+      return html;
+    },
+    transform(code, id) {
+      if (
+        id.includes('pwa-entry-point-loaded') &&
+        code.includes('import.meta.hot.send')
+      ) {
+        return code.replace(
+          /import\.meta\.hot\.send\(([^)]+)\);?/g,
+          `if (import.meta.hot) {
+            import.meta.hot.on('vite:ws:connect', () => {
+              Promise.resolve(import.meta.hot?.send($1)).catch(() => {});
+            });
+          }`,
+        );
+      }
+      return null;
+    },
+  };
+}
 
 export default defineConfig(() => {
+  const hmrEnabled = process.env.DISABLE_HMR !== 'true';
+
   return {
     plugins: [
       react(),
       tailwindcss(),
+      pwaSafeDevPlugin(hmrEnabled),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
@@ -19,38 +100,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
         ],
-        manifest: {
-          id: '/',
-          name: 'GupShup',
-          short_name: 'GupShup',
-          description:
-            'GupShup — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience.',
-          theme_color: '#05030A',
-          background_color: '#05030A',
-          display: 'standalone',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: pwaManifest,
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
@@ -87,7 +137,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: hmrEnabled,
           type: 'module',
         },
       }),

@@ -1,12 +1,50 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
-import { Copy, Forward, Pencil, Pin, Plus, Reply, Trash2, X } from 'lucide-react';
+import {
+  Copy,
+  Forward,
+  Pencil,
+  Pin,
+  Plus,
+  Reply,
+  RotateCcw,
+  Sparkles,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { QUICK_REACTION_EMOJIS } from '../../lib/constants';
+import {
+  AVATAR_REACTION_MOODS,
+  AvatarStickerPreset,
+  getTagReactionText,
+  isAvatarReactionKey,
+  isTagReactionKey,
+  loadCustomAvatarConfig,
+  loadCustomQuickReactions,
+  saveCustomQuickReactions,
+} from '../../services/avatarStickerService';
 import { Message } from '../../types';
+import { CustomAvatarSvg } from './AvatarStickerStudio';
+
+const MOOD_TO_EXPRESSION: Record<
+  string,
+  { eye: AvatarStickerPreset['eyeStyle']; mouth: AvatarStickerPreset['mouthStyle'] }
+> = {
+  love: { eye: 'heart', mouth: 'smile' },
+  laugh: { eye: 'laugh', mouth: 'laugh' },
+  fire: { eye: 'happy', mouth: 'grin' },
+  shock: { eye: 'shock', mouth: 'o' },
+  sad: { eye: 'sleepy', mouth: 'o' },
+  crown: { eye: 'wink', mouth: 'smirk' },
+  skull: { eye: 'laugh', mouth: 'laugh' },
+  vibe: { eye: 'cool', mouth: 'cat' },
+};
 
 interface ReactionWheelOverlayProps {
   message: Message | null;
   isMine: boolean;
+  currentUserId: string;
   onClose: () => void;
   onReact: (emoji: string) => void;
   onReply: () => void;
@@ -20,6 +58,7 @@ interface ReactionWheelOverlayProps {
 export function ReactionWheelOverlay({
   message,
   isMine,
+  currentUserId,
   onClose,
   onReact,
   onReply,
@@ -30,7 +69,44 @@ export function ReactionWheelOverlay({
   onDelete,
 }: ReactionWheelOverlayProps) {
   const [showFullPicker, setShowFullPicker] = useState(false);
+  const [customTagInput, setCustomTagInput] = useState('');
+  const [pinNewToQuickBar, setPinNewToQuickBar] = useState(true);
+  const [quickItems, setQuickItems] = useState<string[]>(() =>
+    loadCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS)
+  );
+
+  useEffect(() => {
+    setQuickItems(loadCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS));
+    setCustomTagInput('');
+    setShowFullPicker(false);
+  }, [currentUserId, message?.id]);
+
   if (!message) return null;
+
+  const avatarConfig = loadCustomAvatarConfig(currentUserId);
+
+  const addQuickBarItem = (key: string) => {
+    setQuickItems((prev) => {
+      const next = [key, ...prev.filter((item) => item !== key)].slice(0, 8);
+      saveCustomQuickReactions(currentUserId, next);
+      return next;
+    });
+  };
+
+  const resetQuickBar = () => {
+    saveCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS);
+    setQuickItems(QUICK_REACTION_EMOJIS);
+  };
+
+  const handleCustomTagSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = customTagInput.trim().toUpperCase().slice(0, 8);
+    if (!clean) return;
+    const key = `tag:${clean}`;
+    if (pinNewToQuickBar) addQuickBarItem(key);
+    onReact(key);
+    onClose();
+  };
 
   return (
     <div
@@ -39,48 +115,149 @@ export function ReactionWheelOverlay({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-sm bg-[#0f1018] sm:bg-transparent border-t sm:border-t-0 border-white/10 rounded-t-3xl sm:rounded-none px-3 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 space-y-2.5 sm:space-y-3"
+        className="w-full sm:max-w-sm bg-[#0f1018] sm:bg-transparent border-t sm:border-t-0 border-white/10 rounded-t-3xl sm:rounded-none px-3 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-0 space-y-2.5 max-h-[88dvh] overflow-y-auto no-scrollbar"
       >
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-1" />
 
-        {/* Quick Emoji Wheel */}
-        <div className="flex items-center justify-between gap-1 px-2.5 py-2 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl">
-          {QUICK_REACTION_EMOJIS.map((emoji) => (
+        {/* Customizable Quick Reactions Bar */}
+        <div className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl overflow-x-auto no-scrollbar">
+          {quickItems.map((key) => (
             <button
-              key={emoji}
+              key={key}
               type="button"
               onClick={() => {
-                onReact(emoji);
+                onReact(key);
                 onClose();
               }}
-              className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-white/10 text-xl flex items-center justify-center active:scale-90 sm:hover:scale-125 transition-transform"
+              className={`min-h-[40px] rounded-xl hover:bg-white/10 flex items-center justify-center active:scale-90 sm:hover:scale-110 transition-transform shrink-0 ${
+                isTagReactionKey(key)
+                  ? 'px-2 text-[10px] font-black tracking-wide text-fuchsia-200 bg-fuchsia-500/20 border border-fuchsia-400/35'
+                  : 'min-w-[38px] text-xl'
+              }`}
             >
-              {emoji}
+              {isTagReactionKey(key) ? (
+                <span>{getTagReactionText(key)}</span>
+              ) : isAvatarReactionKey(key) ? (
+                <span className="text-base">
+                  {AVATAR_REACTION_MOODS.find((m) => `avatar:${m.id}` === key)?.emoji || '😎'}
+                </span>
+              ) : (
+                key
+              )}
             </button>
           ))}
           <button
             type="button"
             onClick={() => setShowFullPicker((s) => !s)}
-            aria-label={showFullPicker ? 'Hide emoji picker' : 'More emojis'}
-            className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform"
+            aria-label={showFullPicker ? 'Hide customizer' : 'More emojis & custom reaction'}
+            className="min-w-[38px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-zinc-200 flex items-center justify-center active:scale-95 transition-transform shrink-0"
           >
             {showFullPicker ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
           </button>
         </div>
 
+        {/* Avatar Reactions Strip */}
+        <div className="px-2.5 py-2 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-400 px-0.5">
+            <span className="flex items-center gap-1 text-fuchsia-300">
+              <Sparkles className="w-3 h-3" />
+              <span>Avatar Reactions</span>
+            </span>
+            <span className="text-[10px] text-zinc-500">Tap to react as your avatar</span>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {AVATAR_REACTION_MOODS.map((mood) => {
+              const expr = MOOD_TO_EXPRESSION[mood.id] || { eye: 'happy', mouth: 'smile' };
+              return (
+                <button
+                  key={mood.id}
+                  type="button"
+                  title={`React: ${mood.label}`}
+                  onClick={() => {
+                    onReact(`avatar:${mood.id}`);
+                    onClose();
+                  }}
+                  className="group relative min-w-[44px] min-h-[44px] p-1 rounded-xl bg-white/[0.04] hover:bg-fuchsia-500/20 border border-white/10 hover:border-fuchsia-400/50 flex flex-col items-center justify-center active:scale-90 transition-all shrink-0"
+                >
+                  <CustomAvatarSvg
+                    config={avatarConfig}
+                    eyeStyle={expr.eye}
+                    mouthStyle={expr.mouth}
+                    size={32}
+                    className="rounded-full"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 text-xs leading-none drop-shadow">
+                    {mood.emoji}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {showFullPicker && (
-          <div className="h-[280px] sm:h-[320px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl">
-            <EmojiPicker
-              theme={Theme.DARK}
-              emojiStyle={EmojiStyle.NATIVE}
-              previewConfig={{ showPreview: false }}
-              width="100%"
-              height="100%"
-              onEmojiClick={(data: EmojiClickData) => {
-                onReact(data.emoji);
-                onClose();
-              }}
-            />
+          <div className="space-y-2.5">
+            {/* Custom Word / Tag Reaction Creator + Pin Option */}
+            <form
+              onSubmit={handleCustomTagSubmit}
+              className="p-2.5 rounded-2xl bg-[#151721] border border-white/15 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-fuchsia-400" />
+                  <span>Custom Reaction Tag</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={resetQuickBar}
+                  className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Bar</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={customTagInput}
+                  maxLength={8}
+                  onChange={(e) => setCustomTagInput(e.target.value)}
+                  placeholder="SLAY, REAL, OMG..."
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#0c0e14] border border-white/10 focus:border-fuchsia-500 text-xs font-bold uppercase text-white placeholder:text-zinc-500 placeholder:normal-case focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!customTagInput.trim()}
+                  className="min-h-[34px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-xs font-bold text-white disabled:opacity-40 shrink-0"
+                >
+                  Send
+                </button>
+              </div>
+              <label className="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={pinNewToQuickBar}
+                  onChange={(e) => setPinNewToQuickBar(e.target.checked)}
+                  className="accent-fuchsia-500 rounded"
+                />
+                <span>Pin chosen emoji or tag to my quick bar</span>
+              </label>
+            </form>
+
+            <div className="h-[250px] sm:h-[290px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl">
+              <EmojiPicker
+                theme={Theme.DARK}
+                emojiStyle={EmojiStyle.NATIVE}
+                previewConfig={{ showPreview: false }}
+                width="100%"
+                height="100%"
+                onEmojiClick={(data: EmojiClickData) => {
+                  if (pinNewToQuickBar) addQuickBarItem(data.emoji);
+                  onReact(data.emoji);
+                  onClose();
+                }}
+              />
+            </div>
           </div>
         )}
 

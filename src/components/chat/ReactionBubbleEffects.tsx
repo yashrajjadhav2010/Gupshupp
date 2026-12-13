@@ -1,4 +1,9 @@
 import React, { useId } from 'react';
+import {
+  getAvatarReactionMood,
+  isAvatarReactionKey,
+  isTagReactionKey,
+} from '../../services/avatarStickerService';
 
 export type ReactionEffectKind =
   | 'fire'
@@ -33,6 +38,15 @@ export function resolveReactionEffect(
 
   const emojis = entries.map(([e]) => e);
   const topEmoji = emojis[0];
+
+  if (isAvatarReactionKey(topEmoji)) {
+    const mood = getAvatarReactionMood(topEmoji);
+    if (mood) return { kind: mood.effectKind, emoji: mood.emoji };
+  }
+  if (isTagReactionKey(topEmoji)) {
+    return { kind: 'custom', emoji: topEmoji };
+  }
+
   const matchSet = (set: Set<string>) => emojis.find((e) => set.has(e));
 
   const fire = matchSet(FIRE_EMOJIS);

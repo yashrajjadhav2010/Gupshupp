@@ -15,6 +15,15 @@ import {
 } from 'lucide-react';
 import { ChatTheme, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import {
+  getAvatarReactionMood,
+  getDefaultAvatarConfig,
+  getTagReactionText,
+  isAvatarReactionKey,
+  isTagReactionKey,
+  loadCustomAvatarConfig,
+} from '../../services/avatarStickerService';
+import { CustomAvatarSvg } from './AvatarStickerStudio';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
@@ -431,7 +440,9 @@ export function MessageBubble({
                   alt={message.type}
                   referrerPolicy="no-referrer"
                   className={`${
-                    message.type === 'sticker' ? 'w-32 h-32 object-contain' : 'max-h-60 rounded-xl object-cover'
+                    message.type === 'sticker'
+                      ? 'w-36 h-36 sm:w-40 sm:h-40 object-contain drop-shadow-[0_10px_20px_rgba(0,0,0,0.45)]'
+                      : 'max-h-60 rounded-xl object-cover'
                   }`}
                 />
                 {message.text && <p className="text-xs pt-1">{message.text}</p>}
@@ -518,19 +529,67 @@ export function MessageBubble({
           <div className="flex flex-wrap gap-1 mt-1 px-1">
             {reactionEntries.map(([emoji, userIds]) => {
               const reacted = userIds.includes(currentUserId);
+              const isAvatarReact = isAvatarReactionKey(emoji);
+              const isTagReact = isTagReactionKey(emoji);
+              const avatarMood = isAvatarReact ? getAvatarReactionMood(emoji) : null;
+
               return (
                 <button
                   key={emoji}
                   type="button"
                   onClick={() => onToggleReaction(message, emoji)}
-                  className={`px-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 border backdrop-blur-md active:scale-90 hover:scale-105 transition-all duration-150 ${
+                  className={`px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border backdrop-blur-md active:scale-90 hover:scale-105 transition-all duration-150 ${
                     reacted
                       ? 'bg-violet-600/35 border-fuchsia-400/55 text-white shadow-[0_2px_10px_rgba(192,38,211,0.28)]'
                       : 'bg-[#151721]/90 border-white/10 text-zinc-300 hover:bg-white/10'
                   }`}
                 >
-                  <span>{emoji}</span>
-                  <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                  {isAvatarReact ? (
+                    <>
+                      <span className="flex items-center -space-x-1.5">
+                        {userIds.slice(0, 3).map((uid) => {
+                          const reactor = usersById[uid];
+                          const useCustomVector = uid === currentUserId || !reactor?.avatar_url;
+                          const cfg =
+                            uid === currentUserId
+                              ? loadCustomAvatarConfig(uid)
+                              : getDefaultAvatarConfig(uid);
+                          return useCustomVector ? (
+                            <span
+                              key={uid}
+                              className="w-4 h-4 rounded-full overflow-hidden ring-1 ring-[#151721] inline-flex items-center justify-center bg-zinc-900"
+                            >
+                              <CustomAvatarSvg config={cfg} size={16} className="rounded-full" />
+                            </span>
+                          ) : (
+                            <img
+                              key={uid}
+                              src={reactor.avatar_url}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-4 h-4 rounded-full object-cover ring-1 ring-[#151721]"
+                            />
+                          );
+                        })}
+                      </span>
+                      <span className="text-xs leading-none">{avatarMood?.emoji || '😎'}</span>
+                      {userIds.length > 1 && (
+                        <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                      )}
+                    </>
+                  ) : isTagReact ? (
+                    <>
+                      <span className="font-black tracking-wide text-[10px] text-fuchsia-200">
+                        {getTagReactionText(emoji)}
+                      </span>
+                      <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{emoji}</span>
+                      <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                    </>
+                  )}
                 </button>
               );
             })}

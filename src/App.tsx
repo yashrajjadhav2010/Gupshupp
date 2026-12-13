@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClerkProvider, useClerk, useUser } from '@clerk/react';
+import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react';
 import { Loader2, X } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
 import { StoryViewerModal } from './components/blinks/StoryViewerModal';
+import { CallHistoryModal } from './components/calls/CallHistoryModal';
+import { CallOverlayModal } from './components/calls/CallOverlayModal';
 import { ChatArea } from './components/chat/ChatArea';
 import { ChatSettingsModal } from './components/chat/ChatSettingsModal';
 import { CreateGroupModal } from './components/chat/CreateGroupModal';
@@ -29,6 +31,7 @@ import { ChatLockSettingsModal } from './components/vault/ChatLockSettingsModal'
 import { LockedChatsView } from './components/vault/LockedChatsView';
 import { PinPadModal } from './components/vault/PinPadModal';
 import { AppProvider, useApp } from './contexts/AppContext';
+import { CallProvider } from './contexts/CallContext';
 import { MusicPlayerProvider } from './contexts/MusicPlayerContext';
 import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
 import { canAccessAdminPanel } from './lib/admin';
@@ -69,6 +72,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [showRequests, setShowRequests] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showCallHistory, setShowCallHistory] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showCreateSpark, setShowCreateSpark] = useState(false);
   const [showBlinkCreator, setShowBlinkCreator] = useState(false);
@@ -159,6 +163,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       if (e.key === 'Escape') {
         if (showShortcuts) setShowShortcuts(false);
         else if (showNotifications) setShowNotifications(false);
+        else if (showCallHistory) setShowCallHistory(false);
         else if (showChatSettings) setShowChatSettings(false);
         else if (showEditProfile) setShowEditProfile(false);
         else if (showAdminPanel) setShowAdminPanel(false);
@@ -187,6 +192,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     setSidebarCollapsed,
     showAdminPanel,
     showBlinkCreator,
+    showCallHistory,
     showChatSettings,
     showCreateSpark,
     showEditProfile,
@@ -224,6 +230,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       {/* Left Desktop Navigation Rail */}
       <DesktopNav
         onOpenNotifications={() => setShowNotifications(true)}
+        onOpenCallHistory={() => setShowCallHistory(true)}
         onOpenCreateSpark={() => setShowCreateSpark(true)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenEditProfile={() => setShowEditProfile(true)}
@@ -242,6 +249,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
               onOpenNewGroup={() => setShowNewGroup(true)}
               onOpenRequests={() => setShowRequests(true)}
               onOpenNotifications={() => setShowNotifications(true)}
+              onOpenCallHistory={() => setShowCallHistory(true)}
               onOpenBlinkCreator={() => setShowBlinkCreator(true)}
               onOpenBlinkViewer={(authorId) => setBlinkViewerAuthorId(authorId)}
               onOpenLockedVault={handleOpenLockedVault}
@@ -418,6 +426,14 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           setPinPadMode('set_pin');
         }}
       />
+
+      {/* 1-to-1 Voice Calling Modals */}
+      <CallHistoryModal
+        isOpen={showCallHistory}
+        onClose={() => setShowCallHistory(false)}
+        onViewProfile={(uid) => setViewProfileUserId(uid)}
+      />
+      <CallOverlayModal />
     </div>
   );
 }
@@ -431,7 +447,7 @@ function PreviewGate() {
   }
 
   return (
-    <>
+    <CallProvider>
       <GupShupShell onOpenAuthSetup={() => setShowAuthModal(true)} />
       {showAuthModal && (
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md overflow-y-auto">
@@ -448,12 +464,13 @@ function PreviewGate() {
           </div>
         </div>
       )}
-    </>
+    </CallProvider>
   );
 }
 
 function ClerkAuthenticatedGate() {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { getToken } = useAuth();
   const { signOut } = useClerk();
   const { currentUser, loadingProfile, profileSyncError, syncClerkUser } = useApp();
 
@@ -540,7 +557,11 @@ function ClerkAuthenticatedGate() {
     return <OnboardingFlow />;
   }
 
-  return <GupShupShell onSignOut={() => signOut()} authenticatedEmail={primaryEmail} />;
+  return (
+    <CallProvider getAuthToken={() => getToken()}>
+      <GupShupShell onSignOut={() => signOut()} authenticatedEmail={primaryEmail} />
+    </CallProvider>
+  );
 }
 
 export default function App() {

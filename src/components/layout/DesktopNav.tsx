@@ -7,6 +7,7 @@ import {
   Keyboard,
   KeyRound,
   MessageCircle,
+  Phone,
   Plus,
   Settings,
   ShieldCheck,
@@ -15,12 +16,14 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useCall } from '../../contexts/CallContext';
 import { AppTab } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface DesktopNavProps {
   onOpenNotifications: () => void;
+  onOpenCallHistory: () => void;
   onOpenCreateSpark: () => void;
   onOpenShortcuts: () => void;
   onOpenEditProfile: () => void;
@@ -31,6 +34,7 @@ interface DesktopNavProps {
 
 export function DesktopNav({
   onOpenNotifications,
+  onOpenCallHistory,
   onOpenCreateSpark,
   onOpenShortcuts,
   onOpenEditProfile,
@@ -48,6 +52,7 @@ export function DesktopNav({
     soundEnabled,
     setSoundEnabled,
   } = useApp();
+  const { missedCallsCount } = useCall();
 
   const totalUnreadChats = chats.reduce((sum, c) => {
     if (!currentUser) return sum;
@@ -159,6 +164,26 @@ export function DesktopNav({
             {unreadNotifs > 0 && (
               <span className="hidden lg:inline-flex px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white font-mono-num">
                 {unreadNotifs}
+              </span>
+            )}
+          </button>
+
+          {/* Voice Calls History Button */}
+          <button
+            type="button"
+            onClick={onOpenCallHistory}
+            className="w-full flex items-center justify-center lg:justify-between px-3 py-3 rounded-2xl text-sm font-semibold text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] transition-all whitespace-nowrap"
+          >
+            <span className="flex items-center gap-3 relative">
+              <Phone className="w-5 h-5" />
+              {missedCallsCount > 0 && (
+                <span className="lg:hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500" />
+              )}
+              <span className="hidden lg:inline">Calls</span>
+            </span>
+            {missedCallsCount > 0 && (
+              <span className="hidden lg:inline-flex px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white font-mono-num">
+                {missedCallsCount}
               </span>
             )}
           </button>

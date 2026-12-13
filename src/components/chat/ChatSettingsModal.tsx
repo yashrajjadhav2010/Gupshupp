@@ -4,6 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import { CHAT_THEMES } from '../../lib/constants';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { Chat, ChatThemeCategory } from '../../types';
+import { LiveThemeBackground } from './LiveThemeBackground';
 
 interface ChatSettingsModalProps {
   chat: Chat | null;
@@ -31,10 +32,15 @@ export function ChatSettingsModal({
   const canEditGroup = chat.is_group && (!chat.restrict_group_info || isAdmin);
   const isLocked = chat.locked_by?.includes(currentUser.id);
 
-  const categories: ChatThemeCategory[] = ['All', 'Punch Board', 'Live', 'Classic'];
+  const categories: ChatThemeCategory[] = ['All', 'Live', 'Punch Board', 'Classic'];
   const filteredThemes = CHAT_THEMES.filter(
     (t) => category === 'All' || t.category === category
   );
+  const activeTheme =
+    CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
+    CHAT_THEMES.find((t) => t.id === 'y-signature') ||
+    CHAT_THEMES[0];
+  const liveCount = CHAT_THEMES.filter((t) => t.category === 'Live').length;
 
   const handleGroupAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -190,28 +196,55 @@ export function ChatSettingsModal({
             </div>
           </div>
 
-          {/* 23 Chat Themes Picker */}
-          <div className="space-y-3">
+          {/* Chat Themes & Live Wallpapers Picker */}
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
-                <span>Chat Theme ({filteredThemes.length})</span>
+                <span>Wallpapers & Themes ({filteredThemes.length})</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
-                    className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition-colors ${
+                    className={`min-h-[32px] px-3 py-1 rounded-xl text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       category === cat
                         ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
                         : 'bg-[#0c0e14] text-zinc-400 hover:text-white border border-white/10'
                     }`}
                   >
-                    {cat}
+                    {cat === 'Live' ? `Live (${liveCount})` : cat}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Active Wallpaper Live Preview Stage */}
+            <div
+              className={`relative h-32 rounded-2xl overflow-hidden border border-white/15 p-3.5 flex flex-col justify-between ${activeTheme.bgClass}`}
+            >
+              {activeTheme.liveType && (
+                <LiveThemeBackground liveType={activeTheme.liveType} compact />
+              )}
+              <div className="relative z-10 flex items-center justify-between text-[11px] text-zinc-200/90">
+                <span className="font-semibold truncate">{activeTheme.name}</span>
+                <span className="text-zinc-300/75 whitespace-nowrap shrink-0">
+                  {activeTheme.liveType ? 'Animated Live Canvas' : activeTheme.category}
+                </span>
+              </div>
+              <div className="relative z-10 flex flex-col gap-1.5">
+                <div
+                  className={`self-start px-3 py-1.5 rounded-2xl rounded-bl-sm text-[11px] max-w-[75%] truncate ${activeTheme.receivedBubbleClass}`}
+                >
+                  Look how smooth this wallpaper feels ✨
+                </div>
+                <div
+                  className={`self-end px-3 py-1.5 rounded-2xl rounded-br-sm text-[11px] max-w-[75%] truncate ${activeTheme.sentBubbleClass}`}
+                >
+                  Night vibe locked in 🔥
+                </div>
               </div>
             </div>
 
@@ -223,7 +256,7 @@ export function ChatSettingsModal({
                     key={t.id}
                     type="button"
                     onClick={() => updateChatSettings(chat.id, { theme_id: t.id })}
-                    className={`group relative rounded-2xl p-2.5 border text-left transition-all ${
+                    className={`group relative rounded-2xl p-2.5 border text-left transition-all active:scale-[0.98] ${
                       selected
                         ? 'border-fuchsia-400 bg-violet-600/15 shadow-lg shadow-fuchsia-950/30'
                         : 'border-white/10 bg-[#0c0e14] hover:border-white/25'
@@ -233,21 +266,19 @@ export function ChatSettingsModal({
                       className="h-14 rounded-xl mb-2 p-2 flex flex-col justify-between overflow-hidden relative"
                       style={{ background: t.previewSwatch }}
                     >
-                      <span className="self-start px-2 py-0.5 rounded-lg bg-black/45 text-[9px] text-white backdrop-blur-sm">
+                      <span className="self-start px-2 py-0.5 rounded-lg bg-black/50 text-[9px] text-white backdrop-blur-sm">
                         Hey!
                       </span>
                       <span className="self-end px-2 py-0.5 rounded-lg bg-white/25 text-[9px] text-white backdrop-blur-sm">
                         Vibes ✨
                       </span>
-                      {t.category === 'Live' && (
-                        <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/60 text-[8px] font-bold text-emerald-300">
-                          LIVE
-                        </span>
-                      )}
                     </div>
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-xs font-semibold text-white truncate">{t.name}</span>
                       {selected && <Check className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />}
+                    </div>
+                    <div className="text-[10px] text-zinc-400 mt-0.5 truncate">
+                      {t.category === 'Live' ? 'Live animated' : t.category}
                     </div>
                   </button>
                 );
