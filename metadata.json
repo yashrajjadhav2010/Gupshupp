@@ -1,0 +1,6 @@
+{
+  "name": "GupShup",
+  "description": "GupShup — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

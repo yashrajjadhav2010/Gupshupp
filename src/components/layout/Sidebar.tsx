@@ -1,0 +1,473 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Bell,
+  Edit,
+  Inbox,
+  Lock,
+  Pin,
+  Search,
+  Trash2,
+  Undo2,
+  Users,
+  X,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { ChatFilterTab } from '../../types';
+import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { verifyPinOrSecretCode } from '../../services/vaultCrypto';
+import { BlinkFeed } from '../blinks/BlinkFeed';
+
+interface SidebarProps {
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
+  onOpenNewChat: () => void;
+  onOpenNewGroup: () => void;
+  onOpenRequests: () => void;
+  onOpenNotifications: () => void;
+  onOpenBlinkCreator: () => void;
+  onOpenBlinkViewer: (authorId: string) => void;
+  onOpenLockedVault: () => void;
+}
+
+function formatChatTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+export function Sidebar({
+  searchInputRef,
+  onOpenNewChat,
+  onOpenNewGroup,
+  onOpenRequests,
+  onOpenNotifications,
+  onOpenBlinkCreator,
+  onOpenBlinkViewer,
+  onOpenLockedVault,
+}: SidebarProps) {
+  const {
+    currentUser,
+    usersById,
+    chats,
+    activeChatId,
+    setActiveChatId,
+    chatFilter,
+    setChatFilter,
+    messageRequests,
+    notifications,
+    onlineUserIds,
+    typingByChat,
+    deleteChatWithUndo,
+    pendingDeleteChat,
+    undoDeleteChat,
+    sidebarCollapsed,
+    setActiveTab,
+  } = useApp();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [vaultTriggered, setVaultTriggered] = useState(false);
+  const [swipedChatId, setSwipedChatId] = useState<string | null>(null);
+  const touchStartX = useRef<number>(0);
+
+  const pendingIncomingRequests = messageRequests.filter(
+    (r) => r.recipient_id === currentUser?.id && r.status === 'pending'
+  );
+  const unreadNotifs = notifications.filter((n) => !n.is_read).length;
+
+  const handleSearchChange = async (val: string) => {
+    setSearchQuery(val);
+    if (!currentUser) return;
+    const isCode = await verifyPinOrSecretCode(val, currentUser.vault_pin_hash);
+    setVaultTriggered(isCode);
+  };
+
+  const lockedChatsCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return chats.filter(
+      (c) =>
+        c.locked_by?.includes(currentUser.id) && !c.deleted_by?.includes(currentUser.id)
+    ).length;
+  }, [chats, currentUser]);
+
+  const filteredChats = useMemo(() => {
+    if (!currentUser) return [];
+    const q = searchQuery.trim().toLowerCase();
+
+    return chats
+      .filter((c) => {
+        if (c.deleted_by?.includes(currentUser.id)) return false;
+        const isLocked = c.locked_by?.includes(currentUser.id);
+        if (isLocked && (currentUser.vault_settings?.hideLockedChats ?? true)) {
+          return false;
+        }
+        if (chatFilter === 'Unread' && (c.unread_counts?.[currentUser.id] || 0) === 0) {
+          return false;
+        }
+        if (chatFilter === 'Groups' && !c.is_group) return false;
+        if (chatFilter === 'Pinned' && !c.pinned_by?.includes(currentUser.id)) return false;
+
+        if (!q || vaultTriggered) return true;
+        if (c.is_group) {
+          return (c.group_name || '').toLowerCase().includes(q);
+        }
+        const otherId = c.participants.find((id) => id !== currentUser.id) || '';
+        const other = usersById[otherId];
+        const nick = c.nicknames?.[otherId] || '';
+        return (
+          (other?.display_name || '').toLowerCase().includes(q) ||
+          (other?.handle || '').toLowerCase().includes(q) ||
+          nick.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aPin = a.pinned_by?.includes(currentUser.id) ? 1 : 0;
+        const bPin = b.pinned_by?.includes(currentUser.id) ? 1 : 0;
+        if (aPin !== bPin) return bPin - aPin;
+        return (
+          new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+        );
+      });
+  }, [chats, chatFilter, currentUser, searchQuery, usersById, vaultTriggered]);
+
+  if (sidebarCollapsed) return null;
+
+  const filterTabs: ChatFilterTab[] = ['All', 'Unread', 'Groups', 'Pinned'];
+
+  return (
+    <section
+      className={`w-full md:w-[360px] lg:w-[390px] shrink-0 h-full bg-[#09090b] border-r border-white/10 flex flex-col overflow-hidden ${
+        activeChatId ? 'hidden md:flex' : 'flex'
+      }`}
+    >
+      {/* Top Header */}
+      <div className="px-4 pt-4 pb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className="md:hidden shrink-0"
+          >
+            <img
+              src={
+                currentUser?.avatar_url ||
+                getUserAvatarFallback(currentUser?.handle || 'gupshup')
+              }
+              alt="Profile"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-full object-cover border border-white/15"
+            />
+          </button>
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-white">Chats</h1>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenNotifications}
+            aria-label="Notifications"
+            className="md:hidden relative p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 transition-colors"
+          >
+            <Bell className="w-4 h-4" />
+            {unreadNotifs > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenLockedVault}
+            title="Secret Vault (PIN: 1234)"
+            className="relative p-2.5 rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-zinc-300 hover:text-amber-300 transition-colors"
+          >
+            <Lock className="w-4 h-4" />
+            {lockedChatsCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenNewGroup}
+            title="Create Group Chat"
+            className="p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 transition-colors"
+          >
+            <Users className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenNewChat}
+            title="New Message"
+            className="p-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 transition-opacity"
+          >
+            <Edit className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Search Bar with Secret Vault detection */}
+      <div className="px-4 pb-2.5">
+        <div className="relative">
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Search chats or enter Vault code (⌘K)..."
+            className="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-[#11121A] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setVaultTriggered(false);
+              }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Secret Vault Reveal Card */}
+        {vaultTriggered && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setVaultTriggered(false);
+              onOpenLockedVault();
+            }}
+            className="mt-2 w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/20 to-fuchsia-600/20 border border-amber-400/40 text-left hover:border-amber-300 transition-all"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 flex items-center justify-center">
+                <Lock className="w-4 h-4 text-amber-300" />
+              </div>
+              <div>
+                <div className="text-xs font-bold text-amber-200">GupShup Locked Chats</div>
+                <div className="text-[11px] text-zinc-300">
+                  {lockedChatsCount} hidden conversation{lockedChatsCount === 1 ? '' : 's'}
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-amber-300">Open Vault →</span>
+          </button>
+        )}
+      </div>
+
+      {/* Horizontal BlinkFeed (Stories) */}
+      <BlinkFeed
+        onOpenCreator={onOpenBlinkCreator}
+        onOpenViewer={onOpenBlinkViewer}
+      />
+
+      {/* Category Filter Pills */}
+      <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {filterTabs.map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => setChatFilter(tab)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+              chatFilter === tab
+                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm'
+                : 'bg-[#11121A] text-zinc-400 hover:text-zinc-200 border border-white/5'
+            }`}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
+      {/* Message Requests Banner */}
+      {pendingIncomingRequests.length > 0 && (
+        <div className="px-4 pb-2">
+          <button
+            type="button"
+            onClick={onOpenRequests}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-violet-600/15 hover:bg-violet-600/25 border border-violet-500/30 transition-colors"
+          >
+            <span className="flex items-center gap-2 text-xs font-semibold text-violet-200">
+              <Inbox className="w-4 h-4 text-fuchsia-400" />
+              <span>Message Requests</span>
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-fuchsia-600 text-white text-[11px] font-bold font-mono-num">
+              {pendingIncomingRequests.length}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Chat List */}
+      <div className="flex-1 overflow-y-auto px-2.5 pb-20 md:pb-4 space-y-1">
+        {filteredChats.length === 0 ? (
+          <div className="px-4 py-12 text-center space-y-3">
+            <p className="text-sm text-zinc-400">
+              {searchQuery ? 'No matching chats found.' : 'No conversations yet.'}
+            </p>
+            {!searchQuery && (
+              <button
+                type="button"
+                onClick={onOpenNewChat}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-xs font-semibold text-white"
+              >
+                Start a Conversation
+              </button>
+            )}
+          </div>
+        ) : (
+          filteredChats.map((chat) => {
+            const otherId = !chat.is_group
+              ? chat.participants.find((id) => id !== currentUser?.id) || ''
+              : '';
+            const otherUser = otherId ? usersById[otherId] : null;
+            const title = chat.is_group
+              ? chat.group_name || 'Group Chat'
+              : chat.nicknames?.[otherId] || otherUser?.display_name || 'User';
+            const avatar = chat.is_group
+              ? chat.group_avatar || getGroupAvatarFallback(title)
+              : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
+            const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
+            const unread = currentUser ? chat.unread_counts?.[currentUser.id] || 0 : 0;
+            const isPinned = currentUser ? chat.pinned_by?.includes(currentUser.id) : false;
+            const typingUsers = typingByChat[chat.id] || [];
+            const isActive = activeChatId === chat.id;
+            const isSwiped = swipedChatId === chat.id;
+
+            return (
+              <div
+                key={chat.id}
+                className="relative overflow-hidden rounded-2xl group"
+                onTouchStart={(e) => {
+                  touchStartX.current = e.touches[0].clientX;
+                }}
+                onTouchEnd={(e) => {
+                  const diff = touchStartX.current - e.changedTouches[0].clientX;
+                  if (diff > 55) setSwipedChatId(chat.id);
+                  else if (diff < -35) setSwipedChatId(null);
+                }}
+              >
+                {/* Swipe Reveal Delete Action */}
+                {isSwiped && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwipedChatId(null);
+                      deleteChatWithUndo(chat.id);
+                    }}
+                    className="absolute right-0 top-0 bottom-0 w-20 bg-rose-600 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-bold z-10"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete</span>
+                  </button>
+                )}
+
+                <div
+                  onClick={() => {
+                    if (isSwiped) {
+                      setSwipedChatId(null);
+                      return;
+                    }
+                    setActiveChatId(chat.id);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') setActiveChatId(chat.id);
+                  }}
+                  className={`relative flex items-center gap-3 p-3 rounded-2xl cursor-pointer transition-all ${
+                    isSwiped ? '-translate-x-20' : ''
+                  } ${
+                    isActive
+                      ? 'bg-white/10 border border-white/10'
+                      : 'hover:bg-white/[0.04] border border-transparent'
+                  }`}
+                >
+                  <div className="relative shrink-0">
+                    <img
+                      src={avatar}
+                      alt={title}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-full object-cover border border-white/10"
+                    />
+                    {isOnline && (
+                      <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b] animate-pulse" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-white truncate flex items-center gap-1.5">
+                        {title}
+                        {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
+                      </span>
+                      <span className="text-[11px] text-zinc-500 font-mono-num shrink-0">
+                        {formatChatTime(chat.last_message_at)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <span
+                        className={`text-xs truncate ${
+                          typingUsers.length > 0
+                            ? 'text-fuchsia-400 font-medium'
+                            : unread > 0
+                            ? 'text-zinc-200 font-semibold'
+                            : 'text-zinc-400'
+                        }`}
+                      >
+                        {typingUsers.length > 0
+                          ? 'typing...'
+                          : chat.last_message_text || 'Start chatting'}
+                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {unread > 0 && (
+                          <span className="px-2 min-w-[20px] h-5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
+                            {unread > 99 ? '99+' : unread}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteChatWithUndo(chat.id);
+                          }}
+                          title="Delete chat"
+                          className="hidden md:flex opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* 5.5-second Undo Delete Chat Toast */}
+      {pendingDeleteChat && (
+        <div className="m-3 p-3 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl flex items-center justify-between gap-3">
+          <div className="text-xs text-zinc-200 truncate">
+            Deleted <span className="font-bold text-white">{pendingDeleteChat.title}</span>
+          </div>
+          <button
+            type="button"
+            onClick={undoDeleteChat}
+            className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1 shrink-0"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Undo</span>
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

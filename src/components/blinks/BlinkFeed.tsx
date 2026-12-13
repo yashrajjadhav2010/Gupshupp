@@ -1,0 +1,109 @@
+import React from 'react';
+import { Plus } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { getUserAvatarFallback } from '../../services/avatarService';
+import { BlinkStory } from '../../types';
+
+interface BlinkFeedProps {
+  onOpenCreator: () => void;
+  onOpenViewer: (authorId: string) => void;
+}
+
+export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
+  const { currentUser, usersById, blinks, onlineUserIds } = useApp();
+  if (!currentUser) return null;
+
+  const activeBlinks = blinks.filter((b) => new Date(b.expires_at) > new Date());
+
+  // Group blinks by author_id
+  const byAuthor = new Map<string, BlinkStory[]>();
+  for (const b of activeBlinks) {
+    const list = byAuthor.get(b.author_id) || [];
+    list.push(b);
+    byAuthor.set(b.author_id, list);
+  }
+
+  const myBlinks = byAuthor.get(currentUser.id) || [];
+  const otherAuthors = Array.from(byAuthor.keys()).filter((id) => id !== currentUser.id);
+
+  return (
+    <div className="px-4 py-2 border-b border-white/5">
+      <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
+        {/* Current User's Blink Ring / Add Story */}
+        <div className="flex flex-col items-center gap-1 shrink-0 group">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() =>
+                myBlinks.length > 0 ? onOpenViewer(currentUser.id) : onOpenCreator()
+              }
+              className={`w-14 h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
+                myBlinks.length > 0
+                  ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400'
+                  : 'bg-white/10'
+              }`}
+            >
+              <img
+                src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+                alt="Your Blink"
+                referrerPolicy="no-referrer"
+                className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
+              />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCreator}
+              title="Add Blink"
+              className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 border-2 border-[#09090b] text-white flex items-center justify-center hover:scale-110 transition-transform"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+          </div>
+          <span className="text-[11px] text-zinc-400 font-medium">Your Blink</span>
+        </div>
+
+        {/* Friends' Blinks */}
+        {otherAuthors.map((authorId) => {
+          const author = usersById[authorId];
+          const stories = byAuthor.get(authorId) || [];
+          const hasUnseen = stories.some(
+            (s) => !s.viewers_data?.some((v) => v.userId === currentUser.id)
+          );
+          const isOnline = onlineUserIds.has(authorId) || author?.is_online;
+
+          return (
+            <button
+              key={authorId}
+              type="button"
+              onClick={() => onOpenViewer(authorId)}
+              className="flex flex-col items-center gap-1 shrink-0 group"
+            >
+              <div className="relative">
+                <div
+                  className={`w-14 h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
+                    hasUnseen
+                      ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-pink-500 shadow-md shadow-fuchsia-900/30'
+                      : 'bg-zinc-700'
+                  }`}
+                >
+                  <img
+                    src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'user')}
+                    alt={author?.display_name || 'User'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
+                  />
+                </div>
+                {isOnline && (
+                  <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b]" />
+                )}
+              </div>
+              <span className="text-[11px] text-zinc-300 max-w-[60px] truncate">
+                {author?.display_name?.split(' ')[0] || 'Friend'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

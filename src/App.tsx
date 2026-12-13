@@ -1,0 +1,471 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ClerkProvider, useClerk, useUser } from '@clerk/react';
+import { Loader2, X } from 'lucide-react';
+import { AuthScreen } from './components/auth/AuthScreen';
+import { OnboardingFlow } from './components/auth/OnboardingFlow';
+import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
+import { StoryViewerModal } from './components/blinks/StoryViewerModal';
+import { ChatArea } from './components/chat/ChatArea';
+import { ChatSettingsModal } from './components/chat/ChatSettingsModal';
+import { CreateGroupModal } from './components/chat/CreateGroupModal';
+import { MessageRequestsInbox } from './components/chat/MessageRequestsInbox';
+import { NewChatModal } from './components/chat/NewChatModal';
+import { Explore } from './components/explore/Explore';
+import { UserProfileModal } from './components/explore/UserProfileModal';
+import { BottomNav } from './components/layout/BottomNav';
+import { DesktopChatDetails } from './components/layout/DesktopChatDetails';
+import { DesktopEmptyDashboard } from './components/layout/DesktopEmptyDashboard';
+import { DesktopNav } from './components/layout/DesktopNav';
+import { OfflineIndicator } from './components/layout/OfflineIndicator';
+import { Sidebar } from './components/layout/Sidebar';
+import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
+import { NotificationsModal } from './components/modals/NotificationsModal';
+import { AdminPanel } from './components/profile/AdminPanel';
+import { EditProfileModal } from './components/profile/EditProfileModal';
+import { Profile } from './components/profile/Profile';
+import { SparkCreatorModal } from './components/sparks/SparkCreatorModal';
+import { SparkFeed } from './components/sparks/SparkFeed';
+import { ChatLockSettingsModal } from './components/vault/ChatLockSettingsModal';
+import { LockedChatsView } from './components/vault/LockedChatsView';
+import { PinPadModal } from './components/vault/PinPadModal';
+import { AppProvider, useApp } from './contexts/AppContext';
+import { MusicPlayerProvider } from './contexts/MusicPlayerContext';
+import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
+import { requestBrowserNotifications } from './services/soundService';
+
+interface GupShupShellProps {
+  onSignOut?: () => void;
+  onOpenAuthSetup?: () => void;
+}
+
+function GupShupShell({ onSignOut, onOpenAuthSetup }: GupShupShellProps) {
+  const {
+    currentUser,
+    chats,
+    activeChatId,
+    setActiveChatId,
+    activeTab,
+    setActiveTab,
+    setSidebarCollapsed,
+    showChatDetails,
+    setShowChatDetails,
+    vaultUnlocked,
+  } = useApp();
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [showNewChat, setShowNewChat] = useState(false);
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [showRequests, setShowRequests] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showCreateSpark, setShowCreateSpark] = useState(false);
+  const [showBlinkCreator, setShowBlinkCreator] = useState(false);
+  const [blinkViewerAuthorId, setBlinkViewerAuthorId] = useState<string | null>(null);
+  const [showChatSettings, setShowChatSettings] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [viewProfileUserId, setViewProfileUserId] = useState<string | null>(null);
+
+  // Secret Vault Modals
+  const [pinPadMode, setPinPadMode] = useState<'unlock' | 'set_pin' | null>(null);
+  const [showLockedChats, setShowLockedChats] = useState(false);
+  const [showVaultSettings, setShowVaultSettings] = useState(false);
+
+  const activeChat = chats.find((c) => c.id === activeChatId) || null;
+
+  // Request notification permission once logged in
+  useEffect(() => {
+    const ask = () => {
+      requestBrowserNotifications().catch(() => {});
+      window.removeEventListener('click', ask);
+    };
+    window.addEventListener('click', ask, { once: true });
+    return () => window.removeEventListener('click', ask);
+  }, []);
+
+  // Global keyboard shortcuts: ⌘K, ⌘1-4, ⌘\, ?, Esc
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveTab('chats');
+        setSidebarCollapsed(false);
+        setTimeout(() => searchInputRef.current?.focus(), 40);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        setSidebarCollapsed((s) => !s);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        const map = { '1': 'chats', '2': 'sparks', '3': 'explore', '4': 'profile' } as const;
+        setActiveTab(map[e.key as '1' | '2' | '3' | '4']);
+        return;
+      }
+
+      if (!isTyping && e.key === '?') {
+        e.preventDefault();
+        setShowShortcuts((s) => !s);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (showShortcuts) setShowShortcuts(false);
+        else if (showNotifications) setShowNotifications(false);
+        else if (showChatSettings) setShowChatSettings(false);
+        else if (showEditProfile) setShowEditProfile(false);
+        else if (showAdminPanel) setShowAdminPanel(false);
+        else if (showNewChat) setShowNewChat(false);
+        else if (showNewGroup) setShowNewGroup(false);
+        else if (showRequests) setShowRequests(false);
+        else if (showCreateSpark) setShowCreateSpark(false);
+        else if (showBlinkCreator) setShowBlinkCreator(false);
+        else if (blinkViewerAuthorId) setBlinkViewerAuthorId(null);
+        else if (viewProfileUserId) setViewProfileUserId(null);
+        else if (showLockedChats) setShowLockedChats(false);
+        else if (showVaultSettings) setShowVaultSettings(false);
+        else if (pinPadMode) setPinPadMode(null);
+        else if (activeChatId) setActiveChatId(null);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeChatId,
+    blinkViewerAuthorId,
+    pinPadMode,
+    setActiveChatId,
+    setActiveTab,
+    setSidebarCollapsed,
+    showAdminPanel,
+    showBlinkCreator,
+    showChatSettings,
+    showCreateSpark,
+    showEditProfile,
+    showLockedChats,
+    showNewChat,
+    showNewGroup,
+    showNotifications,
+    showRequests,
+    showShortcuts,
+    showVaultSettings,
+    viewProfileUserId,
+  ]);
+
+  const handleOpenLockedVault = () => {
+    if (vaultUnlocked) {
+      setShowLockedChats(true);
+    } else {
+      setPinPadMode('unlock');
+    }
+  };
+
+  if (!currentUser) return null;
+
+  return (
+    <div className="h-[100dvh] w-full bg-[#05030A] text-zinc-100 flex overflow-hidden">
+      <OfflineIndicator />
+
+      {/* Left Desktop Navigation Rail */}
+      <DesktopNav
+        onOpenNotifications={() => setShowNotifications(true)}
+        onOpenCreateSpark={() => setShowCreateSpark(true)}
+        onOpenShortcuts={() => setShowShortcuts(true)}
+        onOpenEditProfile={() => setShowEditProfile(true)}
+        onOpenAuthSetup={onOpenAuthSetup}
+      />
+
+      {/* Main Content Area */}
+      <main className="flex-1 h-full flex min-w-0 overflow-hidden">
+        {activeTab === 'chats' && (
+          <>
+            <Sidebar
+              searchInputRef={searchInputRef}
+              onOpenNewChat={() => setShowNewChat(true)}
+              onOpenNewGroup={() => setShowNewGroup(true)}
+              onOpenRequests={() => setShowRequests(true)}
+              onOpenNotifications={() => setShowNotifications(true)}
+              onOpenBlinkCreator={() => setShowBlinkCreator(true)}
+              onOpenBlinkViewer={(authorId) => setBlinkViewerAuthorId(authorId)}
+              onOpenLockedVault={handleOpenLockedVault}
+            />
+
+            {activeChat ? (
+              <>
+                <ChatArea
+                  chat={activeChat}
+                  onOpenSettings={() => setShowChatSettings(true)}
+                  onViewProfile={(uid) => setViewProfileUserId(uid)}
+                  onOpenSpark={() => setActiveTab('sparks')}
+                />
+                {showChatDetails && (
+                  <DesktopChatDetails
+                    chat={activeChat}
+                    onClose={() => setShowChatDetails(false)}
+                    onOpenSettings={() => setShowChatSettings(true)}
+                    onViewProfile={(uid) => setViewProfileUserId(uid)}
+                  />
+                )}
+              </>
+            ) : (
+              <DesktopEmptyDashboard
+                onNewChat={() => setShowNewChat(true)}
+                onNewGroup={() => setShowNewGroup(true)}
+                onNewBlink={() => setShowBlinkCreator(true)}
+                onNewSpark={() => setShowCreateSpark(true)}
+                onOpenShortcuts={() => setShowShortcuts(true)}
+              />
+            )}
+          </>
+        )}
+
+        {activeTab === 'sparks' && (
+          <SparkFeed
+            onOpenCreateSpark={() => setShowCreateSpark(true)}
+            onViewProfile={(uid) => setViewProfileUserId(uid)}
+          />
+        )}
+
+        {activeTab === 'explore' && (
+          <Explore onViewProfile={(uid) => setViewProfileUserId(uid)} />
+        )}
+
+        {activeTab === 'profile' && (
+          <Profile
+            onOpenEditProfile={() => setShowEditProfile(true)}
+            onOpenAdminPanel={() => setShowAdminPanel(true)}
+            onOpenCreateSpark={() => setShowCreateSpark(true)}
+            onSignOut={onSignOut}
+            onOpenAuthSetup={onOpenAuthSetup}
+          />
+        )}
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation */}
+      <BottomNav onOpenCreateSpark={() => setShowCreateSpark(true)} />
+
+      {/* Global Modals */}
+      <NewChatModal isOpen={showNewChat} onClose={() => setShowNewChat(false)} />
+      <CreateGroupModal isOpen={showNewGroup} onClose={() => setShowNewGroup(false)} />
+      <MessageRequestsInbox isOpen={showRequests} onClose={() => setShowRequests(false)} />
+      <NotificationsModal
+        isOpen={showNotifications}
+        onClose={() => setShowNotifications(false)}
+      />
+      <KeyboardShortcutsModal
+        isOpen={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
+      />
+      <SparkCreatorModal
+        isOpen={showCreateSpark}
+        onClose={() => setShowCreateSpark(false)}
+      />
+      <StoryCreatorModal
+        isOpen={showBlinkCreator}
+        onClose={() => setShowBlinkCreator(false)}
+      />
+      <StoryViewerModal
+        authorId={blinkViewerAuthorId}
+        onClose={() => setBlinkViewerAuthorId(null)}
+      />
+      <ChatSettingsModal
+        chat={activeChat}
+        isOpen={showChatSettings}
+        onClose={() => setShowChatSettings(false)}
+        onOpenVaultSettings={() => {
+          setShowChatSettings(false);
+          setShowVaultSettings(true);
+        }}
+      />
+      <EditProfileModal
+        isOpen={showEditProfile}
+        onClose={() => setShowEditProfile(false)}
+      />
+      <AdminPanel isOpen={showAdminPanel} onClose={() => setShowAdminPanel(false)} />
+      <UserProfileModal
+        userId={viewProfileUserId}
+        onClose={() => setViewProfileUserId(null)}
+      />
+
+      {/* Secret Vault Modals */}
+      <PinPadModal
+        isOpen={pinPadMode !== null}
+        mode={pinPadMode || 'unlock'}
+        onClose={() => setPinPadMode(null)}
+        onSuccess={() => {
+          const prevMode = pinPadMode;
+          setPinPadMode(null);
+          if (prevMode === 'unlock') {
+            setShowLockedChats(true);
+          }
+        }}
+      />
+      <LockedChatsView
+        isOpen={showLockedChats}
+        onClose={() => setShowLockedChats(false)}
+        onOpenSettings={() => {
+          setShowLockedChats(false);
+          setShowVaultSettings(true);
+        }}
+      />
+      <ChatLockSettingsModal
+        isOpen={showVaultSettings}
+        onClose={() => setShowVaultSettings(false)}
+        onOpenSetPin={() => setPinPadMode('set_pin')}
+      />
+    </div>
+  );
+}
+
+function PreviewGate() {
+  const { previewOnboarding } = useApp();
+  const [showAuthModal, setShowAuthModal] = useState(false);
+
+  if (previewOnboarding) {
+    return <OnboardingFlow />;
+  }
+
+  return (
+    <>
+      <GupShupShell onOpenAuthSetup={() => setShowAuthModal(true)} />
+      {showAuthModal && (
+        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md overflow-y-auto">
+          <div className="relative min-h-full flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(false)}
+              aria-label="Close setup modal"
+              className="fixed top-4 right-4 z-[80] p-2.5 rounded-2xl bg-[#151721] border border-white/15 text-zinc-300 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <AuthScreen onClose={() => setShowAuthModal(false)} />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ClerkAuthenticatedGate() {
+  const { isLoaded, isSignedIn, user } = useUser();
+  const { signOut } = useClerk();
+  const { currentUser, loadingProfile, profileSyncError, syncClerkUser } = useApp();
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn && user && isSupabaseConfigured) {
+      syncClerkUser({
+        id: user.id,
+        email: user.primaryEmailAddress?.emailAddress,
+        fullName: user.fullName || user.firstName || undefined,
+        imageUrl: user.imageUrl,
+        username: user.username || undefined,
+      });
+    }
+  }, [isLoaded, isSignedIn, user?.id, syncClerkUser]);
+
+  if (!isLoaded) {
+    return (
+      <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center gap-4">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-2xl font-extrabold text-white shadow-lg">
+          Y
+        </div>
+        <Loader2 className="w-5 h-5 animate-spin text-fuchsia-400" />
+      </div>
+    );
+  }
+
+  if (!isSignedIn) {
+    return <AuthScreen />;
+  }
+
+  if (profileSyncError) {
+    return (
+      <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl bg-[#11121A] border border-white/10 p-6 text-center space-y-4">
+          <div className="text-base font-bold text-white">Couldn’t sync your workspace</div>
+          <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
+            {profileSyncError}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                user &&
+                syncClerkUser({
+                  id: user.id,
+                  email: user.primaryEmailAddress?.emailAddress,
+                  fullName: user.fullName || user.firstName || undefined,
+                  imageUrl: user.imageUrl,
+                  username: user.username || undefined,
+                })
+              }
+              className="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-xs font-bold text-white"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="px-4 py-2.5 rounded-2xl bg-white/10 text-xs font-semibold text-zinc-200"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadingProfile || !currentUser) {
+    return (
+      <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 animate-spin text-fuchsia-400" />
+        <p className="text-xs text-zinc-400">Syncing your GupShup workspace...</p>
+      </div>
+    );
+  }
+
+  if (!currentUser.onboarding_completed) {
+    return <OnboardingFlow />;
+  }
+
+  return <GupShupShell onSignOut={() => signOut()} />;
+}
+
+export default function App() {
+  const clerkKey = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim() || '';
+
+  if (!isClerkConfigured || !isSupabaseConfigured) {
+    return (
+      <MusicPlayerProvider>
+        <AppProvider>
+          <PreviewGate />
+        </AppProvider>
+      </MusicPlayerProvider>
+    );
+  }
+
+  return (
+    <ClerkProvider publishableKey={clerkKey}>
+      <MusicPlayerProvider>
+        <AppProvider>
+          <ClerkAuthenticatedGate />
+        </AppProvider>
+      </MusicPlayerProvider>
+    </ClerkProvider>
+  );
+}

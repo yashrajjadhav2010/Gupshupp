@@ -1,0 +1,134 @@
+import React, { useEffect } from 'react';
+import { Bell, Check, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { getUserAvatarFallback } from '../../services/avatarService';
+
+interface NotificationsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function NotificationsModal({ isOpen, onClose }: NotificationsModalProps) {
+  const {
+    currentUser,
+    notifications,
+    followRequests,
+    usersById,
+    markAllNotificationsRead,
+    respondFollowRequest,
+  } = useApp();
+
+  useEffect(() => {
+    if (isOpen) {
+      markAllNotificationsRead();
+    }
+  }, [isOpen]);
+
+  if (!isOpen || !currentUser) return null;
+
+  const incomingFollowReqs = followRequests.filter(
+    (r) => r.target_id === currentUser.id && r.status === 'pending'
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-3xl p-5 flex flex-col max-h-[80dvh] shadow-2xl">
+        <div className="flex items-center justify-between pb-3 border-b border-white/10">
+          <div className="flex items-center gap-2 text-sm font-bold text-white">
+            <Bell className="w-4 h-4 text-fuchsia-400" />
+            <span>Notifications</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto py-3 space-y-3">
+          {/* Pending Follow Requests */}
+          {incomingFollowReqs.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-zinc-400">Follow Requests</div>
+              {incomingFollowReqs.map((req) => {
+                const actor = usersById[req.requester_id];
+                return (
+                  <div
+                    key={req.id}
+                    className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#0c0e14] border border-violet-500/25"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {actor?.display_name || 'User'}
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate">@{actor?.handle}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => respondFollowRequest(req, 'accepted')}
+                        className="p-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => respondFollowRequest(req, 'declined')}
+                        className="p-2 rounded-xl bg-white/10 text-zinc-300"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* General Notifications */}
+          {notifications.length === 0 && incomingFollowReqs.length === 0 ? (
+            <div className="py-12 text-center text-xs text-zinc-500">
+              You are all caught up!
+            </div>
+          ) : (
+            notifications.map((n) => {
+              const actor = usersById[n.actor_id];
+              return (
+                <div
+                  key={n.id}
+                  className="flex items-center gap-3 p-3 rounded-2xl bg-[#0c0e14] border border-white/5"
+                >
+                  <img
+                    src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-full object-cover shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs text-zinc-200">
+                      <b className="text-white">{actor?.display_name || 'Someone'}</b>{' '}
+                      {n.message}
+                    </p>
+                    <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">
+                      {new Date(n.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,313 @@
+import React, { useEffect, useState } from 'react';
+import { Eye, Heart, MessageCircle, Music2, Send, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { getUserAvatarFallback } from '../../services/avatarService';
+
+interface StoryViewerModalProps {
+  authorId: string | null;
+  onClose: () => void;
+}
+
+export function StoryViewerModal({ authorId, onClose }: StoryViewerModalProps) {
+  const {
+    currentUser,
+    usersById,
+    blinks,
+    blinkCommentsByBlink,
+    markBlinkViewed,
+    toggleBlinkLike,
+    loadBlinkComments,
+    addBlinkComment,
+    openOrCreateDirectChat,
+    sendMessage,
+  } = useApp();
+  const { togglePlay, pause } = useMusicPlayer();
+
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [showViewers, setShowViewers] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+
+  const authorStories = blinks.filter(
+    (b) => b.author_id === authorId && new Date(b.expires_at) > new Date()
+  );
+  const currentStory = authorStories[index] || authorStories[0];
+
+  useEffect(() => {
+    setIndex(0);
+    setShowViewers(false);
+    setShowComments(false);
+  }, [authorId]);
+
+  useEffect(() => {
+    if (!currentStory) return;
+    markBlinkViewed(currentStory);
+    loadBlinkComments(currentStory.id);
+    if (currentStory.music_track?.previewUrl) {
+      togglePlay(currentStory.music_track);
+    }
+    return () => {
+      pause();
+    };
+  }, [currentStory?.id]);
+
+  // Auto-advance timer
+  useEffect(() => {
+    if (!authorId || !currentStory || paused || showViewers || showComments) return;
+    const timer = window.setTimeout(() => {
+      if (index < authorStories.length - 1) {
+        setIndex((i) => i + 1);
+      } else {
+        onClose();
+      }
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [authorId, currentStory?.id, index, authorStories.length, paused, showViewers, showComments]);
+
+  if (!authorId || !currentStory || !currentUser) return null;
+
+  const author = usersById[authorId];
+  const isOwner = authorId === currentUser.id;
+  const liked = currentStory.likes?.includes(currentUser.id);
+  const comments = blinkCommentsByBlink[currentStory.id] || [];
+
+  const handleSendQuickReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyText.trim()) return;
+    if (isOwner) {
+      await addBlinkComment(currentStory.id, replyText);
+      setReplyText('');
+      setShowComments(true);
+      return;
+    }
+    const res = await openOrCreateDirectChat(authorId);
+    if (res.chatId) {
+      await sendMessage({
+        chatId: res.chatId,
+        text: replyText.trim(),
+        type: 'story_reply',
+        mediaMeta: { quote: currentStory.text_content || 'Replied to your Blink' },
+      });
+    }
+    setReplyText('');
+    onClose();
+  };
+
+  const fontClass =
+    currentStory.font_style === 'serif'
+      ? 'font-editorial italic'
+      : currentStory.font_style === 'mono'
+      ? 'font-mono-num'
+      : currentStory.font_style === 'bold'
+      ? 'font-extrabold tracking-tight'
+      : 'font-medium';
+
+  const mentionChipClass = (s: string) => {
+    if (s === 'rainbow') return 'bg-gradient-to-r from-violet-500 via-fuchsia-500 to-amber-400 text-white';
+    if (s === 'frosted') return 'bg-white/20 backdrop-blur-md border border-white/30 text-white';
+    if (s === 'solid') return 'bg-zinc-950 text-white border border-white/20';
+    return 'bg-transparent text-white underline';
+  };
+
+  return (
+    <div className="fixed inset-0 z-[75] bg-black/95 flex items-center justify-center p-0 sm:p-4">
+      <div
+        onPointerDown={() => setPaused(true)}
+        onPointerUp={() => setPaused(false)}
+        className={`relative w-full max-w-md h-full sm:h-[88dvh] sm:rounded-3xl overflow-hidden flex flex-col justify-between ${
+          currentStory.media_type === 'text'
+            ? `bg-gradient-to-br ${currentStory.gradient_style || 'from-violet-600 to-fuchsia-600'}`
+            : 'bg-black'
+        }`}
+      >
+        {currentStory.media_type === 'image' && currentStory.image_url && (
+          <img
+            src={currentStory.image_url}
+            alt="Blink story"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-black/75" />
+
+        {/* Progress Bars + Header */}
+        <div className="relative z-20 p-4 space-y-3">
+          <div className="flex gap-1">
+            {authorStories.map((s, idx) => (
+              <div key={s.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
+                <div
+                  className={`h-full bg-white transition-all duration-300 ${
+                    idx < index ? 'w-full' : idx === index ? 'w-full opacity-90' : 'w-0'
+                  }`}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <img
+                src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'user')}
+                alt={author?.display_name || 'User'}
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-full object-cover border border-white/30"
+              />
+              <div>
+                <div className="text-xs font-bold text-white">{author?.display_name}</div>
+                <div className="text-[11px] text-white/75">
+                  {new Date(currentStory.created_at).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  {currentStory.mood_tag ? ` · ${currentStory.mood_tag}` : ''}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-full bg-black/40 text-white hover:bg-black/60"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {currentStory.music_track && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md text-xs text-fuchsia-200">
+              <Music2 className="w-3.5 h-3.5" />
+              <span>
+                {currentStory.music_track.title} · {currentStory.music_track.artist}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Tap zones for previous/next */}
+        <div className="absolute inset-y-20 inset-x-0 z-10 flex">
+          <div
+            onClick={() => (index > 0 ? setIndex((i) => i - 1) : null)}
+            className="w-1/3 h-full cursor-pointer"
+          />
+          <div className="w-1/3 h-full" />
+          <div
+            onClick={() =>
+              index < authorStories.length - 1 ? setIndex((i) => i + 1) : onClose()
+            }
+            className="w-1/3 h-full cursor-pointer"
+          />
+        </div>
+
+        {/* Center Text Content */}
+        {currentStory.text_content && (
+          <div className="relative z-10 px-6 text-center pointer-events-none">
+            <p className={`text-2xl text-white drop-shadow-lg ${fontClass}`}>
+              {currentStory.text_content}
+            </p>
+          </div>
+        )}
+
+        {/* Mentions Overlay */}
+        {(currentStory.mentions || []).map((m) => (
+          <div
+            key={m.userId}
+            style={{ left: `${m.x}%`, top: `${m.y}%` }}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 px-3 py-1 rounded-full text-xs font-bold shadow-lg ${mentionChipClass(
+              m.style
+            )}`}
+          >
+            @{m.handle}
+          </div>
+        ))}
+
+        {/* Footer Actions & Quick Reply */}
+        <div className="relative z-20 p-4 space-y-3">
+          {showViewers && isOwner && (
+            <div className="rounded-2xl bg-[#11121A]/95 border border-white/15 p-3 max-h-40 overflow-y-auto space-y-1.5">
+              <div className="text-xs font-bold text-white">
+                Viewers ({currentStory.viewers_data?.length || 0})
+              </div>
+              {(currentStory.viewers_data || []).map((v) => {
+                const viewer = usersById[v.userId];
+                return (
+                  <div key={v.userId} className="flex items-center gap-2 text-xs text-zinc-200">
+                    <img
+                      src={viewer?.avatar_url || getUserAvatarFallback(viewer?.handle || 'u')}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-6 h-6 rounded-full object-cover"
+                    />
+                    <span>{viewer?.display_name || 'User'}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {showComments && (
+            <div className="rounded-2xl bg-[#11121A]/95 border border-white/15 p-3 max-h-40 overflow-y-auto space-y-2">
+              <div className="text-xs font-bold text-white">Comments ({comments.length})</div>
+              {comments.map((c) => (
+                <div key={c.id} className="text-xs text-zinc-200">
+                  <span className="font-bold text-white">
+                    {usersById[c.author_id]?.display_name || 'User'}:{' '}
+                  </span>
+                  <span>{c.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <form onSubmit={handleSendQuickReply} className="flex-1 flex items-center gap-2">
+              <input
+                type="text"
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder={isOwner ? 'Add a comment...' : `Reply to ${author?.display_name}...`}
+                className="flex-1 px-4 py-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/25 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-fuchsia-400"
+              />
+              {replyText.trim() && (
+                <button
+                  type="submit"
+                  className="p-2.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              )}
+            </form>
+
+            <button
+              type="button"
+              onClick={() => toggleBlinkLike(currentStory)}
+              className="p-2.5 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center gap-1"
+            >
+              <Heart className={`w-5 h-5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowComments((s) => !s)}
+              className="p-2.5 rounded-full bg-black/45 text-white hover:bg-black/65"
+            >
+              <MessageCircle className="w-5 h-5" />
+            </button>
+
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setShowViewers((s) => !s)}
+                className="px-3 py-2 rounded-full bg-black/45 text-white text-xs font-bold flex items-center gap-1"
+              >
+                <Eye className="w-4 h-4" />
+                <span className="font-mono-num">{currentStory.viewers_data?.length || 0}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

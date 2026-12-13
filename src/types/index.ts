@@ -1,0 +1,300 @@
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  artworkUrl: string;
+  previewUrl: string;
+  durationMs: number;
+  genre: string;
+  externalUrl: string;
+}
+
+export interface UserNote {
+  id: string;
+  text: string;
+  themeId: string;
+  musicTrack?: MusicTrack | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface VaultSettings {
+  hideLockedChats: boolean;
+  autoLockMinutes: 0 | 1 | 5 | 15 | -1; // -1 = never
+  maskNotifications: boolean;
+  biometricsEnabled: boolean;
+  biometricCredentialId?: string;
+}
+
+export interface UserProfile {
+  id: string;
+  handle: string;
+  display_name: string;
+  email?: string;
+  avatar_url: string;
+  bio: string;
+  vibe: string;
+  interests: string[];
+  links: string[];
+  badges: string[];
+  is_verified: boolean;
+  is_private: boolean;
+  is_admin: boolean;
+  onboarding_completed: boolean;
+  is_online: boolean;
+  last_seen: string;
+  profile_song?: MusicTrack | null;
+  active_note?: UserNote | null;
+  vault_pin_hash?: string | null;
+  vault_settings: VaultSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Chat {
+  id: string;
+  is_group: boolean;
+  group_name?: string | null;
+  group_description?: string | null;
+  group_avatar?: string | null;
+  restrict_group_info: boolean;
+  participants: string[];
+  admins: string[];
+  nicknames: Record<string, string>;
+  theme_id: string;
+  pinned_by: string[];
+  locked_by: string[];
+  deleted_by: string[];
+  unread_counts: Record<string, number>;
+  pinned_message_id?: string | null;
+  last_message_text?: string | null;
+  last_message_type?: string | null;
+  last_message_sender_id?: string | null;
+  last_message_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MessageType =
+  | 'text'
+  | 'image'
+  | 'gif'
+  | 'sticker'
+  | 'voice'
+  | 'poll'
+  | 'doodle'
+  | 'music'
+  | 'game'
+  | 'spark_share'
+  | 'blink_share'
+  | 'note_reply'
+  | 'story_reply';
+
+export interface PollOption {
+  id: string;
+  text: string;
+  votes: string[];
+}
+
+export interface PollData {
+  question: string;
+  options: PollOption[];
+  allowMultiple: boolean;
+}
+
+export type GameType = 'xo' | 'connect4' | 'ludo' | 'rps';
+
+export interface GameData {
+  gameType: GameType;
+  status: 'waiting' | 'active' | 'finished';
+  players: string[];
+  turnUserId: string;
+  winnerId?: string | 'draw' | null;
+  board: any;
+  rpsChoices?: Record<string, 'rock' | 'paper' | 'scissors' | null>;
+  scores?: Record<string, number>;
+  lastMoveSummary?: string;
+}
+
+export interface ReplyPreview {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  type: MessageType;
+}
+
+export interface Message {
+  id: string;
+  chat_id: string;
+  sender_id: string;
+  text: string;
+  type: MessageType;
+  media_url?: string | null;
+  media_meta?: Record<string, any> | null;
+  music_track?: MusicTrack | null;
+  poll_data?: PollData | null;
+  game_data?: GameData | null;
+  reply_to_id?: string | null;
+  reply_to_preview?: ReplyPreview | null;
+  reactions: Record<string, string[]>;
+  is_hidden: boolean;
+  hidden_emoji?: string;
+  revealed_by: string[];
+  is_view_once: boolean;
+  viewed_by: string[];
+  is_edited: boolean;
+  is_deleted: boolean;
+  is_read: boolean;
+  read_at?: string | null;
+  seen_by: string[];
+  scheduled_for?: string | null;
+  is_delivered: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MessageRequest {
+  id: string;
+  sender_id: string;
+  recipient_id: string;
+  chat_id?: string | null;
+  initial_message: string;
+  status: 'pending' | 'accepted' | 'declined';
+  created_at: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  recipient_id: string;
+  actor_id: string;
+  type:
+    | 'follow'
+    | 'follow_request'
+    | 'follow_accepted'
+    | 'spark_like'
+    | 'spark_comment'
+    | 'blink_like'
+    | 'blink_mention'
+    | 'message_request';
+  entity_id?: string | null;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface SparkPost {
+  id: string;
+  author_id: string;
+  image_url: string;
+  caption: string;
+  location?: string | null;
+  music_track?: MusicTrack | null;
+  likes: string[];
+  comments_count: number;
+  created_at: string;
+}
+
+export interface SparkComment {
+  id: string;
+  spark_id: string;
+  author_id: string;
+  text: string;
+  created_at: string;
+}
+
+export interface BlinkMention {
+  userId: string;
+  handle: string;
+  x: number;
+  y: number;
+  style: 'rainbow' | 'frosted' | 'minimal' | 'solid';
+}
+
+export interface BlinkViewer {
+  userId: string;
+  viewedAt: string;
+}
+
+export interface BlinkStory {
+  id: string;
+  author_id: string;
+  media_type: 'image' | 'text';
+  image_url?: string | null;
+  text_content?: string | null;
+  gradient_style?: string;
+  font_style?: 'sans' | 'serif' | 'mono' | 'bold';
+  mood_tag?: string;
+  mentions: BlinkMention[];
+  music_track?: MusicTrack | null;
+  likes: string[];
+  viewers_data: BlinkViewer[];
+  expires_at: string;
+  created_at: string;
+}
+
+export interface BlinkComment {
+  id: string;
+  blink_id: string;
+  author_id: string;
+  text: string;
+  created_at: string;
+}
+
+export interface FollowRelation {
+  id: string;
+  follower_id: string;
+  following_id: string;
+  created_at: string;
+}
+
+export interface FollowRequest {
+  id: string;
+  requester_id: string;
+  target_id: string;
+  status: 'pending' | 'accepted' | 'declined';
+  created_at: string;
+}
+
+export interface BlockedUser {
+  id: string;
+  blocker_id: string;
+  blocked_id: string;
+  created_at: string;
+}
+
+export type ChatThemeCategory = 'All' | 'Punch Board' | 'Live' | 'Classic';
+
+export interface ChatTheme {
+  id: string;
+  name: string;
+  category: Exclude<ChatThemeCategory, 'All'>;
+  liveType?:
+    | 'aurora'
+    | 'nebula'
+    | 'matrix'
+    | 'sakura'
+    | 'synthwave'
+    | 'fireflies'
+    | 'rain'
+    | 'abyss'
+    | 'magma'
+    | 'chroma';
+  bgClass: string;
+  accentGradient: string;
+  sentBubbleClass: string;
+  receivedBubbleClass: string;
+  previewSwatch: string;
+}
+
+export interface NoteTheme {
+  id: string;
+  name: string;
+  cardClass: string;
+  textClass: string;
+  accentClass: string;
+}
+
+export type AppTab = 'chats' | 'sparks' | 'explore' | 'profile';
+export type ChatFilterTab = 'All' | 'Unread' | 'Groups' | 'Pinned';

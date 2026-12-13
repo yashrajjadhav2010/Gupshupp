@@ -1,0 +1,183 @@
+import React, { useState } from 'react';
+import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
+import { Gamepad2, Music2, Smile, Sticker, X } from 'lucide-react';
+import { GameType, MusicTrack } from '../../types';
+import { GiphyItem } from '../../services/giphyService';
+import { GifPicker } from './GifPicker';
+import { MusicPickerContent } from './MusicPickerModal';
+
+interface ExpressiveMediaDrawerProps {
+  isOpen: boolean;
+  initialTab?: 'emoji' | 'gifs' | 'music' | 'games';
+  onClose: () => void;
+  onSelectEmoji: (emoji: string) => void;
+  onSelectGif: (item: GiphyItem, kind: 'gif' | 'sticker') => void;
+  onSelectMusic: (track: MusicTrack) => void;
+  onStartGame: (gameType: GameType) => void;
+}
+
+export function ExpressiveMediaDrawer({
+  isOpen,
+  initialTab = 'emoji',
+  onClose,
+  onSelectEmoji,
+  onSelectGif,
+  onSelectMusic,
+  onStartGame,
+}: ExpressiveMediaDrawerProps) {
+  const [tab, setTab] = useState<'emoji' | 'gifs' | 'music' | 'games'>(initialTab);
+  const [gifSubMode, setGifSubMode] = useState<'gifs' | 'stickers'>('gifs');
+
+  if (!isOpen) return null;
+
+  const gameOptions: { id: GameType; title: string; desc: string; emoji: string }[] = [
+    { id: 'xo', title: 'Tic-Tac-Toe', desc: 'Classic 3×3 turn-based duel', emoji: '❌⭕' },
+    { id: 'connect4', title: 'Connect 4', desc: 'Drop discs & connect 4 in a row', emoji: '🔴🟡' },
+    { id: 'ludo', title: 'Mini Ludo Race', desc: 'Roll dice & race to 20', emoji: '🎲' },
+    { id: 'rps', title: 'Rock Paper Scissors', desc: 'Best-of-3 secret pick showdown', emoji: '🪨📄✂️' },
+  ];
+
+  return (
+    <div className="border-t border-white/10 bg-[#11121A]/95 backdrop-blur-2xl h-[340px] flex flex-col">
+      {/* Drawer Tab Header */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setTab('emoji')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              tab === 'emoji' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Smile className="w-3.5 h-3.5" />
+            <span>Emojis</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('gifs')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              tab === 'gifs' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Sticker className="w-3.5 h-3.5" />
+            <span>GIFs / Stickers</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('music')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              tab === 'music' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Music2 className="w-3.5 h-3.5" />
+            <span>Music</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('games')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              tab === 'games' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Gamepad2 className="w-3.5 h-3.5" />
+            <span>Games</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1.5 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Tab Content */}
+      <div className="flex-1 min-h-0 p-3 overflow-hidden">
+        {tab === 'emoji' && (
+          <div className="h-full w-full overflow-hidden rounded-2xl">
+            <EmojiPicker
+              theme={Theme.DARK}
+              emojiStyle={EmojiStyle.NATIVE}
+              previewConfig={{ showPreview: false }}
+              searchPlaceholder="Search emojis..."
+              width="100%"
+              height="100%"
+              onEmojiClick={(data: EmojiClickData) => onSelectEmoji(data.emoji)}
+            />
+          </div>
+        )}
+
+        {tab === 'gifs' && (
+          <div className="h-full flex flex-col gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setGifSubMode('gifs')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-semibold ${
+                  gifSubMode === 'gifs'
+                    ? 'bg-fuchsia-600 text-white'
+                    : 'bg-white/5 text-zinc-400 hover:text-white'
+                }`}
+              >
+                GIFs
+              </button>
+              <button
+                type="button"
+                onClick={() => setGifSubMode('stickers')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-semibold ${
+                  gifSubMode === 'stickers'
+                    ? 'bg-fuchsia-600 text-white'
+                    : 'bg-white/5 text-zinc-400 hover:text-white'
+                }`}
+              >
+                Stickers
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              <GifPicker
+                mode={gifSubMode}
+                onSelect={(item, kind) => {
+                  onSelectGif(item, kind);
+                  onClose();
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {tab === 'music' && (
+          <MusicPickerContent
+            onSelect={(track) => {
+              onSelectMusic(track);
+              onClose();
+            }}
+          />
+        )}
+
+        {tab === 'games' && (
+          <div className="grid grid-cols-2 gap-2.5 h-full overflow-y-auto">
+            {gameOptions.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => {
+                  onStartGame(g.id);
+                  onClose();
+                }}
+                className="p-3.5 rounded-2xl bg-[#0c0e14] hover:bg-white/[0.06] border border-white/10 hover:border-fuchsia-500/40 text-left flex flex-col justify-between transition-all"
+              >
+                <div className="text-2xl mb-1">{g.emoji}</div>
+                <div>
+                  <div className="text-xs font-bold text-white">{g.title}</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">{g.desc}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

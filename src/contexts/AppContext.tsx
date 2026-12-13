@@ -1,0 +1,2341 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AppTab,
+  BlinkComment,
+  BlinkStory,
+  BlockedUser,
+  Chat,
+  ChatFilterTab,
+  FollowRelation,
+  FollowRequest,
+  GameData,
+  GameType,
+  Message,
+  MessageRequest,
+  MessageType,
+  MusicTrack,
+  NotificationItem,
+  PollData,
+  ReplyPreview,
+  SparkComment,
+  SparkPost,
+  UserNote,
+  UserProfile,
+  VaultSettings,
+} from '../types';
+import { isClerkConfigured, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  PREVIEW_BLINKS,
+  PREVIEW_CHATS,
+  PREVIEW_FOLLOWS,
+  PREVIEW_ME_ID,
+  PREVIEW_MESSAGES,
+  PREVIEW_NOTIFICATIONS,
+  PREVIEW_REQUESTS,
+  PREVIEW_SPARKS,
+  PREVIEW_SPARK_COMMENTS,
+  PREVIEW_USERS,
+} from '../data/previewSeed';
+import { getUserAvatarFallback } from '../services/avatarService';
+import { detectEmbeddedGifUrl } from '../services/giphyService';
+import { playReceiveChime, playSendChime, showBrowserNotification } from '../services/soundService';
+import { hashPin } from '../services/vaultCrypto';
+
+interface SendMessageInput {
+  chatId: string;
+  text: string;
+  type?: MessageType;
+  mediaUrl?: string | null;
+  mediaMeta?: Record<string, any> | null;
+  musicTrack?: MusicTrack | null;
+  pollData?: PollData | null;
+  gameData?: GameData | null;
+  replyTo?: ReplyPreview | null;
+  isHidden?: boolean;
+  hiddenEmoji?: string;
+  isViewOnce?: boolean;
+  scheduledFor?: string | null;
+}
+
+interface AppContextValue {
+  isPreviewMode: boolean;
+  previewOnboarding: boolean;
+  setPreviewOnboarding: (val: boolean) => void;
+  resetPreviewData: () => void;
+  currentUser: UserProfile | null;
+  authUserId: string | null;
+  loadingProfile: boolean;
+  profileSyncError: string | null;
+  users: UserProfile[];
+  usersById: Record<string, UserProfile>;
+  chats: Chat[];
+  activeChatId: string | null;
+  setActiveChatId: (id: string | null) => void;
+  activeTab: AppTab;
+  setActiveTab: (tab: AppTab) => void;
+  chatFilter: ChatFilterTab;
+  setChatFilter: (f: ChatFilterTab) => void;
+  messagesByChat: Record<string, Message[]>;
+  hasMoreMessagesByChat: Record<string, boolean>;
+  loadChatMessages: (chatId: string, loadMore?: boolean) => Promise<void>;
+  messageRequests: MessageRequest[];
+  notifications: NotificationItem[];
+  sparks: SparkPost[];
+  sparkCommentsBySpark: Record<string, SparkComment[]>;
+  blinks: BlinkStory[];
+  blinkCommentsByBlink: Record<string, BlinkComment[]>;
+  follows: FollowRelation[];
+  followRequests: FollowRequest[];
+  blockedUsers: BlockedUser[];
+  onlineUserIds: Set<string>;
+  typingByChat: Record<string, string[]>;
+  sendTyping: (chatId: string, isTyping: boolean) => void;
+  soundEnabled: boolean;
+  setSoundEnabled: (val: boolean) => void;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (val: boolean | ((p: boolean) => boolean)) => void;
+  showChatDetails: boolean;
+  setShowChatDetails: (val: boolean | ((p: boolean) => boolean)) => void;
+  isOnlineNetwork: boolean;
+  vaultUnlocked: boolean;
+  setVaultUnlocked: (val: boolean) => void;
+  pendingDeleteChat: { chatId: string; title: string } | null;
+  undoDeleteChat: () => void;
+  syncClerkUser: (clerkUser: {
+    id: string;
+    email?: string;
+    fullName?: string;
+    imageUrl?: string;
+    username?: string;
+  }) => Promise<void>;
+  completeOnboarding: (payload: {
+    handle: string;
+    display_name: string;
+    avatar_url: string;
+    bio: string;
+    vibe: string;
+    interests: string[];
+  }) => Promise<void>;
+  updateCurrentUser: (patch: Partial<UserProfile>) => Promise<void>;
+  checkUsernameAvailable: (handle: string) => Promise<boolean>;
+  openOrCreateDirectChat: (
+    targetUserId: string,
+    initialText?: string
+  ) => Promise<{ chatId?: string; requested?: boolean }>;
+  createGroupChat: (payload: {
+    name: string;
+    description?: string;
+    avatarUrl?: string;
+    participantIds: string[];
+  }) => Promise<Chat | null>;
+  updateChatSettings: (chatId: string, patch: Partial<Chat>) => Promise<void>;
+  togglePinChat: (chatId: string) => Promise<void>;
+  toggleLockChat: (chatId: string) => Promise<void>;
+  deleteChatWithUndo: (chatId: string) => void;
+  markChatRead: (chatId: string) => Promise<void>;
+  sendMessage: (input: SendMessageInput) => Promise<Message | null>;
+  editMessage: (messageId: string, chatId: string, newText: string) => Promise<void>;
+  deleteMessage: (messageId: string, chatId: string) => Promise<void>;
+  toggleReaction: (message: Message, emoji: string) => Promise<void>;
+  revealHiddenMessage: (message: Message) => Promise<void>;
+  markViewOnceViewed: (message: Message) => Promise<void>;
+  votePoll: (message: Message, optionId: string) => Promise<void>;
+  updateGameMove: (message: Message, nextGameData: GameData) => Promise<void>;
+  startInChatGame: (chatId: string, gameType: GameType) => Promise<void>;
+  forwardMessage: (message: Message, targetChatIds: string[]) => Promise<void>;
+  respondMessageRequest: (
+    req: MessageRequest,
+    action: 'accepted' | 'declined' | 'block'
+  ) => Promise<void>;
+  followUser: (targetUserId: string) => Promise<void>;
+  unfollowUser: (targetUserId: string) => Promise<void>;
+  respondFollowRequest: (
+    req: FollowRequest,
+    action: 'accepted' | 'declined'
+  ) => Promise<void>;
+  toggleBlockUser: (targetUserId: string) => Promise<void>;
+  createSpark: (payload: {
+    imageUrl: string;
+    caption: string;
+    location?: string;
+    musicTrack?: MusicTrack | null;
+  }) => Promise<SparkPost | null>;
+  toggleSparkLike: (spark: SparkPost) => Promise<void>;
+  loadSparkComments: (sparkId: string) => Promise<void>;
+  addSparkComment: (sparkId: string, text: string) => Promise<void>;
+  createBlink: (payload: {
+    mediaType: 'image' | 'text';
+    imageUrl?: string;
+    textContent?: string;
+    gradientStyle?: string;
+    fontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
+    moodTag?: string;
+    mentions?: BlinkStory['mentions'];
+    musicTrack?: MusicTrack | null;
+  }) => Promise<BlinkStory | null>;
+  markBlinkViewed: (blink: BlinkStory) => Promise<void>;
+  toggleBlinkLike: (blink: BlinkStory) => Promise<void>;
+  loadBlinkComments: (blinkId: string) => Promise<void>;
+  addBlinkComment: (blinkId: string, text: string) => Promise<void>;
+  publishNote: (payload: {
+    text: string;
+    themeId: string;
+    musicTrack?: MusicTrack | null;
+  }) => Promise<void>;
+  clearNote: () => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  setVaultPin: (pin: string) => Promise<void>;
+  updateVaultSettings: (patch: Partial<VaultSettings>) => Promise<void>;
+  unlockAllChats: () => Promise<void>;
+  toggleUserVerified: (targetUserId: string, verified: boolean) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+const MESSAGES_PAGE_SIZE = 40;
+const PREVIEW_STORAGE_KEY = 'gupshup_preview_state_v1';
+
+interface StoredPreviewState {
+  users: UserProfile[];
+  chats: Chat[];
+  messagesByChat: Record<string, Message[]>;
+  messageRequests: MessageRequest[];
+  notifications: NotificationItem[];
+  sparks: SparkPost[];
+  sparkCommentsBySpark: Record<string, SparkComment[]>;
+  blinks: BlinkStory[];
+  blinkCommentsByBlink: Record<string, BlinkComment[]>;
+  follows: FollowRelation[];
+  followRequests: FollowRequest[];
+  blockedUsers: BlockedUser[];
+}
+
+function loadInitialPreviewState(): StoredPreviewState {
+  try {
+    const raw = localStorage.getItem(PREVIEW_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as StoredPreviewState;
+    }
+  } catch {
+    // Ignore corrupt cache
+  }
+  return {
+    users: PREVIEW_USERS,
+    chats: PREVIEW_CHATS,
+    messagesByChat: PREVIEW_MESSAGES,
+    messageRequests: PREVIEW_REQUESTS,
+    notifications: PREVIEW_NOTIFICATIONS,
+    sparks: PREVIEW_SPARKS,
+    sparkCommentsBySpark: PREVIEW_SPARK_COMMENTS,
+    blinks: PREVIEW_BLINKS,
+    blinkCommentsByBlink: {},
+    follows: PREVIEW_FOLLOWS,
+    followRequests: [],
+    blockedUsers: [],
+  };
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const isPreviewMode = !isClerkConfigured || !isSupabaseConfigured;
+  const initialPreview = useMemo(
+    () => (isPreviewMode ? loadInitialPreviewState() : null),
+    [isPreviewMode]
+  );
+
+  const [previewOnboarding, setPreviewOnboarding] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string | null>(
+    isPreviewMode ? PREVIEW_ME_ID : null
+  );
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(
+    isPreviewMode
+      ? initialPreview!.users.find((u) => u.id === PREVIEW_ME_ID) || PREVIEW_USERS[0]
+      : null
+  );
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
+
+  const [users, setUsers] = useState<UserProfile[]>(initialPreview?.users || []);
+  const [chats, setChats] = useState<Chat[]>(initialPreview?.chats || []);
+  const [activeChatId, setActiveChatId] = useState<string | null>(
+    isPreviewMode ? 'chat_zara' : null
+  );
+  const [activeTab, setActiveTab] = useState<AppTab>('chats');
+  const [chatFilter, setChatFilter] = useState<ChatFilterTab>('All');
+
+  const [messagesByChat, setMessagesByChat] = useState<Record<string, Message[]>>(
+    initialPreview?.messagesByChat || {}
+  );
+  const [hasMoreMessagesByChat, setHasMoreMessagesByChat] = useState<Record<string, boolean>>({});
+  const [messageRequests, setMessageRequests] = useState<MessageRequest[]>(
+    initialPreview?.messageRequests || []
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    initialPreview?.notifications || []
+  );
+  const [sparks, setSparks] = useState<SparkPost[]>(initialPreview?.sparks || []);
+  const [sparkCommentsBySpark, setSparkCommentsBySpark] = useState<
+    Record<string, SparkComment[]>
+  >(initialPreview?.sparkCommentsBySpark || {});
+  const [blinks, setBlinks] = useState<BlinkStory[]>(initialPreview?.blinks || []);
+  const [blinkCommentsByBlink, setBlinkCommentsByBlink] = useState<
+    Record<string, BlinkComment[]>
+  >(initialPreview?.blinkCommentsByBlink || {});
+  const [follows, setFollows] = useState<FollowRelation[]>(initialPreview?.follows || []);
+  const [followRequests, setFollowRequests] = useState<FollowRequest[]>(
+    initialPreview?.followRequests || []
+  );
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>(
+    initialPreview?.blockedUsers || []
+  );
+
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(
+    isPreviewMode ? new Set([PREVIEW_ME_ID, 'u_zara', 'u_kabir']) : new Set()
+  );
+  const [typingByChat, setTypingByChat] = useState<Record<string, string[]>>({});
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('gupshup_sound_enabled');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [showChatDetails, setShowChatDetails] = useState(false);
+  const [isOnlineNetwork, setIsOnlineNetwork] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [vaultUnlocked, setVaultUnlocked] = useState(false);
+
+  const [pendingDeleteChat, setPendingDeleteChat] = useState<{
+    chatId: string;
+    title: string;
+  } | null>(null);
+  const deleteTimerRef = useRef<number | null>(null);
+  const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const typingTimersRef = useRef<Record<string, number>>({});
+  const soundEnabledRef = useRef(soundEnabled);
+  const currentUserRef = useRef<UserProfile | null>(null);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  // Persist preview changes automatically to localStorage when in UI Preview Mode
+  useEffect(() => {
+    if (!isPreviewMode) return;
+    try {
+      const payload: StoredPreviewState = {
+        users,
+        chats,
+        messagesByChat,
+        messageRequests,
+        notifications,
+        sparks,
+        sparkCommentsBySpark,
+        blinks,
+        blinkCommentsByBlink,
+        follows,
+        followRequests,
+        blockedUsers,
+      };
+      localStorage.setItem(PREVIEW_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [
+    isPreviewMode,
+    users,
+    chats,
+    messagesByChat,
+    messageRequests,
+    notifications,
+    sparks,
+    sparkCommentsBySpark,
+    blinks,
+    blinkCommentsByBlink,
+    follows,
+    followRequests,
+    blockedUsers,
+  ]);
+
+  const resetPreviewData = useCallback(() => {
+    if (!isPreviewMode) return;
+    localStorage.removeItem(PREVIEW_STORAGE_KEY);
+    setUsers(PREVIEW_USERS);
+    setCurrentUser(PREVIEW_USERS[0]);
+    setChats(PREVIEW_CHATS);
+    setMessagesByChat(PREVIEW_MESSAGES);
+    setMessageRequests(PREVIEW_REQUESTS);
+    setNotifications(PREVIEW_NOTIFICATIONS);
+    setSparks(PREVIEW_SPARKS);
+    setSparkCommentsBySpark(PREVIEW_SPARK_COMMENTS);
+    setBlinks(PREVIEW_BLINKS);
+    setBlinkCommentsByBlink({});
+    setFollows(PREVIEW_FOLLOWS);
+    setFollowRequests([]);
+    setBlockedUsers([]);
+    setActiveChatId('chat_zara');
+    setPreviewOnboarding(false);
+  }, [isPreviewMode]);
+
+  const setSoundEnabled = useCallback((val: boolean) => {
+    setSoundEnabledState(val);
+    try {
+      localStorage.setItem('gupshup_sound_enabled', String(val));
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnlineNetwork(true);
+    const onOffline = () => setIsOnlineNetwork(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Auto-lock Vault timer
+  useEffect(() => {
+    if (!vaultUnlocked || !currentUser) return;
+    const mins = currentUser.vault_settings?.autoLockMinutes ?? 5;
+    if (mins <= 0) return;
+    const timer = window.setTimeout(() => setVaultUnlocked(false), mins * 60 * 1000);
+    return () => window.clearTimeout(timer);
+  }, [vaultUnlocked, currentUser]);
+
+  const usersById = useMemo(() => {
+    const map: Record<string, UserProfile> = {};
+    for (const u of users) map[u.id] = u;
+    return map;
+  }, [users]);
+
+  const fetchAllInitialData = useCallback(async (uid: string) => {
+    if (!isSupabaseConfigured) return;
+    const nowIso = new Date().toISOString();
+    const [
+      usersRes,
+      chatsRes,
+      msgReqRes,
+      notifRes,
+      sparksRes,
+      blinksRes,
+      followsRes,
+      followReqRes,
+      blockedRes,
+    ] = await Promise.all([
+      supabase.from('users').select('*').order('created_at', { ascending: false }),
+      supabase
+        .from('chats')
+        .select('*')
+        .contains('participants', [uid])
+        .order('last_message_at', { ascending: false }),
+      supabase
+        .from('message_requests')
+        .select('*')
+        .or(`recipient_id.eq.${uid},sender_id.eq.${uid}`)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('notifications')
+        .select('*')
+        .eq('recipient_id', uid)
+        .order('created_at', { ascending: false })
+        .limit(60),
+      supabase.from('sparks').select('*').order('created_at', { ascending: false }).limit(50),
+      supabase
+        .from('blinks')
+        .select('*')
+        .gt('expires_at', nowIso)
+        .order('created_at', { ascending: true }),
+      supabase.from('follows').select('*'),
+      supabase
+        .from('follow_requests')
+        .select('*')
+        .or(`target_id.eq.${uid},requester_id.eq.${uid}`)
+        .eq('status', 'pending'),
+      supabase.from('blocked_users').select('*').or(`blocker_id.eq.${uid},blocked_id.eq.${uid}`),
+    ]);
+
+    if (usersRes.data) {
+      setUsers(usersRes.data as UserProfile[]);
+      const me = (usersRes.data as UserProfile[]).find((u) => u.id === uid) || null;
+      if (me) setCurrentUser(me);
+    }
+    if (chatsRes.data) setChats(chatsRes.data as Chat[]);
+    if (msgReqRes.data) setMessageRequests(msgReqRes.data as MessageRequest[]);
+    if (notifRes.data) setNotifications(notifRes.data as NotificationItem[]);
+    if (sparksRes.data) setSparks(sparksRes.data as SparkPost[]);
+    if (blinksRes.data) setBlinks(blinksRes.data as BlinkStory[]);
+    if (followsRes.data) setFollows(followsRes.data as FollowRelation[]);
+    if (followReqRes.data) setFollowRequests(followReqRes.data as FollowRequest[]);
+    if (blockedRes.data) setBlockedUsers(blockedRes.data as BlockedUser[]);
+  }, []);
+
+  const syncClerkUser = useCallback(
+    async (clerkUser: {
+      id: string;
+      email?: string;
+      fullName?: string;
+      imageUrl?: string;
+      username?: string;
+    }) => {
+      if (isPreviewMode || !isSupabaseConfigured) return;
+      setAuthUserId(clerkUser.id);
+      setLoadingProfile(true);
+      setProfileSyncError(null);
+      try {
+        const { data: existing, error: fetchErr } = await supabase
+          .from('users')
+          .select('*')
+          .eq('id', clerkUser.id)
+          .maybeSingle();
+
+        if (fetchErr) throw fetchErr;
+
+        if (existing) {
+          await supabase
+            .from('users')
+            .update({ is_online: true, last_seen: new Date().toISOString() })
+            .eq('id', clerkUser.id);
+          setCurrentUser(existing as UserProfile);
+        } else {
+          const baseHandle =
+            (
+              clerkUser.username ||
+              clerkUser.email?.split('@')[0] ||
+              `user_${clerkUser.id.slice(-6)}`
+            )
+              .toLowerCase()
+              .replace(/[^a-z0-9_]/g, '')
+              .slice(0, 14) || `user_${Date.now().toString().slice(-5)}`;
+
+          const uniqueHandle = `${baseHandle}_${clerkUser.id.slice(-5)}`.slice(0, 20);
+          const newProfile: Partial<UserProfile> = {
+            id: clerkUser.id,
+            handle: uniqueHandle,
+            display_name: clerkUser.fullName || uniqueHandle,
+            email: clerkUser.email || '',
+            avatar_url: clerkUser.imageUrl || getUserAvatarFallback(uniqueHandle),
+            bio: '',
+            vibe: '✨ Good Vibes',
+            interests: [],
+            links: [],
+            badges: ['Early Adopter'],
+            is_verified: false,
+            is_private: false,
+            is_admin: false,
+            onboarding_completed: false,
+            is_online: true,
+            last_seen: new Date().toISOString(),
+            vault_settings: {
+              hideLockedChats: true,
+              autoLockMinutes: 5,
+              maskNotifications: true,
+              biometricsEnabled: false,
+            },
+          };
+          const { data: inserted, error: insertErr } = await supabase
+            .from('users')
+            .upsert(newProfile)
+            .select()
+            .single();
+          if (insertErr) throw insertErr;
+          if (inserted) setCurrentUser(inserted as UserProfile);
+        }
+        await fetchAllInitialData(clerkUser.id);
+      } catch (err: any) {
+        setProfileSyncError(err?.message || 'Could not sync your profile with Supabase.');
+      } finally {
+        setLoadingProfile(false);
+      }
+    },
+    [fetchAllInitialData, isPreviewMode]
+  );
+
+  // Supabase Realtime Subscriptions when live
+  useEffect(() => {
+    if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+
+    const channel = supabase
+      .channel('gupshup-realtime-db')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, (payload) => {
+        if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+          const row = payload.new as UserProfile;
+          setUsers((prev) => {
+            const idx = prev.findIndex((u) => u.id === row.id);
+            if (idx === -1) return [row, ...prev];
+            const copy = [...prev];
+            copy[idx] = row;
+            return copy;
+          });
+          if (row.id === authUserId) setCurrentUser(row);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
+        if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+          const chat = payload.new as Chat;
+          if (!chat.participants?.includes(authUserId)) return;
+          setChats((prev) => {
+            const filtered = prev.filter((c) => c.id !== chat.id);
+            return [chat, ...filtered].sort(
+              (a, b) =>
+                new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+            );
+          });
+        } else if (payload.eventType === 'DELETE') {
+          const oldRow = payload.old as { id: string };
+          setChats((prev) => prev.filter((c) => c.id !== oldRow.id));
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (payload) => {
+        if (payload.eventType === 'INSERT') {
+          const msg = payload.new as Message;
+          const isDeliveredNow =
+            msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for) <= new Date());
+          if (isDeliveredNow || msg.sender_id === authUserId) {
+            setMessagesByChat((prev) => {
+              const existing = prev[msg.chat_id] || [];
+              if (existing.some((m) => m.id === msg.id)) return prev;
+              return {
+                ...prev,
+                [msg.chat_id]: [...existing, msg].sort(
+                  (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+                ),
+              };
+            });
+            if (msg.sender_id !== authUserId && isDeliveredNow) {
+              playReceiveChime(soundEnabledRef.current);
+              const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
+              showBrowserNotification('GupShup', msg.text || 'Sent an attachment', masked);
+            }
+          }
+        } else if (payload.eventType === 'UPDATE') {
+          const msg = payload.new as Message;
+          setMessagesByChat((prev) => {
+            const existing = prev[msg.chat_id];
+            if (!existing) return prev;
+            const idx = existing.findIndex((m) => m.id === msg.id);
+            if (idx === -1) return prev;
+            const copy = [...existing];
+            copy[idx] = msg;
+            return { ...prev, [msg.chat_id]: copy };
+          });
+        } else if (payload.eventType === 'DELETE') {
+          const oldMsg = payload.old as { id: string; chat_id: string };
+          setMessagesByChat((prev) => {
+            const list = prev[oldMsg.chat_id];
+            if (!list) return prev;
+            return { ...prev, [oldMsg.chat_id]: list.filter((m) => m.id !== oldMsg.id) };
+          });
+        }
+      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'message_requests' },
+        (payload) => {
+          const row = (payload.new || payload.old) as MessageRequest;
+          if (row.recipient_id !== authUserId && row.sender_id !== authUserId) return;
+          setMessageRequests((prev) => {
+            const filtered = prev.filter((r) => r.id !== row.id);
+            return payload.eventType !== 'DELETE' && row.status === 'pending'
+              ? [row, ...filtered]
+              : filtered;
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications' },
+        (payload) => {
+          const row = (payload.new || payload.old) as NotificationItem;
+          if (row.recipient_id !== authUserId) return;
+          if (payload.eventType === 'DELETE') {
+            setNotifications((prev) => prev.filter((n) => n.id !== row.id));
+          } else {
+            setNotifications((prev) => [row, ...prev.filter((n) => n.id !== row.id)]);
+          }
+        }
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sparks' }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          setSparks((prev) => prev.filter((s) => s.id !== (payload.old as { id: string }).id));
+        } else {
+          const row = payload.new as SparkPost;
+          setSparks((prev) => [row, ...prev.filter((s) => s.id !== row.id)]);
+        }
+      })
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'spark_comments' },
+        (payload) => {
+          const c = payload.new as SparkComment;
+          setSparkCommentsBySpark((prev) => {
+            const list = prev[c.spark_id] || [];
+            if (list.some((x) => x.id === c.id)) return prev;
+            return { ...prev, [c.spark_id]: [...list, c] };
+          });
+        }
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'blinks' }, (payload) => {
+        if (payload.eventType === 'DELETE') {
+          setBlinks((prev) => prev.filter((b) => b.id !== (payload.old as { id: string }).id));
+        } else {
+          const row = payload.new as BlinkStory;
+          if (new Date(row.expires_at) <= new Date()) return;
+          setBlinks((prev) => [...prev.filter((b) => b.id !== row.id), row]);
+        }
+      })
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'blink_comments' },
+        (payload) => {
+          const c = payload.new as BlinkComment;
+          setBlinkCommentsByBlink((prev) => {
+            const list = prev[c.blink_id] || [];
+            if (list.some((x) => x.id === c.id)) return prev;
+            return { ...prev, [c.blink_id]: [...list, c] };
+          });
+        }
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, (payload) => {
+        if (payload.eventType === 'INSERT') {
+          const f = payload.new as FollowRelation;
+          setFollows((prev) => (prev.some((x) => x.id === f.id) ? prev : [...prev, f]));
+        } else if (payload.eventType === 'DELETE') {
+          setFollows((prev) => prev.filter((x) => x.id !== (payload.old as { id: string }).id));
+        }
+      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'follow_requests' },
+        (payload) => {
+          const row = (payload.new || payload.old) as FollowRequest;
+          setFollowRequests((prev) => {
+            const filtered = prev.filter((r) => r.id !== row.id);
+            return payload.eventType !== 'DELETE' && row.status === 'pending'
+              ? [row, ...filtered]
+              : filtered;
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'blocked_users' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const b = payload.new as BlockedUser;
+            setBlockedUsers((prev) => (prev.some((x) => x.id === b.id) ? prev : [...prev, b]));
+          } else if (payload.eventType === 'DELETE') {
+            setBlockedUsers((prev) =>
+              prev.filter((x) => x.id !== (payload.old as { id: string }).id)
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    const presenceChannel = supabase.channel('gupshup-presence', {
+      config: { presence: { key: authUserId } },
+    });
+
+    presenceChannel
+      .on('presence', { event: 'sync' }, () => {
+        const state = presenceChannel.presenceState();
+        const ids = new Set<string>(Object.keys(state));
+        ids.add(authUserId);
+        setOnlineUserIds(ids);
+      })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        const { chatId, userId, isTyping } = payload as {
+          chatId: string;
+          userId: string;
+          isTyping: boolean;
+        };
+        if (userId === authUserId) return;
+        const timerKey = `${chatId}:${userId}`;
+        if (typingTimersRef.current[timerKey]) window.clearTimeout(typingTimersRef.current[timerKey]);
+        setTypingByChat((prev) => {
+          const current = prev[chatId] || [];
+          const next = isTyping
+            ? current.includes(userId)
+              ? current
+              : [...current, userId]
+            : current.filter((id) => id !== userId);
+          return { ...prev, [chatId]: next };
+        });
+        if (isTyping) {
+          typingTimersRef.current[timerKey] = window.setTimeout(() => {
+            setTypingByChat((prev) => ({
+              ...prev,
+              [chatId]: (prev[chatId] || []).filter((id) => id !== userId),
+            }));
+          }, 4000);
+        }
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await presenceChannel.track({ user_id: authUserId, online_at: new Date().toISOString() });
+        }
+      });
+
+    presenceChannelRef.current = presenceChannel;
+
+    return () => {
+      supabase.removeChannel(channel);
+      supabase.removeChannel(presenceChannel);
+      presenceChannelRef.current = null;
+    };
+  }, [authUserId, isPreviewMode]);
+
+  // Scheduled messages auto-delivery poller (works in both Preview & Live)
+  useEffect(() => {
+    if (!authUserId) return;
+    const interval = window.setInterval(async () => {
+      const nowIso = new Date().toISOString();
+      if (isPreviewMode) {
+        let changed = false;
+        setMessagesByChat((prev) => {
+          const next = { ...prev };
+          for (const cid of Object.keys(next)) {
+            next[cid] = next[cid].map((m) => {
+              if (!m.is_delivered && m.scheduled_for && m.scheduled_for <= nowIso) {
+                changed = true;
+                return { ...m, is_delivered: true, created_at: nowIso };
+              }
+              return m;
+            });
+          }
+          return changed ? next : prev;
+        });
+        return;
+      }
+
+      const { data: due } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('sender_id', authUserId)
+        .eq('is_delivered', false)
+        .lte('scheduled_for', nowIso);
+
+      if (due && due.length > 0) {
+        for (const msg of due as Message[]) {
+          await supabase
+            .from('messages')
+            .update({ is_delivered: true, created_at: nowIso })
+            .eq('id', msg.id);
+          await supabase
+            .from('chats')
+            .update({
+              last_message_text: msg.text || 'Scheduled message',
+              last_message_type: msg.type,
+              last_message_sender_id: msg.sender_id,
+              last_message_at: nowIso,
+            })
+            .eq('id', msg.chat_id);
+        }
+      }
+    }, 4000);
+    return () => window.clearInterval(interval);
+  }, [authUserId, isPreviewMode]);
+
+  const sendTyping = useCallback(
+    (chatId: string, isTyping: boolean) => {
+      if (isPreviewMode || !authUserId || !presenceChannelRef.current) return;
+      presenceChannelRef.current.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: { chatId, userId: authUserId, isTyping },
+      });
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const checkUsernameAvailable = useCallback(
+    async (handle: string): Promise<boolean> => {
+      const clean = handle.trim().toLowerCase().replace(/^@/, '');
+      if (!clean) return false;
+      if (isPreviewMode) {
+        return !users.some(
+          (u) => u.handle.toLowerCase() === clean && u.id !== authUserId
+        );
+      }
+      const { data } = await supabase
+        .from('users')
+        .select('id')
+        .ilike('handle', clean)
+        .neq('id', authUserId || '')
+        .maybeSingle();
+      return !data;
+    },
+    [authUserId, isPreviewMode, users]
+  );
+
+  const updateCurrentUser = useCallback(
+    async (patch: Partial<UserProfile>) => {
+      if (!authUserId) return;
+      if (isPreviewMode) {
+        const updated = {
+          ...(currentUser as UserProfile),
+          ...patch,
+          updated_at: new Date().toISOString(),
+        };
+        setCurrentUser(updated);
+        setUsers((prev) => prev.map((u) => (u.id === authUserId ? updated : u)));
+        return;
+      }
+      const { data, error } = await supabase
+        .from('users')
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq('id', authUserId)
+        .select()
+        .single();
+      if (error) throw error;
+      if (data) setCurrentUser(data as UserProfile);
+    },
+    [authUserId, currentUser, isPreviewMode]
+  );
+
+  const completeOnboarding = useCallback(
+    async (payload: {
+      handle: string;
+      display_name: string;
+      avatar_url: string;
+      bio: string;
+      vibe: string;
+      interests: string[];
+    }) => {
+      await updateCurrentUser({
+        ...payload,
+        handle: payload.handle.toLowerCase().replace(/^@/, ''),
+        onboarding_completed: true,
+      });
+      setPreviewOnboarding(false);
+    },
+    [updateCurrentUser]
+  );
+
+  const loadChatMessages = useCallback(
+    async (chatId: string, loadMore = false) => {
+      if (isPreviewMode || !isSupabaseConfigured) return;
+      const existing = messagesByChat[chatId] || [];
+      let query = supabase
+        .from('messages')
+        .select('*')
+        .eq('chat_id', chatId)
+        .order('created_at', { ascending: false })
+        .limit(MESSAGES_PAGE_SIZE);
+
+      if (loadMore && existing.length > 0) {
+        query = query.lt('created_at', existing[0].created_at);
+      }
+
+      const { data } = await query;
+      if (!data) return;
+
+      const sorted = ([...data] as Message[])
+        .filter((m) => m.is_delivered || m.sender_id === authUserId)
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+      setHasMoreMessagesByChat((prev) => ({
+        ...prev,
+        [chatId]: data.length === MESSAGES_PAGE_SIZE,
+      }));
+
+      setMessagesByChat((prev) => {
+        if (!loadMore) return { ...prev, [chatId]: sorted };
+        const merged = [...sorted, ...(prev[chatId] || [])];
+        const deduped = Array.from(new Map(merged.map((m) => [m.id, m])).values());
+        return { ...prev, [chatId]: deduped };
+      });
+    },
+    [authUserId, isPreviewMode, messagesByChat]
+  );
+
+  const markChatRead = useCallback(
+    async (chatId: string) => {
+      if (!authUserId) return;
+      const chat = chats.find((c) => c.id === chatId);
+      if (!chat) return;
+
+      if ((chat.unread_counts?.[authUserId] || 0) > 0) {
+        const nextUnreads = { ...(chat.unread_counts || {}), [authUserId]: 0 };
+        setChats((prev) =>
+          prev.map((c) => (c.id === chatId ? { ...c, unread_counts: nextUnreads } : c))
+        );
+        if (!isPreviewMode) {
+          await supabase.from('chats').update({ unread_counts: nextUnreads }).eq('id', chatId);
+        }
+      }
+
+      const msgs = messagesByChat[chatId] || [];
+      const unreadMsgs = msgs.filter(
+        (m) => m.sender_id !== authUserId && (!m.is_read || !m.seen_by?.includes(authUserId))
+      );
+      if (unreadMsgs.length > 0) {
+        const nowIso = new Date().toISOString();
+        if (isPreviewMode) {
+          setMessagesByChat((prev) => ({
+            ...prev,
+            [chatId]: (prev[chatId] || []).map((m) =>
+              m.sender_id !== authUserId
+                ? {
+                    ...m,
+                    is_read: true,
+                    read_at: nowIso,
+                    seen_by: Array.from(new Set([...(m.seen_by || []), authUserId])),
+                  }
+                : m
+            ),
+          }));
+        } else {
+          for (const m of unreadMsgs) {
+            const nextSeen = Array.from(new Set([...(m.seen_by || []), authUserId]));
+            await supabase
+              .from('messages')
+              .update({ is_read: true, read_at: nowIso, seen_by: nextSeen })
+              .eq('id', m.id);
+          }
+        }
+      }
+    },
+    [authUserId, chats, isPreviewMode, messagesByChat]
+  );
+
+  const openOrCreateDirectChat = useCallback(
+    async (targetUserId: string, initialText?: string) => {
+      if (!authUserId || targetUserId === authUserId) return {};
+
+      const existing = chats.find(
+        (c) =>
+          !c.is_group &&
+          c.participants.includes(authUserId) &&
+          c.participants.includes(targetUserId)
+      );
+      if (existing) {
+        if (existing.deleted_by?.includes(authUserId)) {
+          const nextDel = existing.deleted_by.filter((id) => id !== authUserId);
+          setChats((prev) =>
+            prev.map((c) => (c.id === existing.id ? { ...c, deleted_by: nextDel } : c))
+          );
+          if (!isPreviewMode) {
+            await supabase.from('chats').update({ deleted_by: nextDel }).eq('id', existing.id);
+          }
+        }
+        setActiveChatId(existing.id);
+        setActiveTab('chats');
+        return { chatId: existing.id };
+      }
+
+      if (isPreviewMode) {
+        const nowIso = new Date().toISOString();
+        const created: Chat = {
+          id: `chat_${Date.now()}`,
+          is_group: false,
+          restrict_group_info: false,
+          participants: [authUserId, targetUserId],
+          admins: [authUserId, targetUserId],
+          nicknames: {},
+          theme_id: 'y-signature',
+          pinned_by: [],
+          locked_by: [],
+          deleted_by: [],
+          unread_counts: {},
+          last_message_text: initialText || '',
+          last_message_at: nowIso,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        setChats((prev) => [created, ...prev]);
+        setActiveChatId(created.id);
+        setActiveTab('chats');
+        return { chatId: created.id };
+      }
+
+      const target = usersById[targetUserId];
+      const iFollowTarget = follows.some(
+        (f) => f.follower_id === authUserId && f.following_id === targetUserId
+      );
+      const targetFollowsMe = follows.some(
+        (f) => f.follower_id === targetUserId && f.following_id === authUserId
+      );
+
+      if (target?.is_private || (!iFollowTarget && !targetFollowsMe)) {
+        const nowIso = new Date().toISOString();
+        const { data: chatData } = await supabase
+          .from('chats')
+          .insert({
+            is_group: false,
+            participants: [authUserId, targetUserId],
+            admins: [authUserId, targetUserId],
+            theme_id: 'y-signature',
+            last_message_text: initialText || 'Message request',
+            last_message_type: 'text',
+            last_message_sender_id: authUserId,
+            last_message_at: nowIso,
+            deleted_by: [targetUserId],
+          })
+          .select()
+          .single();
+
+        if (chatData) {
+          await supabase.from('message_requests').upsert({
+            sender_id: authUserId,
+            recipient_id: targetUserId,
+            chat_id: chatData.id,
+            initial_message: initialText || 'Wants to send you a message',
+            status: 'pending',
+          });
+          await supabase.from('notifications').insert({
+            recipient_id: targetUserId,
+            actor_id: authUserId,
+            type: 'message_request',
+            entity_id: chatData.id,
+            message: 'sent you a message request',
+          });
+          setActiveChatId(chatData.id);
+          setActiveTab('chats');
+          return { chatId: chatData.id, requested: true };
+        }
+        return { requested: true };
+      }
+
+      const { data: created } = await supabase
+        .from('chats')
+        .insert({
+          is_group: false,
+          participants: [authUserId, targetUserId],
+          admins: [authUserId, targetUserId],
+          theme_id: 'y-signature',
+        })
+        .select()
+        .single();
+
+      if (created) {
+        setChats((prev) => [created as Chat, ...prev]);
+        setActiveChatId(created.id);
+        setActiveTab('chats');
+        return { chatId: created.id };
+      }
+      return {};
+    },
+    [authUserId, chats, follows, isPreviewMode, usersById]
+  );
+
+  const createGroupChat = useCallback(
+    async (payload: {
+      name: string;
+      description?: string;
+      avatarUrl?: string;
+      participantIds: string[];
+    }) => {
+      if (!authUserId) return null;
+      const participants = Array.from(new Set([authUserId, ...payload.participantIds]));
+      const nowIso = new Date().toISOString();
+
+      if (isPreviewMode) {
+        const created: Chat = {
+          id: `group_${Date.now()}`,
+          is_group: true,
+          group_name: payload.name.trim(),
+          group_description: payload.description?.trim() || '',
+          group_avatar: payload.avatarUrl || '',
+          restrict_group_info: false,
+          participants,
+          admins: [authUserId],
+          nicknames: {},
+          theme_id: 'y-signature',
+          pinned_by: [],
+          locked_by: [],
+          deleted_by: [],
+          unread_counts: {},
+          last_message_text: 'Group created',
+          last_message_sender_id: authUserId,
+          last_message_at: nowIso,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+        setChats((prev) => [created, ...prev]);
+        setActiveChatId(created.id);
+        setActiveTab('chats');
+        return created;
+      }
+
+      const { data, error } = await supabase
+        .from('chats')
+        .insert({
+          is_group: true,
+          group_name: payload.name.trim(),
+          group_description: payload.description?.trim() || '',
+          group_avatar: payload.avatarUrl || '',
+          participants,
+          admins: [authUserId],
+          theme_id: 'y-signature',
+          last_message_text: 'Group created',
+          last_message_sender_id: authUserId,
+          last_message_at: nowIso,
+        })
+        .select()
+        .single();
+      if (error || !data) return null;
+      const created = data as Chat;
+      setChats((prev) => [created, ...prev]);
+      setActiveChatId(created.id);
+      setActiveTab('chats');
+      return created;
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const updateChatSettings = useCallback(
+    async (chatId: string, patch: Partial<Chat>) => {
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, ...patch } : c)));
+      if (!isPreviewMode) {
+        await supabase
+          .from('chats')
+          .update({ ...patch, updated_at: new Date().toISOString() })
+          .eq('id', chatId);
+      }
+    },
+    [isPreviewMode]
+  );
+
+  const togglePinChat = useCallback(
+    async (chatId: string) => {
+      if (!authUserId) return;
+      const chat = chats.find((c) => c.id === chatId);
+      if (!chat) return;
+      const isPinned = chat.pinned_by?.includes(authUserId);
+      const next = isPinned
+        ? chat.pinned_by.filter((id) => id !== authUserId)
+        : [...(chat.pinned_by || []), authUserId];
+      await updateChatSettings(chatId, { pinned_by: next });
+    },
+    [authUserId, chats, updateChatSettings]
+  );
+
+  const toggleLockChat = useCallback(
+    async (chatId: string) => {
+      if (!authUserId) return;
+      const chat = chats.find((c) => c.id === chatId);
+      if (!chat) return;
+      const isLocked = chat.locked_by?.includes(authUserId);
+      const next = isLocked
+        ? chat.locked_by.filter((id) => id !== authUserId)
+        : [...(chat.locked_by || []), authUserId];
+      await updateChatSettings(chatId, { locked_by: next });
+      if (!isLocked && activeChatId === chatId) setActiveChatId(null);
+    },
+    [activeChatId, authUserId, chats, updateChatSettings]
+  );
+
+  const deleteChatWithUndo = useCallback(
+    (chatId: string) => {
+      if (!authUserId) return;
+      const chat = chats.find((c) => c.id === chatId);
+      if (!chat) return;
+
+      let title = chat.group_name || 'Chat';
+      if (!chat.is_group) {
+        const otherId = chat.participants.find((id) => id !== authUserId) || '';
+        title = usersById[otherId]?.display_name || 'Direct Chat';
+      }
+
+      if (deleteTimerRef.current) window.clearTimeout(deleteTimerRef.current);
+
+      const nextDeleted = Array.from(new Set([...(chat.deleted_by || []), authUserId]));
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, deleted_by: nextDeleted } : c))
+      );
+      if (activeChatId === chatId) setActiveChatId(null);
+      setPendingDeleteChat({ chatId, title });
+
+      deleteTimerRef.current = window.setTimeout(async () => {
+        setPendingDeleteChat(null);
+        if (!isPreviewMode) {
+          await supabase.from('chats').update({ deleted_by: nextDeleted }).eq('id', chatId);
+        }
+      }, 5500);
+    },
+    [activeChatId, authUserId, chats, isPreviewMode, usersById]
+  );
+
+  const undoDeleteChat = useCallback(() => {
+    if (!pendingDeleteChat || !authUserId) return;
+    if (deleteTimerRef.current) {
+      window.clearTimeout(deleteTimerRef.current);
+      deleteTimerRef.current = null;
+    }
+    const { chatId } = pendingDeleteChat;
+    setChats((prev) =>
+      prev.map((c) =>
+        c.id === chatId
+          ? { ...c, deleted_by: (c.deleted_by || []).filter((id) => id !== authUserId) }
+          : c
+      )
+    );
+    setPendingDeleteChat(null);
+  }, [authUserId, pendingDeleteChat]);
+
+  const sendMessage = useCallback(
+    async (input: SendMessageInput): Promise<Message | null> => {
+      if (!authUserId) return null;
+      const chat = chats.find((c) => c.id === input.chatId);
+
+      let finalType: MessageType = input.type || 'text';
+      let finalMediaUrl = input.mediaUrl || null;
+      let finalText = input.text;
+
+      if (finalType === 'text' && !finalMediaUrl) {
+        const embeddedGif = detectEmbeddedGifUrl(input.text);
+        if (embeddedGif) {
+          finalType = 'gif';
+          finalMediaUrl = embeddedGif;
+          if (input.text.trim().startsWith('http')) finalText = '';
+        }
+      }
+
+      const isScheduled = Boolean(
+        input.scheduledFor && new Date(input.scheduledFor).getTime() > Date.now() + 2000
+      );
+      const nowIso = new Date().toISOString();
+
+      let msg: Message;
+      if (isPreviewMode) {
+        msg = {
+          id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          chat_id: input.chatId,
+          sender_id: authUserId,
+          text: finalText,
+          type: finalType,
+          media_url: finalMediaUrl,
+          media_meta: input.mediaMeta || null,
+          music_track: input.musicTrack || null,
+          poll_data: input.pollData || null,
+          game_data: input.gameData || null,
+          reply_to_id: input.replyTo?.id || null,
+          reply_to_preview: input.replyTo || null,
+          reactions: {},
+          is_hidden: Boolean(input.isHidden),
+          hidden_emoji: input.hiddenEmoji || '👀',
+          revealed_by: [],
+          is_view_once: Boolean(input.isViewOnce),
+          viewed_by: [],
+          is_edited: false,
+          is_deleted: false,
+          is_read: false,
+          seen_by: [],
+          scheduled_for: input.scheduledFor || null,
+          is_delivered: !isScheduled,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      } else {
+        const { data, error } = await supabase
+          .from('messages')
+          .insert({
+            chat_id: input.chatId,
+            sender_id: authUserId,
+            text: finalText,
+            type: finalType,
+            media_url: finalMediaUrl,
+            media_meta: input.mediaMeta || null,
+            music_track: input.musicTrack || null,
+            poll_data: input.pollData || null,
+            game_data: input.gameData || null,
+            reply_to_id: input.replyTo?.id || null,
+            reply_to_preview: input.replyTo || null,
+            is_hidden: Boolean(input.isHidden),
+            hidden_emoji: input.hiddenEmoji || '👀',
+            is_view_once: Boolean(input.isViewOnce),
+            scheduled_for: input.scheduledFor || null,
+            is_delivered: !isScheduled,
+          })
+          .select()
+          .single();
+        if (error || !data) return null;
+        msg = data as Message;
+      }
+
+      setMessagesByChat((prev) => {
+        const list = prev[input.chatId] || [];
+        if (list.some((m) => m.id === msg.id)) return prev;
+        return { ...prev, [input.chatId]: [...list, msg] };
+      });
+
+      if (!isScheduled) {
+        playSendChime(soundEnabled);
+        const previewMap: Record<MessageType, string> = {
+          text: finalText,
+          image: '📷 Photo',
+          gif: 'GIF',
+          sticker: 'Sticker',
+          voice: '🎤 Voice Note',
+          poll: `📊 Poll: ${input.pollData?.question || ''}`,
+          doodle: '🎨 Doodle',
+          music: `🎵 ${input.musicTrack?.title || 'Song'}`,
+          game: '🎮 Mini-Game',
+          spark_share: '✨ Shared a Spark',
+          blink_share: '⚡ Shared a Blink',
+          note_reply: '💬 Replied to note',
+          story_reply: '⚡ Replied to Blink',
+        };
+        const lastText = input.isHidden
+          ? `${input.hiddenEmoji || '👀'} Hidden message`
+          : input.isViewOnce
+          ? '💣 View-once media'
+          : previewMap[finalType] || finalText;
+
+        const nextUnreads = { ...(chat?.unread_counts || {}) };
+        for (const pid of chat?.participants || []) {
+          if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
+        }
+        setChats((prev) =>
+          prev
+            .map((c) =>
+              c.id === input.chatId
+                ? {
+                    ...c,
+                    last_message_text: lastText,
+                    last_message_type: finalType,
+                    last_message_sender_id: authUserId,
+                    last_message_at: msg.created_at,
+                    unread_counts: nextUnreads,
+                    deleted_by: [],
+                  }
+                : c
+            )
+            .sort(
+              (a, b) =>
+                new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+            )
+        );
+        if (!isPreviewMode) {
+          await supabase
+            .from('chats')
+            .update({
+              last_message_text: lastText,
+              last_message_type: finalType,
+              last_message_sender_id: authUserId,
+              last_message_at: msg.created_at,
+              unread_counts: nextUnreads,
+              deleted_by: [],
+            })
+            .eq('id', input.chatId);
+        }
+      }
+
+      return msg;
+    },
+    [authUserId, chats, isPreviewMode, soundEnabled]
+  );
+
+  const editMessage = useCallback(
+    async (messageId: string, chatId: string, newText: string) => {
+      const trimmed = newText.trim();
+      if (!trimmed) return;
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [chatId]: (prev[chatId] || []).map((m) =>
+          m.id === messageId ? { ...m, text: trimmed, is_edited: true } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase
+          .from('messages')
+          .update({ text: trimmed, is_edited: true, updated_at: new Date().toISOString() })
+          .eq('id', messageId);
+      }
+    },
+    [isPreviewMode]
+  );
+
+  const deleteMessage = useCallback(
+    async (messageId: string, chatId: string) => {
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [chatId]: (prev[chatId] || []).map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                text: 'This message was deleted',
+                media_url: null,
+                is_deleted: true,
+                type: 'text',
+              }
+            : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase
+          .from('messages')
+          .update({
+            text: 'This message was deleted',
+            media_url: null,
+            is_deleted: true,
+            type: 'text',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', messageId);
+      }
+    },
+    [isPreviewMode]
+  );
+
+  const toggleReaction = useCallback(
+    async (message: Message, emoji: string) => {
+      if (!authUserId) return;
+      const reactions = { ...(message.reactions || {}) };
+      const usersForEmoji = reactions[emoji] || [];
+      const has = usersForEmoji.includes(authUserId);
+      const updatedUsers = has
+        ? usersForEmoji.filter((id) => id !== authUserId)
+        : [...usersForEmoji, authUserId];
+
+      if (updatedUsers.length === 0) delete reactions[emoji];
+      else reactions[emoji] = updatedUsers;
+
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, reactions } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ reactions }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const revealHiddenMessage = useCallback(
+    async (message: Message) => {
+      if (!authUserId) return;
+      if (message.revealed_by?.includes(authUserId)) return;
+      const next = [...(message.revealed_by || []), authUserId];
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, revealed_by: next } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ revealed_by: next }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const markViewOnceViewed = useCallback(
+    async (message: Message) => {
+      if (!authUserId) return;
+      if (message.viewed_by?.includes(authUserId)) return;
+      const next = [...(message.viewed_by || []), authUserId];
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, viewed_by: next } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ viewed_by: next }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const votePoll = useCallback(
+    async (message: Message, optionId: string) => {
+      if (!authUserId || !message.poll_data) return;
+      const poll = message.poll_data;
+      const options = poll.options.map((opt) => {
+        const voted = opt.votes.includes(authUserId);
+        if (opt.id === optionId) {
+          return {
+            ...opt,
+            votes: voted
+              ? opt.votes.filter((id) => id !== authUserId)
+              : [...opt.votes, authUserId],
+          };
+        }
+        return poll.allowMultiple
+          ? opt
+          : { ...opt, votes: opt.votes.filter((id) => id !== authUserId) };
+      });
+      const updatedPoll = { ...poll, options };
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, poll_data: updatedPoll } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ poll_data: updatedPoll }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const updateGameMove = useCallback(
+    async (message: Message, nextGameData: GameData) => {
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, game_data: nextGameData } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ game_data: nextGameData }).eq('id', message.id);
+      }
+    },
+    [isPreviewMode]
+  );
+
+  const startInChatGame = useCallback(
+    async (chatId: string, gameType: GameType) => {
+      if (!authUserId) return;
+      const chat = chats.find((c) => c.id === chatId);
+      const otherPlayer = chat?.participants.find((id) => id !== authUserId) || authUserId;
+      const players = [authUserId, otherPlayer];
+
+      let board: any = null;
+      if (gameType === 'xo') board = Array(9).fill(null);
+      else if (gameType === 'connect4')
+        board = Array.from({ length: 6 }, () => Array(7).fill(null));
+      else if (gameType === 'ludo') board = { [authUserId]: 0, [otherPlayer]: 0, lastRoll: null };
+      else if (gameType === 'rps') board = { round: 1 };
+
+      const gameData: GameData = {
+        gameType,
+        status: 'active',
+        players,
+        turnUserId: authUserId,
+        winnerId: null,
+        board,
+        rpsChoices: gameType === 'rps' ? { [authUserId]: null, [otherPlayer]: null } : undefined,
+        scores: { [authUserId]: 0, [otherPlayer]: 0 },
+        lastMoveSummary: 'Match started!',
+      };
+
+      await sendMessage({
+        chatId,
+        text: `Started a ${gameType.toUpperCase()} match`,
+        type: 'game',
+        gameData,
+      });
+    },
+    [authUserId, chats, sendMessage]
+  );
+
+  const forwardMessage = useCallback(
+    async (message: Message, targetChatIds: string[]) => {
+      for (const cid of targetChatIds) {
+        await sendMessage({
+          chatId: cid,
+          text: message.text,
+          type: message.type === 'game' || message.type === 'poll' ? 'text' : message.type,
+          mediaUrl: message.media_url,
+          mediaMeta: message.media_meta,
+          musicTrack: message.music_track,
+        });
+      }
+    },
+    [sendMessage]
+  );
+
+  const respondMessageRequest = useCallback(
+    async (req: MessageRequest, action: 'accepted' | 'declined' | 'block') => {
+      if (!authUserId) return;
+      if (isPreviewMode) {
+        if (action === 'block') {
+          setBlockedUsers((prev) => [
+            ...prev,
+            {
+              id: `blk_${Date.now()}`,
+              blocker_id: authUserId,
+              blocked_id: req.sender_id,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+        } else if (action === 'accepted') {
+          const res = await openOrCreateDirectChat(req.sender_id, req.initial_message);
+          if (res.chatId) {
+            setMessagesByChat((prev) => ({
+              ...prev,
+              [res.chatId!]: [
+                ...(prev[res.chatId!] || []),
+                {
+                  id: `msg_req_${Date.now()}`,
+                  chat_id: res.chatId!,
+                  sender_id: req.sender_id,
+                  text: req.initial_message,
+                  type: 'text',
+                  reactions: {},
+                  is_hidden: false,
+                  revealed_by: [],
+                  is_view_once: false,
+                  viewed_by: [],
+                  is_edited: false,
+                  is_deleted: false,
+                  is_read: true,
+                  seen_by: [authUserId],
+                  is_delivered: true,
+                  created_at: req.created_at,
+                  updated_at: req.created_at,
+                },
+              ],
+            }));
+          }
+        }
+        setMessageRequests((prev) => prev.filter((r) => r.id !== req.id));
+        return;
+      }
+
+      if (action === 'block') {
+        await supabase.from('blocked_users').upsert({
+          blocker_id: authUserId,
+          blocked_id: req.sender_id,
+        });
+        await supabase.from('message_requests').update({ status: 'declined' }).eq('id', req.id);
+      } else {
+        await supabase.from('message_requests').update({ status: action }).eq('id', req.id);
+        if (action === 'accepted' && req.chat_id) {
+          const chat = chats.find((c) => c.id === req.chat_id);
+          await supabase
+            .from('chats')
+            .update({
+              deleted_by: (chat?.deleted_by || []).filter((id) => id !== authUserId),
+            })
+            .eq('id', req.chat_id);
+          setActiveChatId(req.chat_id);
+        }
+      }
+      setMessageRequests((prev) => prev.filter((r) => r.id !== req.id));
+    },
+    [authUserId, chats, isPreviewMode, openOrCreateDirectChat]
+  );
+
+  const followUser = useCallback(
+    async (targetUserId: string) => {
+      if (!authUserId || targetUserId === authUserId) return;
+      const target = usersById[targetUserId];
+      if (isPreviewMode) {
+        if (target?.is_private) {
+          setFollowRequests((prev) => [
+            ...prev.filter((r) => !(r.requester_id === authUserId && r.target_id === targetUserId)),
+            {
+              id: `fr_${Date.now()}`,
+              requester_id: authUserId,
+              target_id: targetUserId,
+              status: 'pending',
+              created_at: new Date().toISOString(),
+            },
+          ]);
+        } else {
+          setFollows((prev) => [
+            ...prev.filter((f) => !(f.follower_id === authUserId && f.following_id === targetUserId)),
+            {
+              id: `fl_${Date.now()}`,
+              follower_id: authUserId,
+              following_id: targetUserId,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+        }
+        return;
+      }
+
+      if (target?.is_private) {
+        await supabase.from('follow_requests').upsert({
+          requester_id: authUserId,
+          target_id: targetUserId,
+          status: 'pending',
+        });
+        await supabase.from('notifications').insert({
+          recipient_id: targetUserId,
+          actor_id: authUserId,
+          type: 'follow_request',
+          message: 'requested to follow you',
+        });
+      } else {
+        await supabase.from('follows').upsert({
+          follower_id: authUserId,
+          following_id: targetUserId,
+        });
+        await supabase.from('notifications').insert({
+          recipient_id: targetUserId,
+          actor_id: authUserId,
+          type: 'follow',
+          message: 'started following you',
+        });
+      }
+    },
+    [authUserId, isPreviewMode, usersById]
+  );
+
+  const unfollowUser = useCallback(
+    async (targetUserId: string) => {
+      if (!authUserId) return;
+      if (isPreviewMode) {
+        setFollows((prev) =>
+          prev.filter((f) => !(f.follower_id === authUserId && f.following_id === targetUserId))
+        );
+        setFollowRequests((prev) =>
+          prev.filter((r) => !(r.requester_id === authUserId && r.target_id === targetUserId))
+        );
+        return;
+      }
+      await supabase
+        .from('follows')
+        .delete()
+        .eq('follower_id', authUserId)
+        .eq('following_id', targetUserId);
+      await supabase
+        .from('follow_requests')
+        .delete()
+        .eq('requester_id', authUserId)
+        .eq('target_id', targetUserId);
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const respondFollowRequest = useCallback(
+    async (req: FollowRequest, action: 'accepted' | 'declined') => {
+      if (!authUserId) return;
+      if (isPreviewMode) {
+        if (action === 'accepted') {
+          setFollows((prev) => [
+            ...prev,
+            {
+              id: `fl_${Date.now()}`,
+              follower_id: req.requester_id,
+              following_id: authUserId,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+        }
+        setFollowRequests((prev) => prev.filter((r) => r.id !== req.id));
+        return;
+      }
+      await supabase.from('follow_requests').update({ status: action }).eq('id', req.id);
+      if (action === 'accepted') {
+        await supabase.from('follows').upsert({
+          follower_id: req.requester_id,
+          following_id: authUserId,
+        });
+        await supabase.from('notifications').insert({
+          recipient_id: req.requester_id,
+          actor_id: authUserId,
+          type: 'follow_accepted',
+          message: 'accepted your follow request',
+        });
+      }
+      setFollowRequests((prev) => prev.filter((r) => r.id !== req.id));
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const toggleBlockUser = useCallback(
+    async (targetUserId: string) => {
+      if (!authUserId) return;
+      const existing = blockedUsers.find(
+        (b) => b.blocker_id === authUserId && b.blocked_id === targetUserId
+      );
+      if (isPreviewMode) {
+        if (existing) {
+          setBlockedUsers((prev) => prev.filter((b) => b.id !== existing.id));
+        } else {
+          setBlockedUsers((prev) => [
+            ...prev,
+            {
+              id: `blk_${Date.now()}`,
+              blocker_id: authUserId,
+              blocked_id: targetUserId,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+          await unfollowUser(targetUserId);
+        }
+        return;
+      }
+      if (existing) {
+        await supabase.from('blocked_users').delete().eq('id', existing.id);
+      } else {
+        await supabase.from('blocked_users').upsert({
+          blocker_id: authUserId,
+          blocked_id: targetUserId,
+        });
+        await unfollowUser(targetUserId);
+      }
+    },
+    [authUserId, blockedUsers, isPreviewMode, unfollowUser]
+  );
+
+  const createSpark = useCallback(
+    async (payload: {
+      imageUrl: string;
+      caption: string;
+      location?: string;
+      musicTrack?: MusicTrack | null;
+    }) => {
+      if (!authUserId) return null;
+      if (isPreviewMode) {
+        const spark: SparkPost = {
+          id: `spark_${Date.now()}`,
+          author_id: authUserId,
+          image_url: payload.imageUrl,
+          caption: payload.caption.trim(),
+          location: payload.location?.trim() || '',
+          music_track: payload.musicTrack || null,
+          likes: [],
+          comments_count: 0,
+          created_at: new Date().toISOString(),
+        };
+        setSparks((prev) => [spark, ...prev]);
+        return spark;
+      }
+      const { data } = await supabase
+        .from('sparks')
+        .insert({
+          author_id: authUserId,
+          image_url: payload.imageUrl,
+          caption: payload.caption.trim(),
+          location: payload.location?.trim() || '',
+          music_track: payload.musicTrack || null,
+        })
+        .select()
+        .single();
+      if (!data) return null;
+      const spark = data as SparkPost;
+      setSparks((prev) => [spark, ...prev.filter((s) => s.id !== spark.id)]);
+      return spark;
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const toggleSparkLike = useCallback(
+    async (spark: SparkPost) => {
+      if (!authUserId) return;
+      const liked = spark.likes.includes(authUserId);
+      const nextLikes = liked
+        ? spark.likes.filter((id) => id !== authUserId)
+        : [...spark.likes, authUserId];
+
+      setSparks((prev) =>
+        prev.map((s) => (s.id === spark.id ? { ...s, likes: nextLikes } : s))
+      );
+      if (!isPreviewMode) {
+        await supabase.from('sparks').update({ likes: nextLikes }).eq('id', spark.id);
+        if (!liked && spark.author_id !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: spark.author_id,
+            actor_id: authUserId,
+            type: 'spark_like',
+            entity_id: spark.id,
+            message: 'liked your Spark',
+          });
+        }
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const loadSparkComments = useCallback(
+    async (sparkId: string) => {
+      if (isPreviewMode || !isSupabaseConfigured) return;
+      const { data } = await supabase
+        .from('spark_comments')
+        .select('*')
+        .eq('spark_id', sparkId)
+        .order('created_at', { ascending: true });
+      if (data) {
+        setSparkCommentsBySpark((prev) => ({ ...prev, [sparkId]: data as SparkComment[] }));
+      }
+    },
+    [isPreviewMode]
+  );
+
+  const addSparkComment = useCallback(
+    async (sparkId: string, text: string) => {
+      if (!authUserId || !text.trim()) return;
+      if (isPreviewMode) {
+        const comment: SparkComment = {
+          id: `sc_${Date.now()}`,
+          spark_id: sparkId,
+          author_id: authUserId,
+          text: text.trim(),
+          created_at: new Date().toISOString(),
+        };
+        setSparkCommentsBySpark((prev) => ({
+          ...prev,
+          [sparkId]: [...(prev[sparkId] || []), comment],
+        }));
+        setSparks((prev) =>
+          prev.map((s) =>
+            s.id === sparkId ? { ...s, comments_count: (s.comments_count || 0) + 1 } : s
+          )
+        );
+        return;
+      }
+
+      const { data } = await supabase
+        .from('spark_comments')
+        .insert({ spark_id: sparkId, author_id: authUserId, text: text.trim() })
+        .select()
+        .single();
+      if (data) {
+        const spark = sparks.find((s) => s.id === sparkId);
+        const nextCount = (spark?.comments_count || 0) + 1;
+        await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
+        if (spark && spark.author_id !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: spark.author_id,
+            actor_id: authUserId,
+            type: 'spark_comment',
+            entity_id: sparkId,
+            message: `commented: "${text.trim().slice(0, 40)}"`,
+          });
+        }
+      }
+    },
+    [authUserId, isPreviewMode, sparks]
+  );
+
+  const createBlink = useCallback(
+    async (payload: {
+      mediaType: 'image' | 'text';
+      imageUrl?: string;
+      textContent?: string;
+      gradientStyle?: string;
+      fontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
+      moodTag?: string;
+      mentions?: BlinkStory['mentions'];
+      musicTrack?: MusicTrack | null;
+    }) => {
+      if (!authUserId) return null;
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      if (isPreviewMode) {
+        const blink: BlinkStory = {
+          id: `blink_${Date.now()}`,
+          author_id: authUserId,
+          media_type: payload.mediaType,
+          image_url: payload.imageUrl || null,
+          text_content: payload.textContent || '',
+          gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
+          font_style: payload.fontStyle || 'sans',
+          mood_tag: payload.moodTag || '',
+          mentions: payload.mentions || [],
+          music_track: payload.musicTrack || null,
+          likes: [],
+          viewers_data: [],
+          expires_at: expiresAt,
+          created_at: new Date().toISOString(),
+        };
+        setBlinks((prev) => [...prev, blink]);
+        return blink;
+      }
+
+      const { data } = await supabase
+        .from('blinks')
+        .insert({
+          author_id: authUserId,
+          media_type: payload.mediaType,
+          image_url: payload.imageUrl || null,
+          text_content: payload.textContent || '',
+          gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
+          font_style: payload.fontStyle || 'sans',
+          mood_tag: payload.moodTag || '',
+          mentions: payload.mentions || [],
+          music_track: payload.musicTrack || null,
+          expires_at: expiresAt,
+        })
+        .select()
+        .single();
+
+      if (!data) return null;
+      const blink = data as BlinkStory;
+      setBlinks((prev) => [...prev, blink]);
+      for (const m of payload.mentions || []) {
+        if (m.userId && m.userId !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: m.userId,
+            actor_id: authUserId,
+            type: 'blink_mention',
+            entity_id: blink.id,
+            message: 'mentioned you in a Blink',
+          });
+        }
+      }
+      return blink;
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const markBlinkViewed = useCallback(
+    async (blink: BlinkStory) => {
+      if (!authUserId) return;
+      if (blink.viewers_data?.some((v) => v.userId === authUserId)) return;
+      const next = [
+        ...(blink.viewers_data || []),
+        { userId: authUserId, viewedAt: new Date().toISOString() },
+      ];
+      setBlinks((prev) =>
+        prev.map((b) => (b.id === blink.id ? { ...b, viewers_data: next } : b))
+      );
+      if (!isPreviewMode) {
+        await supabase.from('blinks').update({ viewers_data: next }).eq('id', blink.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const toggleBlinkLike = useCallback(
+    async (blink: BlinkStory) => {
+      if (!authUserId) return;
+      const liked = blink.likes?.includes(authUserId);
+      const next = liked
+        ? blink.likes.filter((id) => id !== authUserId)
+        : [...(blink.likes || []), authUserId];
+      setBlinks((prev) => prev.map((b) => (b.id === blink.id ? { ...b, likes: next } : b)));
+      if (!isPreviewMode) {
+        await supabase.from('blinks').update({ likes: next }).eq('id', blink.id);
+        if (!liked && blink.author_id !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: blink.author_id,
+            actor_id: authUserId,
+            type: 'blink_like',
+            entity_id: blink.id,
+            message: 'liked your Blink',
+          });
+        }
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const loadBlinkComments = useCallback(
+    async (blinkId: string) => {
+      if (isPreviewMode || !isSupabaseConfigured) return;
+      const { data } = await supabase
+        .from('blink_comments')
+        .select('*')
+        .eq('blink_id', blinkId)
+        .order('created_at', { ascending: true });
+      if (data) {
+        setBlinkCommentsByBlink((prev) => ({ ...prev, [blinkId]: data as BlinkComment[] }));
+      }
+    },
+    [isPreviewMode]
+  );
+
+  const addBlinkComment = useCallback(
+    async (blinkId: string, text: string) => {
+      if (!authUserId || !text.trim()) return;
+      if (isPreviewMode) {
+        const c: BlinkComment = {
+          id: `bc_${Date.now()}`,
+          blink_id: blinkId,
+          author_id: authUserId,
+          text: text.trim(),
+          created_at: new Date().toISOString(),
+        };
+        setBlinkCommentsByBlink((prev) => ({
+          ...prev,
+          [blinkId]: [...(prev[blinkId] || []), c],
+        }));
+        return;
+      }
+      await supabase.from('blink_comments').insert({
+        blink_id: blinkId,
+        author_id: authUserId,
+        text: text.trim(),
+      });
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const publishNote = useCallback(
+    async (payload: { text: string; themeId: string; musicTrack?: MusicTrack | null }) => {
+      if (!authUserId) return;
+      const now = new Date();
+      const note: UserNote = {
+        id: crypto.randomUUID(),
+        text: payload.text.trim().slice(0, 100),
+        themeId: payload.themeId,
+        musicTrack: payload.musicTrack || null,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+      };
+      await updateCurrentUser({ active_note: note });
+    },
+    [authUserId, updateCurrentUser]
+  );
+
+  const clearNote = useCallback(async () => {
+    await updateCurrentUser({ active_note: null });
+  }, [updateCurrentUser]);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!authUserId) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    if (!isPreviewMode) {
+      await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('recipient_id', authUserId)
+        .eq('is_read', false);
+    }
+  }, [authUserId, isPreviewMode]);
+
+  const setVaultPin = useCallback(
+    async (pin: string) => {
+      const hashed = await hashPin(pin);
+      await updateCurrentUser({ vault_pin_hash: hashed });
+    },
+    [updateCurrentUser]
+  );
+
+  const updateVaultSettings = useCallback(
+    async (patch: Partial<VaultSettings>) => {
+      if (!currentUser) return;
+      await updateCurrentUser({
+        vault_settings: { ...(currentUser.vault_settings || {}), ...patch } as VaultSettings,
+      });
+    },
+    [currentUser, updateCurrentUser]
+  );
+
+  const unlockAllChats = useCallback(async () => {
+    if (!authUserId) return;
+    const locked = chats.filter((c) => c.locked_by?.includes(authUserId));
+    for (const c of locked) {
+      await updateChatSettings(c.id, {
+        locked_by: c.locked_by.filter((id) => id !== authUserId),
+      });
+    }
+    setVaultUnlocked(false);
+  }, [authUserId, chats, updateChatSettings]);
+
+  const toggleUserVerified = useCallback(
+    async (targetUserId: string, verified: boolean) => {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, is_verified: verified } : u))
+      );
+      if (targetUserId === authUserId && currentUser) {
+        setCurrentUser({ ...currentUser, is_verified: verified });
+      }
+      if (!isPreviewMode) {
+        await supabase.from('users').update({ is_verified: verified }).eq('id', targetUserId);
+      }
+    },
+    [authUserId, currentUser, isPreviewMode]
+  );
+
+  return (
+    <AppContext.Provider
+      value={{
+        isPreviewMode,
+        previewOnboarding,
+        setPreviewOnboarding,
+        resetPreviewData,
+        currentUser,
+        authUserId,
+        loadingProfile,
+        profileSyncError,
+        users,
+        usersById,
+        chats,
+        activeChatId,
+        setActiveChatId,
+        activeTab,
+        setActiveTab,
+        chatFilter,
+        setChatFilter,
+        messagesByChat,
+        hasMoreMessagesByChat,
+        loadChatMessages,
+        messageRequests,
+        notifications,
+        sparks,
+        sparkCommentsBySpark,
+        blinks,
+        blinkCommentsByBlink,
+        follows,
+        followRequests,
+        blockedUsers,
+        onlineUserIds,
+        typingByChat,
+        sendTyping,
+        soundEnabled,
+        setSoundEnabled,
+        sidebarCollapsed,
+        setSidebarCollapsed,
+        showChatDetails,
+        setShowChatDetails,
+        isOnlineNetwork,
+        vaultUnlocked,
+        setVaultUnlocked,
+        pendingDeleteChat,
+        undoDeleteChat,
+        syncClerkUser,
+        completeOnboarding,
+        updateCurrentUser,
+        checkUsernameAvailable,
+        openOrCreateDirectChat,
+        createGroupChat,
+        updateChatSettings,
+        togglePinChat,
+        toggleLockChat,
+        deleteChatWithUndo,
+        markChatRead,
+        sendMessage,
+        editMessage,
+        deleteMessage,
+        toggleReaction,
+        revealHiddenMessage,
+        markViewOnceViewed,
+        votePoll,
+        updateGameMove,
+        startInChatGame,
+        forwardMessage,
+        respondMessageRequest,
+        followUser,
+        unfollowUser,
+        respondFollowRequest,
+        toggleBlockUser,
+        createSpark,
+        toggleSparkLike,
+        loadSparkComments,
+        addSparkComment,
+        createBlink,
+        markBlinkViewed,
+        toggleBlinkLike,
+        loadBlinkComments,
+        addBlinkComment,
+        publishNote,
+        clearNote,
+        markAllNotificationsRead,
+        setVaultPin,
+        updateVaultSettings,
+        unlockAllChats,
+        toggleUserVerified,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

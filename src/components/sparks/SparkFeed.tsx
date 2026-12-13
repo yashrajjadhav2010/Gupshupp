@@ -1,0 +1,365 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  BadgeCheck,
+  Bookmark,
+  Flame,
+  Heart,
+  MapPin,
+  MessageCircle,
+  Music2,
+  Pause,
+  Play,
+  Plus,
+  Send,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { getUserAvatarFallback } from '../../services/avatarService';
+import { SparkPost } from '../../types';
+import { CommentsSheet } from './CommentsSheet';
+import { SharePostModal } from './SharePostModal';
+
+interface SparkFeedProps {
+  onOpenCreateSpark: () => void;
+  onViewProfile: (userId: string) => void;
+}
+
+const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
+
+export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) {
+  const { currentUser, usersById, sparks, toggleSparkLike } = useApp();
+  const { currentTrack, isPlaying, togglePlay } = useMusicPlayer();
+  const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
+  const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
+  const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all');
+  const [burstSparkId, setBurstSparkId] = useState<string | null>(null);
+  const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_SPARKS_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_SPARKS_KEY, JSON.stringify(savedIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [savedIds]);
+
+  if (!currentUser) return null;
+
+  const toggleSave = (sparkId: string) => {
+    setSavedIds((prev) =>
+      prev.includes(sparkId) ? prev.filter((id) => id !== sparkId) : [...prev, sparkId]
+    );
+  };
+
+  const triggerHeartBurst = (spark: SparkPost) => {
+    setBurstSparkId(spark.id);
+    window.setTimeout(() => {
+      setBurstSparkId((cur) => (cur === spark.id ? null : cur));
+    }, 750);
+    if (!spark.likes.includes(currentUser.id)) {
+      toggleSparkLike(spark);
+    }
+  };
+
+  const visibleSparks =
+    feedFilter === 'saved' ? sparks.filter((s) => savedIds.includes(s.id)) : sparks;
+
+  return (
+    <div className="relative flex-1 h-full bg-[#05030A] overflow-hidden flex flex-col">
+      {/* Top Floating Bar */}
+      <div className="absolute top-0 left-0 right-0 z-20 px-4 py-3 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/40 to-transparent pointer-events-none">
+        <div className="pointer-events-auto flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Flame className="w-5 h-5 text-fuchsia-400" />
+            <h2 className="text-lg font-extrabold text-white tracking-tight">Sparks</h2>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-black/50 backdrop-blur-md border border-white/10">
+            <button
+              type="button"
+              onClick={() => setFeedFilter('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                feedFilter === 'all' ? 'bg-white/15 text-white' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              For You
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeedFilter('saved')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                feedFilter === 'saved'
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Saved ({savedIds.length})
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenCreateSpark}
+          className="pointer-events-auto px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20"
+        >
+          <Plus className="w-4 h-4" />
+          <span>New Spark</span>
+        </button>
+      </div>
+
+      {visibleSparks.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4">
+          <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-violet-600/20 to-fuchsia-600/20 border border-white/10 flex items-center justify-center">
+            {feedFilter === 'saved' ? (
+              <Bookmark className="w-7 h-7 text-fuchsia-400" />
+            ) : (
+              <Flame className="w-8 h-8 text-fuchsia-400" />
+            )}
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-lg font-bold text-white">
+              {feedFilter === 'saved' ? 'No saved Sparks yet' : 'No Sparks yet'}
+            </h3>
+            <p className="text-xs text-zinc-400 max-w-xs">
+              {feedFilter === 'saved'
+                ? 'Tap the bookmark icon on any Spark to save it here for later.'
+                : 'Drop the first vertical Spark moment with a photo, location, and soundtrack.'}
+            </p>
+          </div>
+          {feedFilter === 'saved' ? (
+            <button
+              type="button"
+              onClick={() => setFeedFilter('all')}
+              className="px-5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold"
+            >
+              Browse All Sparks
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenCreateSpark}
+              className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold"
+            >
+              Post First Spark
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-scroll snap-y snap-mandatory no-scrollbar">
+          {visibleSparks.map((spark, index) => {
+            const author = usersById[spark.author_id];
+            const liked = spark.likes.includes(currentUser.id);
+            const isSaved = savedIds.includes(spark.id);
+            const trackPlaying =
+              spark.music_track && isPlaying && currentTrack?.id === spark.music_track.id;
+
+            return (
+              <article
+                key={spark.id}
+                className="relative w-full h-[100dvh] snap-start snap-always flex items-center justify-center overflow-hidden bg-black"
+              >
+                {/* Desktop blurred ambient backdrop */}
+                <img
+                  src={spark.image_url}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 blur-3xl opacity-35"
+                />
+
+                {/* Primary Vertical Card */}
+                <div
+                  onDoubleClick={() => triggerHeartBurst(spark)}
+                  onTouchEnd={() => {
+                    const now = Date.now();
+                    if (
+                      lastTapRef.current.id === spark.id &&
+                      now - lastTapRef.current.time < 280
+                    ) {
+                      triggerHeartBurst(spark);
+                      lastTapRef.current = { id: '', time: 0 };
+                    } else {
+                      lastTapRef.current = { id: spark.id, time: now };
+                    }
+                  }}
+                  className="relative w-full md:max-w-[460px] h-full md:h-[90dvh] md:rounded-3xl overflow-hidden bg-[#0c0e14] md:border md:border-white/15 shadow-2xl select-none"
+                >
+                  <img
+                    src={spark.image_url}
+                    alt={spark.caption || 'Spark photo'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/40" />
+
+                  {/* Subtle Top Card Counter */}
+                  <div className="pointer-events-none absolute top-14 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
+                    {index + 1} / {visibleSparks.length}
+                  </div>
+
+                  {/* Double-tap Center Heart Burst */}
+                  {burstSparkId === spark.id && (
+                    <motion.div
+                      initial={{ scale: 0.4, opacity: 0 }}
+                      animate={{ scale: [0.4, 1.25, 1], opacity: [0, 1, 0] }}
+                      transition={{ duration: 0.7, ease: 'easeOut' }}
+                      className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+                    >
+                      <Heart className="w-24 h-24 fill-rose-500 text-rose-500 drop-shadow-[0_0_24px_rgba(244,63,94,0.65)]" />
+                    </motion.div>
+                  )}
+
+                  {/* Right Action Rail */}
+                  <div className="absolute right-3.5 bottom-24 md:bottom-8 z-20 flex flex-col items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSparkLike(spark);
+                      }}
+                      className="flex flex-col items-center gap-1 text-white"
+                    >
+                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                        <Heart
+                          className={`w-5 h-5 ${liked ? 'fill-rose-500 text-rose-500' : 'text-white'}`}
+                        />
+                      </span>
+                      <span className="text-xs font-bold font-mono-num">
+                        {spark.likes.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCommentsSpark(spark);
+                      }}
+                      className="flex flex-col items-center gap-1 text-white"
+                    >
+                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                        <MessageCircle className="w-5 h-5" />
+                      </span>
+                      <span className="text-xs font-bold font-mono-num">
+                        {spark.comments_count}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSave(spark.id);
+                      }}
+                      className="flex flex-col items-center gap-1 text-white"
+                    >
+                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                        <Bookmark
+                          className={`w-5 h-5 ${
+                            isSaved ? 'fill-amber-400 text-amber-400' : 'text-white'
+                          }`}
+                        />
+                      </span>
+                      <span className="text-[11px] font-semibold">
+                        {isSaved ? 'Saved' : 'Save'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShareSpark(spark);
+                      }}
+                      className="flex flex-col items-center gap-1 text-white"
+                    >
+                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                        <Send className="w-5 h-5" />
+                      </span>
+                      <span className="text-[11px] font-semibold">Share</span>
+                    </button>
+                  </div>
+
+                  {/* Bottom Metadata */}
+                  <div className="absolute left-4 right-20 bottom-20 md:bottom-6 z-20 space-y-2.5 text-white">
+                    <button
+                      type="button"
+                      onClick={() => author && onViewProfile(author.id)}
+                      className="flex items-center gap-2.5 text-left"
+                    >
+                      <img
+                        src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+                        alt={author?.display_name || 'Author'}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-full object-cover border border-white/25"
+                      />
+                      <div>
+                        <div className="text-sm font-bold flex items-center gap-1">
+                          <span>{author?.display_name || 'GupShup User'}</span>
+                          {author?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400" />}
+                        </div>
+                        <div className="text-xs text-white/75">@{author?.handle || 'user'}</div>
+                      </div>
+                    </button>
+
+                    {spark.caption && (
+                      <p className="text-sm leading-snug text-zinc-100">{spark.caption}</p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
+                      {spark.location && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
+                          <MapPin className="w-3 h-3 text-fuchsia-400" />
+                          <span>{spark.location}</span>
+                        </span>
+                      )}
+
+                      {spark.music_track && (
+                        <button
+                          type="button"
+                          onClick={() => togglePlay(spark.music_track!)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border transition-colors ${
+                            trackPlaying
+                              ? 'border-fuchsia-400/70 text-fuchsia-200'
+                              : 'border-white/15 hover:border-fuchsia-400/50'
+                          }`}
+                        >
+                          {trackPlaying ? (
+                            <Pause className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                          ) : (
+                            <Play className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                          )}
+                          <Music2
+                            className={`w-3 h-3 shrink-0 ${trackPlaying ? 'animate-spin' : ''}`}
+                          />
+                          <span className="max-w-[160px] truncate">
+                            {spark.music_track.title} · {spark.music_track.artist}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <CommentsSheet spark={commentsSpark} onClose={() => setCommentsSpark(null)} />
+      <SharePostModal spark={shareSpark} onClose={() => setShareSpark(null)} />
+    </div>
+  );
+}

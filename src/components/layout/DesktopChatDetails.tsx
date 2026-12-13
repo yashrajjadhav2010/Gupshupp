@@ -1,0 +1,350 @@
+import React, { useState } from 'react';
+import {
+  BadgeCheck,
+  Ban,
+  Crown,
+  Image as ImageIcon,
+  Lock,
+  Palette,
+  Pin,
+  Shield,
+  Tag,
+  Unlock,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { CHAT_THEMES } from '../../lib/constants';
+import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { Chat } from '../../types';
+
+interface DesktopChatDetailsProps {
+  chat: Chat;
+  onClose: () => void;
+  onOpenSettings: () => void;
+  onViewProfile: (userId: string) => void;
+}
+
+export function DesktopChatDetails({
+  chat,
+  onClose,
+  onOpenSettings,
+  onViewProfile,
+}: DesktopChatDetailsProps) {
+  const {
+    currentUser,
+    users,
+    usersById,
+    messagesByChat,
+    onlineUserIds,
+    togglePinChat,
+    toggleLockChat,
+    updateChatSettings,
+    toggleBlockUser,
+    blockedUsers,
+  } = useApp();
+
+  const [addingMember, setAddingMember] = useState(false);
+  const [editingNicknameFor, setEditingNicknameFor] = useState<string | null>(null);
+  const [nicknameDraft, setNicknameDraft] = useState('');
+
+  if (!currentUser) return null;
+
+  const isPinned = chat.pinned_by?.includes(currentUser.id);
+  const isLocked = chat.locked_by?.includes(currentUser.id);
+  const isAdmin = chat.admins?.includes(currentUser.id);
+  const theme = CHAT_THEMES.find((t) => t.id === chat.theme_id) || CHAT_THEMES[10];
+
+  const otherId = !chat.is_group
+    ? chat.participants.find((id) => id !== currentUser.id) || ''
+    : '';
+  const otherUser = otherId ? usersById[otherId] : null;
+  const isBlocked = otherId
+    ? blockedUsers.some((b) => b.blocker_id === currentUser.id && b.blocked_id === otherId)
+    : false;
+
+  const title = chat.is_group
+    ? chat.group_name || 'Group Chat'
+    : chat.nicknames?.[otherId] || otherUser?.display_name || 'Chat';
+
+  const avatar = chat.is_group
+    ? chat.group_avatar || getGroupAvatarFallback(title)
+    : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
+
+  const mediaMessages = (messagesByChat[chat.id] || []).filter(
+    (m) => !m.is_deleted && (m.type === 'image' || m.type === 'doodle') && m.media_url
+  );
+
+  const nonMembers = users.filter(
+    (u) => !chat.participants.includes(u.id) && u.onboarding_completed
+  );
+
+  const handleSaveNickname = async (uid: string) => {
+    const nextNicknames = { ...(chat.nicknames || {}) };
+    if (nicknameDraft.trim()) {
+      nextNicknames[uid] = nicknameDraft.trim();
+    } else {
+      delete nextNicknames[uid];
+    }
+    await updateChatSettings(chat.id, { nicknames: nextNicknames });
+    setEditingNicknameFor(null);
+    setNicknameDraft('');
+  };
+
+  const handleAddMember = async (uid: string) => {
+    const next = Array.from(new Set([...chat.participants, uid]));
+    await updateChatSettings(chat.id, { participants: next });
+    setAddingMember(false);
+  };
+
+  return (
+    <aside className="w-full md:w-[320px] shrink-0 h-full bg-[#0c0e14] border-l border-white/10 flex flex-col overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/10">
+        <span className="text-sm font-bold text-white">Chat Details</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+        {/* Identity Header */}
+        <div className="flex flex-col items-center text-center space-y-2.5 pt-2">
+          <img
+            src={avatar}
+            alt={title}
+            referrerPolicy="no-referrer"
+            className="w-20 h-20 rounded-full object-cover border-2 border-white/10"
+          />
+          <div>
+            <div className="flex items-center justify-center gap-1.5">
+              <h3 className="text-base font-bold text-white">{title}</h3>
+              {otherUser?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400" />}
+            </div>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              {chat.is_group
+                ? chat.group_description || `${chat.participants.length} members`
+                : `@${otherUser?.handle || 'user'} · ${otherUser?.vibe || ''}`}
+            </p>
+          </div>
+          {!chat.is_group && otherUser && (
+            <button
+              type="button"
+              onClick={() => onViewProfile(otherUser.id)}
+              className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+            >
+              View Full Profile
+            </button>
+          )}
+        </div>
+
+        {/* Quick Toggles */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-[#151721] hover:bg-white/10 border border-white/5 text-xs text-zinc-200 transition-colors"
+          >
+            <Palette className="w-4 h-4 text-fuchsia-400" />
+            <span className="truncate max-w-full">{theme.name.split(' ')[0]}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => togglePinChat(chat.id)}
+            className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs transition-colors ${
+              isPinned
+                ? 'bg-violet-600/20 border-violet-500/40 text-violet-200'
+                : 'bg-[#151721] hover:bg-white/10 border-white/5 text-zinc-200'
+            }`}
+          >
+            <Pin className="w-4 h-4" />
+            <span>{isPinned ? 'Pinned' : 'Pin'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleLockChat(chat.id)}
+            className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl border text-xs transition-colors ${
+              isLocked
+                ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                : 'bg-[#151721] hover:bg-white/10 border-white/5 text-zinc-200'
+            }`}
+          >
+            {isLocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            <span>{isLocked ? 'Unlock' : 'Lock'}</span>
+          </button>
+        </div>
+
+        {/* Members & Nicknames */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-zinc-300">
+              {chat.is_group ? `Members (${chat.participants.length})` : 'Nicknames'}
+            </span>
+            {chat.is_group && (!chat.restrict_group_info || isAdmin) && (
+              <button
+                type="button"
+                onClick={() => setAddingMember((s) => !s)}
+                className="text-xs text-fuchsia-400 hover:text-fuchsia-300 font-semibold flex items-center gap-1"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </button>
+            )}
+          </div>
+
+          {addingMember && (
+            <div className="rounded-xl bg-[#151721] border border-white/10 p-2 max-h-40 overflow-y-auto space-y-1">
+              {nonMembers.length === 0 ? (
+                <div className="text-xs text-zinc-500 p-2 text-center">No more users to add</div>
+              ) : (
+                nonMembers.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => handleAddMember(u.id)}
+                    className="w-full flex items-center gap-2 p-2 rounded-lg hover:bg-white/5 text-left text-xs text-zinc-200"
+                  >
+                    <img
+                      src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                      alt={u.display_name}
+                      referrerPolicy="no-referrer"
+                      className="w-6 h-6 rounded-full object-cover"
+                    />
+                    <span className="truncate">{u.display_name}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            {chat.participants.map((pid) => {
+              const member = usersById[pid];
+              if (!member) return null;
+              const isOnline = onlineUserIds.has(pid) || member.is_online;
+              const memberIsAdmin = chat.admins?.includes(pid);
+              const nickname = chat.nicknames?.[pid];
+
+              return (
+                <div
+                  key={pid}
+                  className="p-2.5 rounded-xl bg-[#151721] border border-white/5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onViewProfile(pid)}
+                      className="flex items-center gap-2.5 min-w-0 text-left"
+                    >
+                      <div className="relative shrink-0">
+                        <img
+                          src={member.avatar_url || getUserAvatarFallback(member.handle)}
+                          alt={member.display_name}
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 rounded-full object-cover"
+                        />
+                        {isOnline && (
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#151721]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate flex items-center gap-1">
+                          <span>{nickname || member.display_name}</span>
+                          {memberIsAdmin && chat.is_group && (
+                            <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 truncate">@{member.handle}</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingNicknameFor(pid);
+                        setNicknameDraft(nickname || '');
+                      }}
+                      title="Set nickname"
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {editingNicknameFor === pid && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={nicknameDraft}
+                        onChange={(e) => setNicknameDraft(e.target.value)}
+                        placeholder="Nickname..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0c0e14] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveNickname(pid)}
+                        className="px-2.5 py-1.5 rounded-lg bg-violet-600 text-xs font-semibold text-white"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Shared Media Grid */}
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
+            <ImageIcon className="w-3.5 h-3.5 text-fuchsia-400" />
+            <span>Shared Photos & Doodles ({mediaMessages.length})</span>
+          </div>
+          {mediaMessages.length === 0 ? (
+            <div className="rounded-xl bg-[#151721] border border-white/5 p-4 text-center text-xs text-zinc-500">
+              No shared media yet
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-1.5">
+              {mediaMessages.slice(-9).reverse().map((m) => (
+                <img
+                  key={m.id}
+                  src={m.media_url!}
+                  alt="Shared media"
+                  referrerPolicy="no-referrer"
+                  className="w-full aspect-square rounded-lg object-cover border border-white/10"
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Privacy / Block */}
+        {!chat.is_group && otherUser && (
+          <button
+            type="button"
+            onClick={() => toggleBlockUser(otherUser.id)}
+            className="w-full py-2.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+          >
+            <Ban className="w-4 h-4" />
+            <span>{isBlocked ? 'Unblock User' : 'Block User'}</span>
+          </button>
+        )}
+
+        {chat.is_group && (
+          <div className="flex items-center gap-2 text-[11px] text-zinc-500 pt-1">
+            <Shield className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span>
+              {chat.restrict_group_info
+                ? 'Only group admins can edit info & add members'
+                : 'All members can edit group info'}
+            </span>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,481 @@
+import React, { useRef, useState } from 'react';
+import {
+  Check,
+  CheckCheck,
+  Eye,
+  EyeOff,
+  Flame,
+  Heart,
+  Pause,
+  Play,
+  Reply,
+  SmilePlus,
+  Sparkles,
+} from 'lucide-react';
+import { ChatTheme, Message, UserProfile } from '../../types';
+import { getUserAvatarFallback } from '../../services/avatarService';
+import { MusicMessageBubble } from './MusicMessageBubble';
+import { PollMessageBubble } from './PollMessageBubble';
+import { GameMessageBubble } from '../games/GameMessageBubble';
+
+interface MessageBubbleProps {
+  message: Message;
+  isMine: boolean;
+  isGroup: boolean;
+  isGroupedWithPrev?: boolean;
+  sender?: UserProfile;
+  senderDisplayName: string;
+  currentUserId: string;
+  theme: ChatTheme;
+  usersById: Record<string, UserProfile>;
+  isHighlighted?: boolean;
+  onReply: (msg: Message) => void;
+  onJumpToMessage: (messageId: string) => void;
+  onOpenReactionWheel: (msg: Message) => void;
+  onQuickHeart: (msg: Message) => void;
+  onToggleReaction: (msg: Message, emoji: string) => void;
+  onRevealHidden: (msg: Message) => void;
+  onOpenViewOnce: (msg: Message) => void;
+  onVotePoll: (msg: Message, optionId: string) => void;
+  onOpenGameArena: (msg: Message) => void;
+  onOpenSpark?: (sparkId: string) => void;
+}
+
+function VoiceBubble({
+  url,
+  durationSec,
+  waveform,
+  isMine,
+}: {
+  url: string;
+  durationSec?: number;
+  waveform?: number[];
+  isMine: boolean;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+
+  const toggle = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+      setPlaying(false);
+    } else {
+      el.play().catch(() => {});
+      setPlaying(true);
+    }
+  };
+
+  const bars = waveform && waveform.length > 0 ? waveform : [24, 52, 70, 40, 88, 60, 35, 76, 48, 66, 30, 54, 42, 68, 36];
+  const mins = Math.floor((durationSec || 0) / 60);
+  const secs = String((durationSec || 0) % 60).padStart(2, '0');
+
+  return (
+    <div className="flex items-center gap-3 min-w-[200px] py-0.5">
+      <audio
+        ref={audioRef}
+        src={url}
+        onEnded={() => setPlaying(false)}
+        onPause={() => setPlaying(false)}
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+          isMine ? 'bg-white/20 text-white' : 'bg-violet-600 text-white'
+        }`}
+      >
+        {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+      </button>
+      <div className="flex-1 flex items-center gap-0.5 h-6">
+        {bars.slice(0, 18).map((val, idx) => (
+          <span
+            key={idx}
+            className={`w-1 rounded-full ${isMine ? 'bg-white/80' : 'bg-fuchsia-400/80'}`}
+            style={{ height: `${Math.max(20, val)}%` }}
+          />
+        ))}
+      </div>
+      <span className="text-[10px] font-mono-num opacity-80 shrink-0">
+        {mins}:{secs}
+      </span>
+    </div>
+  );
+}
+
+export function MessageBubble({
+  message,
+  isMine,
+  isGroup,
+  isGroupedWithPrev = false,
+  sender,
+  senderDisplayName,
+  currentUserId,
+  theme,
+  usersById,
+  isHighlighted,
+  onReply,
+  onJumpToMessage,
+  onOpenReactionWheel,
+  onQuickHeart,
+  onToggleReaction,
+  onRevealHidden,
+  onOpenViewOnce,
+  onVotePoll,
+  onOpenGameArena,
+  onOpenSpark,
+}: MessageBubbleProps) {
+  const touchStartX = useRef(0);
+  const lastTapRef = useRef(0);
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [heartPop, setHeartPop] = useState(false);
+  const longPressTimer = useRef<number | null>(null);
+
+  const isRevealed = !message.is_hidden || message.revealed_by?.includes(currentUserId);
+  const alreadyViewedOnce = message.is_view_once && message.viewed_by?.includes(currentUserId);
+
+  const reactionEntries = Object.entries(message.reactions || {}).filter(
+    ([, users]) => users && users.length > 0
+  );
+
+  const timeLabel = new Date(message.created_at).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const triggerQuickHeart = () => {
+    if (message.is_deleted) return;
+    setHeartPop(true);
+    window.setTimeout(() => setHeartPop(false), 650);
+    onQuickHeart(message);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX;
+    longPressTimer.current = window.setTimeout(() => {
+      onOpenReactionWheel(message);
+    }, 520);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (longPressTimer.current) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    const dx = e.touches[0].clientX - touchStartX.current;
+    if (dx > 8 && dx < 72) {
+      setSwipeOffset(dx);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (longPressTimer.current) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    if (swipeOffset > 45) {
+      onReply(message);
+      setSwipeOffset(0);
+      return;
+    }
+    if (swipeOffset < 6) {
+      const now = Date.now();
+      if (now - lastTapRef.current < 280) {
+        triggerQuickHeart();
+        lastTapRef.current = 0;
+      } else {
+        lastTapRef.current = now;
+      }
+    }
+    setSwipeOffset(0);
+  };
+
+  return (
+    <div
+      id={`msg-${message.id}`}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenReactionWheel(message);
+      }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      style={{ transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined }}
+      className={`group flex items-end gap-2 transition-all duration-150 ${
+        isMine ? 'justify-end' : 'justify-start'
+      } ${isGroupedWithPrev ? 'mt-0.5' : 'mt-2.5'} ${
+        isHighlighted ? 'ring-2 ring-fuchsia-400/80 rounded-2xl p-1 bg-fuchsia-500/15' : ''
+      }`}
+    >
+      {!isMine && isGroup && (
+        isGroupedWithPrev ? (
+          <div className="w-7 shrink-0" />
+        ) : (
+          <img
+            src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'user')}
+            alt={senderDisplayName}
+            referrerPolicy="no-referrer"
+            className="w-7 h-7 rounded-full object-cover shrink-0 mb-1"
+          />
+        )
+      )}
+
+      <div className={`flex flex-col max-w-[78%] sm:max-w-[68%] ${isMine ? 'items-end' : 'items-start'}`}>
+        {!isMine && isGroup && !isGroupedWithPrev && (
+          <span className="text-[11px] font-semibold text-zinc-400 ml-2 mb-0.5">
+            {senderDisplayName}
+          </span>
+        )}
+
+        <div className="relative flex items-center gap-1.5">
+          {/* Desktop hover quick actions on left for sent messages */}
+          {isMine && !message.is_deleted && (
+            <div className="hidden md:flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              <button
+                type="button"
+                onClick={() => onOpenReactionWheel(message)}
+                title="React / More"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                <SmilePlus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onReply(message)}
+                title="Reply"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                <Reply className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Message Content Bubble */}
+          <div
+            onDoubleClick={triggerQuickHeart}
+            className={`relative rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed break-words shadow-sm select-text ${
+              message.is_deleted
+                ? 'bg-white/[0.04] border border-white/10 text-zinc-500 italic'
+                : message.type === 'sticker'
+                ? 'bg-transparent shadow-none p-0'
+                : isMine
+                ? theme.sentBubbleClass
+                : theme.receivedBubbleClass
+            }`}
+          >
+            {heartPop && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
+                <Heart className="w-8 h-8 fill-rose-500 text-rose-500 animate-ping" />
+              </div>
+            )}
+            {/* Quoted Reply Preview */}
+            {message.reply_to_preview && !message.is_deleted && (
+              <button
+                type="button"
+                onClick={() => onJumpToMessage(message.reply_to_preview!.id)}
+                className="w-full text-left mb-2 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/10 text-xs block hover:bg-black/35 transition-colors"
+              >
+                <div className="font-bold opacity-90 truncate">
+                  {message.reply_to_preview.senderName}
+                </div>
+                <div className="opacity-75 truncate">
+                  {message.reply_to_preview.text || message.reply_to_preview.type}
+                </div>
+              </button>
+            )}
+
+            {/* Deleted Message */}
+            {message.is_deleted ? (
+              <span>This message was deleted</span>
+            ) : message.is_view_once ? (
+              /* View-Once Ephemeral Message */
+              <button
+                type="button"
+                disabled={alreadyViewedOnce && !isMine}
+                onClick={() => onOpenViewOnce(message)}
+                className="flex items-center gap-2.5 py-1 text-xs font-bold disabled:opacity-50"
+              >
+                {alreadyViewedOnce ? (
+                  <>
+                    <EyeOff className="w-4 h-4" />
+                    <span>Opened</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-4 h-4 text-amber-300" />
+                    <span>Tap to View Once</span>
+                  </>
+                )}
+              </button>
+            ) : !isRevealed ? (
+              /* Hidden Spoiler Message */
+              <button
+                type="button"
+                onClick={() => onRevealHidden(message)}
+                className="flex items-center gap-2 py-1 text-xs font-bold"
+              >
+                <span className="text-lg">{message.hidden_emoji || '👀'}</span>
+                <span>Tap to reveal hidden message</span>
+              </button>
+            ) : message.type === 'poll' ? (
+              <PollMessageBubble
+                message={message}
+                currentUserId={currentUserId}
+                onVote={(optId) => onVotePoll(message, optId)}
+              />
+            ) : message.type === 'music' && message.music_track ? (
+              <MusicMessageBubble track={message.music_track} isMine={isMine} />
+            ) : message.type === 'game' ? (
+              <GameMessageBubble
+                message={message}
+                currentUserId={currentUserId}
+                usersById={usersById}
+                onOpenArena={onOpenGameArena}
+              />
+            ) : message.type === 'voice' && message.media_url ? (
+              <VoiceBubble
+                url={message.media_url}
+                durationSec={message.media_meta?.duration}
+                waveform={message.media_meta?.waveform}
+                isMine={isMine}
+              />
+            ) : (message.type === 'image' || message.type === 'doodle') && message.media_url ? (
+              <div className="space-y-1.5">
+                <img
+                  src={message.media_url}
+                  alt={message.type === 'doodle' ? 'Hand-drawn doodle' : 'Chat photo'}
+                  referrerPolicy="no-referrer"
+                  className="max-h-72 rounded-xl object-cover"
+                />
+                {message.text && <p>{message.text}</p>}
+              </div>
+            ) : (message.type === 'gif' || message.type === 'sticker') && message.media_url ? (
+              <div className="space-y-1">
+                <img
+                  src={message.media_url}
+                  alt={message.type}
+                  referrerPolicy="no-referrer"
+                  className={`${
+                    message.type === 'sticker' ? 'w-32 h-32 object-contain' : 'max-h-60 rounded-xl object-cover'
+                  }`}
+                />
+                {message.text && <p className="text-xs pt-1">{message.text}</p>}
+              </div>
+            ) : message.type === 'spark_share' ? (
+              <button
+                type="button"
+                onClick={() => message.media_meta?.sparkId && onOpenSpark?.(message.media_meta.sparkId)}
+                className="text-left space-y-2 min-w-[200px]"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-85">
+                  <Flame className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Shared a Spark</span>
+                </div>
+                {message.media_url && (
+                  <img
+                    src={message.media_url}
+                    alt="Shared Spark"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-36 object-cover rounded-xl"
+                  />
+                )}
+                {message.text && <p className="text-xs">{message.text}</p>}
+              </button>
+            ) : message.type === 'note_reply' || message.type === 'story_reply' ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold opacity-75">
+                  <Sparkles className="w-3 h-3" />
+                  <span>
+                    {message.type === 'note_reply' ? 'Replied to 24h Note' : 'Replied to Blink'}
+                  </span>
+                </div>
+                {message.media_meta?.quote && (
+                  <div className="px-2.5 py-1.5 rounded-xl bg-black/25 text-xs opacity-85 italic">
+                    “{message.media_meta.quote}”
+                  </div>
+                )}
+                <p>{message.text}</p>
+              </div>
+            ) : (
+              <div>
+                <span>{message.text}</span>
+                {message.is_edited && (
+                  <span className="ml-1.5 text-[10px] opacity-60">(edited)</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Desktop hover quick actions on right for received messages */}
+          {!isMine && !message.is_deleted && (
+            <div className="hidden md:flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              <button
+                type="button"
+                onClick={() => onQuickHeart(message)}
+                title="Quick Heart"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-rose-400 hover:bg-white/10"
+              >
+                <Heart className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenReactionWheel(message)}
+                title="React / More"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                <SmilePlus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onReply(message)}
+                title="Reply"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                <Reply className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Reaction Badges */}
+        {reactionEntries.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-1 px-1">
+            {reactionEntries.map(([emoji, userIds]) => {
+              const reacted = userIds.includes(currentUserId);
+              return (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onToggleReaction(message, emoji)}
+                  className={`px-2 py-0.5 rounded-full text-[11px] flex items-center gap-1 border transition-colors ${
+                    reacted
+                      ? 'bg-violet-600/35 border-fuchsia-400/50 text-white'
+                      : 'bg-[#151721]/90 border-white/10 text-zinc-300'
+                  }`}
+                >
+                  <span>{emoji}</span>
+                  <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Timestamp & Read Receipts */}
+        <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-500 font-mono-num">
+          <span>{timeLabel}</span>
+          {isMine && !message.is_deleted && (
+            <span>
+              {message.is_read ? (
+                <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
+              ) : (
+                <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
+              )}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

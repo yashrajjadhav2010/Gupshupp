@@ -1,0 +1,1058 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  EyeOff,
+  Gamepad2,
+  ImagePlus,
+  Info,
+  LayoutGrid,
+  Loader2,
+  Mic,
+  MoreHorizontal,
+  Palette,
+  PanelLeft,
+  Pin,
+  Plus,
+  Search,
+  Send,
+  Smile,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { CHAT_THEMES } from '../../lib/constants';
+import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { uploadImageToCloudinary } from '../../services/cloudinaryService';
+import { Chat, GameData, Message, PollData } from '../../types';
+import { ChatGamesModal } from '../games/ChatGamesModal';
+import { GameArenaModal } from '../games/GameArenaModal';
+import { CreatePollModal } from './CreatePollModal';
+import { DoodleModal } from './DoodleModal';
+import { EphemeralViewModal } from './EphemeralViewModal';
+import { ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
+import { ForwardMessageModal } from './ForwardMessageModal';
+import { LiveThemeBackground } from './LiveThemeBackground';
+import { MessageBubble } from './MessageBubble';
+import { PunchBoardThreads } from './PunchBoardThreads';
+import { BurstParticle, ReactionEffects } from './ReactionEffects';
+import { ReactionWheelOverlay } from './ReactionWheelOverlay';
+import { ScheduleMessageModal } from './ScheduleMessageModal';
+import { VoiceRecorder } from './VoiceRecorder';
+
+interface ChatAreaProps {
+  chat: Chat;
+  onOpenSettings: () => void;
+  onViewProfile: (userId: string) => void;
+  onOpenSpark?: (sparkId: string) => void;
+}
+
+function formatDateDivider(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function formatLastSeen(iso?: string): string {
+  if (!iso) return 'Offline';
+  const diffMin = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (diffMin < 1) return 'Active just now';
+  if (diffMin < 60) return `Last seen ${diffMin}m ago`;
+  const diffHrs = Math.floor(diffMin / 60);
+  if (diffHrs < 24) return `Last seen ${diffHrs}h ago`;
+  return `Last seen ${new Date(iso).toLocaleDateString()}`;
+}
+
+export function ChatArea({
+  chat,
+  onOpenSettings,
+  onViewProfile,
+  onOpenSpark,
+}: ChatAreaProps) {
+  const {
+    currentUser,
+    usersById,
+    messagesByChat,
+    hasMoreMessagesByChat,
+    loadChatMessages,
+    markChatRead,
+    sendMessage,
+    editMessage,
+    deleteMessage,
+    toggleReaction,
+    revealHiddenMessage,
+    markViewOnceViewed,
+    votePoll,
+    updateGameMove,
+    startInChatGame,
+    updateChatSettings,
+    onlineUserIds,
+    typingByChat,
+    sendTyping,
+    setActiveChatId,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    showChatDetails,
+    setShowChatDetails,
+  } = useApp();
+
+  const [text, setText] = useState('');
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editingMsg, setEditingMsg] = useState<Message | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+
+  // Expressive tools & modals
+  const [showDrawer, setShowDrawer] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'emoji' | 'gifs' | 'music' | 'games'>('emoji');
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [showDoodleModal, setShowDoodleModal] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [showGamesModal, setShowGamesModal] = useState(false);
+
+  // Composer modes (Spoiler / View-Once)
+  const [isHiddenMode, setIsHiddenMode] = useState(false);
+  const [hiddenEmoji, setHiddenEmoji] = useState('👀');
+  const [isViewOnceMode, setIsViewOnceMode] = useState(false);
+
+  // Overlays
+  const [reactionTarget, setReactionTarget] = useState<Message | null>(null);
+  const [forwardTarget, setForwardTarget] = useState<Message | null>(null);
+  const [ephemeralTarget, setEphemeralTarget] = useState<Message | null>(null);
+  const [activeGameMsgId, setActiveGameMsgId] = useState<string | null>(null);
+  const [burstParticles, setBurstParticles] = useState<BurstParticle[]>([]);
+  const [punchBoardMode, setPunchBoardMode] = useState(false);
+
+  // Drag & Drop photo upload
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
+  // In-chat message search
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState('');
+  const [searchMatchIndex, setSearchMatchIndex] = useState(0);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const typingTimeoutRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const messages = messagesByChat[chat.id] || [];
+  const hasMore = Boolean(hasMoreMessagesByChat[chat.id]);
+  const theme = CHAT_THEMES.find((t) => t.id === chat.theme_id) || CHAT_THEMES[10];
+
+  useEffect(() => {
+    loadChatMessages(chat.id);
+    markChatRead(chat.id);
+    setPunchBoardMode(chat.theme_id === 'punch-board');
+    setInChatSearchOpen(false);
+    setInChatQuery('');
+    setSearchMatchIndex(0);
+  }, [chat.id, chat.theme_id]);
+
+  useEffect(() => {
+    markChatRead(chat.id);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, chat.id]);
+
+  const searchMatches = useMemo(() => {
+    const q = inChatQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages.filter(
+      (m) =>
+        !m.is_deleted &&
+        ((m.text || '').toLowerCase().includes(q) ||
+          (m.music_track?.title || '').toLowerCase().includes(q) ||
+          (m.music_track?.artist || '').toLowerCase().includes(q))
+    );
+  }, [inChatQuery, messages]);
+
+  if (!currentUser) return null;
+
+  const otherId = !chat.is_group
+    ? chat.participants.find((id) => id !== currentUser.id) || ''
+    : '';
+  const otherUser = otherId ? usersById[otherId] : null;
+  const title = chat.is_group
+    ? chat.group_name || 'Group Chat'
+    : chat.nicknames?.[otherId] || otherUser?.display_name || 'User';
+  const avatar = chat.is_group
+    ? chat.group_avatar || getGroupAvatarFallback(title)
+    : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
+  const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
+  const typingIds = typingByChat[chat.id] || [];
+  const pinnedMsg = chat.pinned_message_id
+    ? messages.find((m) => m.id === chat.pinned_message_id)
+    : null;
+  const activeGameMsg = activeGameMsgId
+    ? messages.find((m) => m.id === activeGameMsgId) || null
+    : null;
+
+  const triggerReactionBurst = (emoji: string) => {
+    const newParticles: BurstParticle[] = Array.from({ length: 10 }, (_, idx) => ({
+      id: `${Date.now()}_${idx}`,
+      emoji,
+      leftPct: 12 + Math.random() * 76,
+      delayMs: idx * 55,
+    }));
+    setBurstParticles((prev) => [...prev, ...newParticles]);
+    window.setTimeout(() => {
+      setBurstParticles((prev) =>
+        prev.filter((p) => !newParticles.some((n) => n.id === p.id))
+      );
+    }, 2200);
+  };
+
+  const handleInputChange = (val: string) => {
+    setText(val);
+    sendTyping(chat.id, val.trim().length > 0);
+    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = window.setTimeout(() => {
+      sendTyping(chat.id, false);
+    }, 2500);
+  };
+
+  const handleSendText = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    if (editingMsg) {
+      await editMessage(editingMsg.id, chat.id, trimmed);
+      setEditingMsg(null);
+      setText('');
+      return;
+    }
+
+    const replyPreview = replyTo
+      ? {
+          id: replyTo.id,
+          senderId: replyTo.sender_id,
+          senderName:
+            usersById[replyTo.sender_id]?.display_name ||
+            (replyTo.sender_id === currentUser.id ? 'You' : 'User'),
+          text: replyTo.text || replyTo.type,
+          type: replyTo.type,
+        }
+      : null;
+
+    setText('');
+    setReplyTo(null);
+    sendTyping(chat.id, false);
+
+    await sendMessage({
+      chatId: chat.id,
+      text: trimmed,
+      type: 'text',
+      replyTo: replyPreview,
+      isHidden: isHiddenMode,
+      hiddenEmoji,
+      isViewOnce: isViewOnceMode,
+    });
+    setIsHiddenMode(false);
+    setIsViewOnceMode(false);
+  };
+
+  const handleUploadPhoto = async (file: File) => {
+    setUploadingImage(true);
+    try {
+      const url = await uploadImageToCloudinary(file);
+      await sendMessage({
+        chatId: chat.id,
+        text: '',
+        type: 'image',
+        mediaUrl: url,
+        isViewOnce: isViewOnceMode,
+      });
+      setIsViewOnceMode(false);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleJumpToMessage = (messageId: string) => {
+    setHighlightedMsgId(messageId);
+    const el = document.getElementById(`msg-${messageId}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => setHighlightedMsgId(null), 1600);
+  };
+
+  const groupedByDate = useMemo(() => {
+    const out: { dateLabel: string; items: Message[] }[] = [];
+    for (const msg of messages) {
+      const label = formatDateDivider(msg.created_at);
+      const last = out[out.length - 1];
+      if (!last || last.dateLabel !== label) {
+        out.push({ dateLabel: label, items: [msg] });
+      } else {
+        last.items.push(msg);
+      }
+    }
+    return out;
+  }, [messages]);
+
+  return (
+    <div
+      className={`relative flex-1 h-full flex flex-col overflow-hidden ${theme.bgClass}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDraggingOver(true);
+      }}
+      onDragLeave={() => setIsDraggingOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file && file.type.startsWith('image/')) {
+          handleUploadPhoto(file);
+        }
+      }}
+    >
+      {/* Live Animated Canvas Theme */}
+      {theme.liveType && <LiveThemeBackground liveType={theme.liveType} />}
+
+      {/* Drag-and-Drop Overlay */}
+      {isDraggingOver && (
+        <div className="absolute inset-0 z-40 bg-violet-950/75 backdrop-blur-md border-2 border-dashed border-fuchsia-400 flex flex-col items-center justify-center gap-2 text-white">
+          <ImagePlus className="w-10 h-10 text-fuchsia-300" />
+          <p className="text-sm font-bold">Drop photo to upload to chat</p>
+        </div>
+      )}
+
+      {/* Chat Header */}
+      <header className="relative z-10 px-3 sm:px-5 py-3 bg-[#08090f]/85 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setActiveChatId(null)}
+            aria-label="Back to chats"
+            className="md:hidden p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((s) => !s)}
+            title="Toggle Sidebar (⌘\)"
+            className="hidden md:flex p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+          >
+            <PanelLeft className={`w-4 h-4 ${sidebarCollapsed ? 'text-fuchsia-400' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!chat.is_group && otherUser) onViewProfile(otherUser.id);
+              else setShowChatDetails((s) => !s);
+            }}
+            className="flex items-center gap-3 min-w-0 text-left"
+          >
+            <div className="relative shrink-0">
+              <img
+                src={avatar}
+                alt={title}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-full object-cover border border-white/15"
+              />
+              {isOnline && (
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#08090f] animate-pulse" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white truncate flex items-center gap-1">
+                <span>{title}</span>
+                {otherUser?.is_verified && <BadgeCheck className="w-4 h-4 text-blue-400 shrink-0" />}
+              </div>
+              <div className="text-[11px] truncate">
+                {typingIds.length > 0 ? (
+                  <span className="text-fuchsia-400 font-semibold">
+                    {typingIds.map((id) => usersById[id]?.display_name || 'Someone').join(', ')}{' '}
+                    typing...
+                  </span>
+                ) : chat.is_group ? (
+                  <span className="text-zinc-400">
+                    {chat.participants.length} members · {theme.name}
+                  </span>
+                ) : isOnline ? (
+                  <span className="text-emerald-400 font-medium">Online</span>
+                ) : (
+                  <span className="text-zinc-400">{formatLastSeen(otherUser?.last_seen)}</span>
+                )}
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {theme.id === 'punch-board' && (
+            <button
+              type="button"
+              onClick={() => setPunchBoardMode((s) => !s)}
+              title="Toggle Pinboard Grid"
+              className={`p-2 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
+                punchBoardMode
+                  ? 'bg-amber-400 text-zinc-950'
+                  : 'text-zinc-300 hover:bg-white/10'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4" />
+              <span className="hidden sm:inline">Board</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setInChatSearchOpen((s) => !s);
+              setInChatQuery('');
+              setSearchMatchIndex(0);
+            }}
+            title="Search Messages"
+            className={`p-2 rounded-xl transition-colors ${
+              inChatSearchOpen
+                ? 'bg-white/15 text-fuchsia-400'
+                : 'text-zinc-300 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowGamesModal(true)}
+            title="Mini-Games"
+            className="p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <Gamepad2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Chat Themes & Settings"
+            className="p-2 rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <Palette className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowChatDetails((s) => !s)}
+            title="Chat Details"
+            className={`p-2 rounded-xl transition-colors ${
+              showChatDetails
+                ? 'bg-white/15 text-white'
+                : 'text-zinc-300 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Info className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* In-Chat Search Bar */}
+      {inChatSearchOpen && (
+        <div className="relative z-10 px-4 py-2.5 bg-[#0e1018]/95 backdrop-blur-md border-b border-white/10 flex items-center gap-2">
+          <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+          <input
+            type="text"
+            value={inChatQuery}
+            onChange={(e) => {
+              const val = e.target.value;
+              setInChatQuery(val);
+              setSearchMatchIndex(0);
+              const q = val.trim().toLowerCase();
+              if (q) {
+                const first = messages.find(
+                  (m) =>
+                    !m.is_deleted &&
+                    ((m.text || '').toLowerCase().includes(q) ||
+                      (m.music_track?.title || '').toLowerCase().includes(q))
+                );
+                if (first) handleJumpToMessage(first.id);
+              }
+            }}
+            placeholder="Search messages or songs in this chat..."
+            autoFocus
+            className="flex-1 bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+          />
+          {inChatQuery.trim() && (
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[11px] font-mono-num text-zinc-400 mr-1">
+                {searchMatches.length === 0
+                  ? '0 matches'
+                  : `${searchMatchIndex + 1} / ${searchMatches.length}`}
+              </span>
+              <button
+                type="button"
+                disabled={searchMatches.length === 0}
+                onClick={() => {
+                  const next =
+                    (searchMatchIndex - 1 + searchMatches.length) % searchMatches.length;
+                  setSearchMatchIndex(next);
+                  handleJumpToMessage(searchMatches[next].id);
+                }}
+                className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 disabled:opacity-40"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={searchMatches.length === 0}
+                onClick={() => {
+                  const next = (searchMatchIndex + 1) % searchMatches.length;
+                  setSearchMatchIndex(next);
+                  handleJumpToMessage(searchMatches[next].id);
+                }}
+                className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 disabled:opacity-40"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setInChatSearchOpen(false);
+              setInChatQuery('');
+            }}
+            className="p-1 rounded-lg text-zinc-400 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Pinned Message Banner */}
+      {pinnedMsg && (
+        <div className="relative z-10 px-4 py-2 bg-[#11121A]/85 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => handleJumpToMessage(pinnedMsg.id)}
+            className="flex items-center gap-2 min-w-0 text-left flex-1"
+          >
+            <Pin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="font-semibold text-amber-200 shrink-0">Pinned:</span>
+            <span className="text-zinc-300 truncate">{pinnedMsg.text || pinnedMsg.type}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => updateChatSettings(chat.id, { pinned_message_id: null })}
+            className="text-zinc-400 hover:text-white p-1"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Messages Viewport */}
+      <div className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-4">
+        {hasMore && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={async () => {
+                setLoadingOlder(true);
+                await loadChatMessages(chat.id, true);
+                setLoadingOlder(false);
+              }}
+              className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+            >
+              {loadingOlder && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Load older messages</span>
+            </button>
+          </div>
+        )}
+
+        {messages.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-center py-16 space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center">
+              <Sparkles className="w-6 h-6 text-fuchsia-400" />
+            </div>
+            <p className="text-sm font-bold text-white">Say hello to {title}</p>
+            <p className="text-xs text-zinc-400 max-w-xs">
+              Send a message, drop a GIF or iTunes song, draw a doodle, or challenge them to a mini-game.
+            </p>
+          </div>
+        ) : punchBoardMode ? (
+          <PunchBoardThreads
+            messages={messages}
+            currentUserId={currentUser.id}
+            usersById={usersById}
+            onSelectMessage={(m) => setReactionTarget(m)}
+          />
+        ) : (
+          groupedByDate.map((group) => (
+            <div key={group.dateLabel} className="space-y-0.5">
+              <div className="flex justify-center my-3">
+                <span className="px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[11px] font-semibold text-zinc-400">
+                  {group.dateLabel}
+                </span>
+              </div>
+
+              {group.items.map((msg, idx) => {
+                const isMine = msg.sender_id === currentUser.id;
+                const prevMsg = idx > 0 ? group.items[idx - 1] : null;
+                const isGroupedWithPrev =
+                  Boolean(prevMsg) &&
+                  prevMsg!.sender_id === msg.sender_id &&
+                  new Date(msg.created_at).getTime() - new Date(prevMsg!.created_at).getTime() <
+                    3 * 60 * 1000;
+                const sender = usersById[msg.sender_id];
+                const senderDisplayName =
+                  chat.nicknames?.[msg.sender_id] || sender?.display_name || 'User';
+
+                return (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    isMine={isMine}
+                    isGroup={chat.is_group}
+                    isGroupedWithPrev={isGroupedWithPrev}
+                    sender={sender}
+                    senderDisplayName={senderDisplayName}
+                    currentUserId={currentUser.id}
+                    theme={theme}
+                    usersById={usersById}
+                    isHighlighted={highlightedMsgId === msg.id}
+                    onReply={(m) => {
+                      setEditingMsg(null);
+                      setReplyTo(m);
+                    }}
+                    onJumpToMessage={handleJumpToMessage}
+                    onOpenReactionWheel={(m) => setReactionTarget(m)}
+                    onQuickHeart={(m) => {
+                      toggleReaction(m, '❤️');
+                      triggerReactionBurst('❤️');
+                    }}
+                    onToggleReaction={(m, emoji) => {
+                      toggleReaction(m, emoji);
+                      triggerReactionBurst(emoji);
+                    }}
+                    onRevealHidden={(m) => revealHiddenMessage(m)}
+                    onOpenViewOnce={(m) => {
+                      setEphemeralTarget(m);
+                      if (m.sender_id !== currentUser.id) {
+                        markViewOnceViewed(m);
+                      }
+                    }}
+                    onVotePoll={(m, optId) => votePoll(m, optId)}
+                    onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
+                    onOpenSpark={onOpenSpark}
+                  />
+                );
+              })}
+            </div>
+          ))
+        )}
+
+        {/* Animated Typing Indicator Bubble */}
+        {typingIds.length > 0 && (
+          <div className="flex items-end gap-2 pt-1">
+            {usersById[typingIds[0]] && (
+              <img
+                src={
+                  usersById[typingIds[0]].avatar_url ||
+                  getUserAvatarFallback(usersById[typingIds[0]].handle)
+                }
+                alt="Typing"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover"
+              />
+            )}
+            <div className="px-3.5 py-2.5 rounded-2xl bg-[#151721]/90 border border-white/10 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-bounce [animation-delay:-0.2s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce [animation-delay:-0.1s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-bounce" />
+            </div>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Expressive Media Drawer (4 tabs: Emoji, GIFs/Stickers, Music, Games) */}
+      <div className="relative z-20">
+        <ExpressiveMediaDrawer
+          isOpen={showDrawer}
+          initialTab={drawerTab}
+          onClose={() => setShowDrawer(false)}
+          onSelectEmoji={(emoji) => setText((prev) => prev + emoji)}
+          onSelectGif={async (item, kind) => {
+            await sendMessage({
+              chatId: chat.id,
+              text: '',
+              type: kind,
+              mediaUrl: item.gifUrl,
+            });
+          }}
+          onSelectMusic={async (track) => {
+            await sendMessage({
+              chatId: chat.id,
+              text: `${track.title} — ${track.artist}`,
+              type: 'music',
+              musicTrack: track,
+            });
+          }}
+          onStartGame={async (gameType) => {
+            await startInChatGame(chat.id, gameType);
+          }}
+        />
+      </div>
+
+      {/* Composer Footer */}
+      <footer className="relative z-20 bg-[#08090f]/90 backdrop-blur-xl border-t border-white/10 p-3 space-y-2">
+        {/* Active Reply / Edit / Spoiler / View-Once Strip */}
+        {(replyTo || editingMsg || isHiddenMode || isViewOnceMode) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#151721] border border-white/10 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              {editingMsg ? (
+                <span className="text-emerald-400 font-semibold truncate">
+                  Editing: {editingMsg.text}
+                </span>
+              ) : replyTo ? (
+                <span className="text-violet-300 truncate">
+                  Replying to{' '}
+                  <b>{usersById[replyTo.sender_id]?.display_name || 'User'}</b>:{' '}
+                  {replyTo.text || replyTo.type}
+                </span>
+              ) : null}
+
+              {isHiddenMode && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-semibold">
+                  Spoiler {hiddenEmoji}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHiddenEmoji((e) => (e === '👀' ? '🤫' : e === '🤫' ? '🔥' : '👀'))
+                    }
+                    className="underline ml-1"
+                  >
+                    change
+                  </button>
+                </span>
+              )}
+
+              {isViewOnceMode && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 font-semibold">
+                  <EyeOff className="w-3 h-3" />
+                  View-Once Active
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setReplyTo(null);
+                setEditingMsg(null);
+                setIsHiddenMode(false);
+                setIsViewOnceMode(false);
+              }}
+              className="text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Composer Tools Popover */}
+        {showToolsMenu && (
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 p-2.5 rounded-2xl bg-[#11121A] border border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setShowPollModal(true);
+              }}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+            >
+              <BarChart3 className="w-4 h-4 text-violet-400" />
+              <span>Poll</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setShowDoodleModal(true);
+              }}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+            >
+              <Palette className="w-4 h-4 text-fuchsia-400" />
+              <span>Doodle</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setIsHiddenMode((s) => !s);
+              }}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+            >
+              <span className="text-base leading-none">{hiddenEmoji}</span>
+              <span>Spoiler</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setIsViewOnceMode((s) => !s);
+              }}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+            >
+              <EyeOff className="w-4 h-4 text-amber-400" />
+              <span>View Once</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setShowScheduleModal(true);
+              }}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+            >
+              <Clock className="w-4 h-4 text-sky-400" />
+              <span>Schedule</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setShowGamesModal(true);
+              }}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-white/5 text-xs text-zinc-200"
+            >
+              <Gamepad2 className="w-4 h-4 text-emerald-400" />
+              <span>Games</span>
+            </button>
+          </div>
+        )}
+
+        {recordingVoice ? (
+          <VoiceRecorder
+            onCancel={() => setRecordingVoice(false)}
+            onSendVoice={async (url, duration, waveform) => {
+              await sendMessage({
+                chatId: chat.id,
+                text: 'Voice note',
+                type: 'voice',
+                mediaUrl: url,
+                mediaMeta: { duration, waveform },
+              });
+              setRecordingVoice(false);
+            }}
+          />
+        ) : (
+          <form onSubmit={handleSendText} className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setShowToolsMenu((s) => !s)}
+              title="More Chat Tools"
+              className={`p-2.5 rounded-xl transition-colors shrink-0 ${
+                showToolsMenu
+                  ? 'bg-violet-600 text-white'
+                  : 'bg-[#151721] text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingImage}
+              title="Send Photo"
+              className="p-2.5 rounded-xl bg-[#151721] text-zinc-300 hover:text-white transition-colors shrink-0"
+            >
+              {uploadingImage ? (
+                <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
+              ) : (
+                <ImagePlus className="w-4 h-4" />
+              )}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadPhoto(f);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                if (showDrawer && drawerTab === 'emoji') {
+                  setShowDrawer(false);
+                } else {
+                  setDrawerTab('emoji');
+                  setShowDrawer(true);
+                }
+              }}
+              title="Emoji, GIFs, Music & Games"
+              className={`p-2.5 rounded-xl transition-colors shrink-0 ${
+                showDrawer
+                  ? 'bg-fuchsia-600 text-white'
+                  : 'bg-[#151721] text-zinc-300 hover:text-white'
+              }`}
+            >
+              <Smile className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerTab('gifs');
+                setShowDrawer(true);
+              }}
+              title="GIFs, Stickers & Music"
+              className="hidden sm:flex p-2.5 rounded-xl bg-[#151721] text-zinc-300 hover:text-white transition-colors shrink-0"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+
+            <input
+              type="text"
+              value={text}
+              onChange={(e) => handleInputChange(e.target.value)}
+              placeholder={
+                editingMsg
+                  ? 'Edit message...'
+                  : isHiddenMode
+                  ? 'Write a hidden spoiler message...'
+                  : 'Message...'
+              }
+              className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl bg-[#151721] border border-white/10 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+            />
+
+            {text.trim() ? (
+              <button
+                type="submit"
+                className="p-2.5 px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 transition-opacity shrink-0"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setRecordingVoice(true)}
+                title="Record Voice Note"
+                className="p-2.5 rounded-2xl bg-[#151721] text-zinc-300 hover:text-fuchsia-400 transition-colors shrink-0"
+              >
+                <Mic className="w-4 h-4" />
+              </button>
+            )}
+          </form>
+        )}
+      </footer>
+
+      {/* Modals & Overlays */}
+      <ReactionEffects particles={burstParticles} />
+
+      <ReactionWheelOverlay
+        message={reactionTarget}
+        isMine={reactionTarget?.sender_id === currentUser.id}
+        onClose={() => setReactionTarget(null)}
+        onReact={(emoji) => {
+          if (reactionTarget) {
+            toggleReaction(reactionTarget, emoji);
+            triggerReactionBurst(emoji);
+          }
+        }}
+        onReply={() => reactionTarget && setReplyTo(reactionTarget)}
+        onCopy={() => {
+          if (reactionTarget?.text) {
+            navigator.clipboard.writeText(reactionTarget.text).catch(() => {});
+          }
+        }}
+        onPin={() => {
+          if (reactionTarget) {
+            updateChatSettings(chat.id, { pinned_message_id: reactionTarget.id });
+          }
+        }}
+        onForward={() => reactionTarget && setForwardTarget(reactionTarget)}
+        onEdit={() => {
+          if (reactionTarget) {
+            setEditingMsg(reactionTarget);
+            setText(reactionTarget.text);
+          }
+        }}
+        onDelete={() => reactionTarget && deleteMessage(reactionTarget.id, chat.id)}
+      />
+
+      <ForwardMessageModal
+        message={forwardTarget}
+        onClose={() => setForwardTarget(null)}
+      />
+
+      <EphemeralViewModal
+        message={ephemeralTarget}
+        onClose={() => setEphemeralTarget(null)}
+      />
+
+      <CreatePollModal
+        isOpen={showPollModal}
+        onClose={() => setShowPollModal(false)}
+        onCreatePoll={async (poll: PollData) => {
+          await sendMessage({
+            chatId: chat.id,
+            text: poll.question,
+            type: 'poll',
+            pollData: poll,
+          });
+        }}
+      />
+
+      <DoodleModal
+        isOpen={showDoodleModal}
+        onClose={() => setShowDoodleModal(false)}
+        onSendDoodle={async (imageUrl) => {
+          await sendMessage({
+            chatId: chat.id,
+            text: '',
+            type: 'doodle',
+            mediaUrl: imageUrl,
+          });
+        }}
+      />
+
+      <ScheduleMessageModal
+        isOpen={showScheduleModal}
+        onClose={() => setShowScheduleModal(false)}
+        initialText={text}
+        onSchedule={async (msgText, isoTime) => {
+          setText('');
+          await sendMessage({
+            chatId: chat.id,
+            text: msgText,
+            type: 'text',
+            scheduledFor: isoTime,
+          });
+        }}
+      />
+
+      <ChatGamesModal
+        isOpen={showGamesModal}
+        onClose={() => setShowGamesModal(false)}
+        onSelectGame={(type) => startInChatGame(chat.id, type)}
+      />
+
+      <GameArenaModal
+        message={activeGameMsg}
+        currentUserId={currentUser.id}
+        usersById={usersById}
+        onClose={() => setActiveGameMsgId(null)}
+        onUpdateMove={(m, nextGame: GameData) => updateGameMove(m, nextGame)}
+      />
+    </div>
+  );
+}
