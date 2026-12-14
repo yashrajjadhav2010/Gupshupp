@@ -94,6 +94,8 @@ export interface VaultSettings {
   starredMessages?: StarredMessageEntry[];
   savedSparkIds?: string[];
   savedCollections?: SparkCollection[];
+  amaEnabled?: boolean;
+  amaPrompt?: string;
 }
 
 export interface UserProfile {
@@ -194,6 +196,31 @@ export interface ChatEventData {
   emoji?: string;
   accentId?: EventAccentId;
   rsvps: Record<string, EventRsvpStatus>;
+}
+
+export interface MusicJamInviteMeta {
+  videoId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  hostId?: string;
+  hostName?: string;
+}
+
+export interface ChatAmaQuestion {
+  id: string;
+  text: string;
+  createdAt: string;
+  answeredBlinkId?: string;
+}
+
+export interface ChatAmaBoxData {
+  id: string;
+  prompt: string;
+  hostId: string;
+  hostName: string;
+  questions: ChatAmaQuestion[];
+  createdAt: string;
 }
 
 export type GameType = 'xo' | 'connect4' | 'ludo' | 'rps';

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, Eye, Repeat2, X } from 'lucide-react';
+import { Bell, Check, Eye, EyeOff, Repeat2, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { parseAmaNotification } from '../../lib/ama';
 import { isUserMentionedInBlink } from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { BlinkStory } from '../../types';
+import { AnswerAmaModal, AmaAnswerSource } from '../blinks/AnswerAmaModal';
 import { ReshareToBlinkModal } from '../blinks/ReshareToBlinkModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -22,8 +24,12 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
     usersById,
     markAllNotificationsRead,
     respondFollowRequest,
+    markAmaQuestionAnswered,
   } = useApp();
   const [repostBlink, setRepostBlink] = useState<BlinkStory | null>(null);
+  const [answerAmaTarget, setAnswerAmaTarget] = useState<
+    (AmaAnswerSource & { notificationId: string }) | null
+  >(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -119,6 +125,59 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
             </div>
           ) : (
             notifications.map((n) => {
+              const amaItem = parseAmaNotification(n);
+              if (amaItem) {
+                return (
+                  <div
+                    key={n.id}
+                    className="p-3 rounded-2xl bg-gradient-to-br from-fuchsia-950/35 via-[#0c0e14] to-violet-950/25 border border-fuchsia-500/25 space-y-2.5"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-rose-500 via-fuchsia-600 to-amber-500 flex items-center justify-center shrink-0">
+                        <EyeOff className="w-4 h-4 text-white" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs text-zinc-200">
+                          <b className="text-white">Anonymous Q&amp;A</b>{' '}
+                          <span className="text-zinc-400">sent you a question:</span>
+                        </p>
+                        <p className="text-xs font-bold text-white mt-1 break-words">
+                          “{amaItem.question}”
+                        </p>
+                        <div className="text-[10px] text-zinc-500 mt-1 font-mono-num">
+                          {new Date(n.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pl-12">
+                      <span className="text-[11px] text-zinc-400">
+                        {amaItem.answered ? 'Answered on Blink' : '100% anonymous'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAnswerAmaTarget({
+                            notificationId: amaItem.notificationId,
+                            questionId: amaItem.id,
+                            questionText: amaItem.question,
+                            promptText: amaItem.prompt,
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all ${
+                          amaItem.answered
+                            ? 'bg-white/10 hover:bg-white/15 text-zinc-200'
+                            : 'bg-gradient-to-r from-violet-600 via-fuchsia-600 to-rose-500 text-white'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{amaItem.answered ? 'Answer Again' : 'Answer on Blink'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               const actor = usersById[n.actor_id];
               const mentionedBlink =
                 n.type === 'blink_mention' && n.entity_id
@@ -195,6 +254,16 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
       <ReshareToBlinkModal
         source={repostBlink ? { kind: 'blink', blink: repostBlink } : null}
         onClose={() => setRepostBlink(null)}
+      />
+
+      <AnswerAmaModal
+        source={answerAmaTarget}
+        onClose={() => setAnswerAmaTarget(null)}
+        onPublished={async (blink) => {
+          if (answerAmaTarget?.notificationId) {
+            await markAmaQuestionAnswered(answerAmaTarget.notificationId, blink.id);
+          }
+        }}
       />
     </div>
   );

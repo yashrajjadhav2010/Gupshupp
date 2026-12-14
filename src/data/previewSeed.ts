@@ -579,6 +579,28 @@ export const PREVIEW_NOTIFICATIONS: NotificationItem[] = [
     is_read: false,
     created_at: minsAgo(28),
   },
+  {
+    id: 'notif_ama_1',
+    recipient_id: PREVIEW_ME_ID,
+    actor_id: PREVIEW_ME_ID,
+    type: 'blink_mention',
+    entity_id: 'gupshup:ama:v1',
+    message:
+      'gupshup:ama:v1:{"id":"ama_seed_1","question":"What song has been on repeat for you all week? 🎧","prompt":"Send me anonymous messages!","answered":false}',
+    is_read: false,
+    created_at: minsAgo(18),
+  },
+  {
+    id: 'notif_ama_2',
+    recipient_id: PREVIEW_ME_ID,
+    actor_id: PREVIEW_ME_ID,
+    type: 'blink_mention',
+    entity_id: 'gupshup:ama:v1',
+    message:
+      'gupshup:ama:v1:{"id":"ama_seed_2","question":"Honest vibe check: introverted or secretly chaotic? 👀","prompt":"Send me anonymous messages!","answered":false}',
+    is_read: false,
+    created_at: minsAgo(52),
+  },
 ];
 
 export const PREVIEW_SPARKS: SparkPost[] = [

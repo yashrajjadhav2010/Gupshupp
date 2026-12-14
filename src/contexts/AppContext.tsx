@@ -73,6 +73,13 @@ import {
 } from '../lib/blinkExtras';
 import { encodeSparkCommentBody, parseSparkCommentBody } from '../lib/commentMeta';
 import {
+  AMA_NOTIFICATION_ENTITY_ID,
+  DEFAULT_AMA_PROMPT,
+  encodeAmaNotificationMessage,
+  parseAmaNotification,
+  parseChatAmaBox,
+} from '../lib/ama';
+import {
   ChatSyncMeta,
   clearUserOfflineCache,
   deleteCachedMessage,
@@ -294,6 +301,19 @@ interface AppContextValue {
     chatId: string,
     broadcast: boolean,
     currentNicknames?: Record<string, string>
+  ) => Promise<void>;
+  sendAnonymousQuestion: (
+    targetUserId: string,
+    questionText: string,
+    promptText?: string
+  ) => Promise<boolean>;
+  markAmaQuestionAnswered: (notificationId: string, blinkId?: string) => Promise<void>;
+  deleteAmaQuestion: (notificationId: string) => Promise<void>;
+  submitChatAmaQuestion: (message: Message, questionText: string) => Promise<boolean>;
+  markChatAmaQuestionAnswered: (
+    message: Message,
+    questionId: string,
+    blinkId?: string
   ) => Promise<void>;
   refreshWorkspaceData: () => Promise<void>;
 }
@@ -2504,6 +2524,172 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [authUserId, isPreviewMode]
   );
 
+  const sendAnonymousQuestion = useCallback(
+    async (targetUserId: string, questionText: string, promptText?: string): Promise<boolean> => {
+      const cleanQuestion = questionText.trim().slice(0, 180);
+      if (!authUserId || !targetUserId || !cleanQuestion) return false;
+      const isBlockedPair = blockedUsers.some(
+        (b) =>
+          (b.blocker_id === authUserId && b.blocked_id === targetUserId) ||
+          (b.blocker_id === targetUserId && b.blocked_id === authUserId)
+      );
+      if (isBlockedPair) return false;
+
+      const amaId = `ama_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const encoded = encodeAmaNotificationMessage({
+        id: amaId,
+        question: cleanQuestion,
+        prompt: (promptText || DEFAULT_AMA_PROMPT).trim().slice(0, 90),
+        answered: false,
+      });
+
+      if (isPreviewMode) {
+        if (targetUserId === authUserId) {
+          const item: NotificationItem = {
+            id: `notif_${amaId}`,
+            recipient_id: targetUserId,
+            actor_id: targetUserId,
+            type: 'blink_mention',
+            entity_id: AMA_NOTIFICATION_ENTITY_ID,
+            message: encoded,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          };
+          setNotifications((prev) => [item, ...prev]);
+        }
+        return true;
+      }
+
+      // Note: actor_id uses targetUserId (a valid user FK) so the true sender ID is NEVER written
+      const { error } = await supabase.from('notifications').insert({
+        recipient_id: targetUserId,
+        actor_id: targetUserId,
+        type: 'blink_mention',
+        entity_id: AMA_NOTIFICATION_ENTITY_ID,
+        message: encoded,
+      });
+      return !error;
+    },
+    [authUserId, blockedUsers, isPreviewMode]
+  );
+
+  const markAmaQuestionAnswered = useCallback(
+    async (notificationId: string, blinkId?: string) => {
+      if (!authUserId || !notificationId) return;
+      let updatedMessage: string | null = null;
+      setNotifications((prev) =>
+        prev.map((n) => {
+          if (n.id !== notificationId) return n;
+          const parsed = parseAmaNotification(n);
+          if (!parsed) return n;
+          updatedMessage = encodeAmaNotificationMessage({
+            id: parsed.id,
+            question: parsed.question,
+            prompt: parsed.prompt,
+            answered: true,
+            answeredBlinkId: blinkId || parsed.answeredBlinkId,
+          });
+          return { ...n, message: updatedMessage, is_read: true };
+        })
+      );
+
+      if (!isPreviewMode && updatedMessage) {
+        await supabase
+          .from('notifications')
+          .update({ message: updatedMessage, is_read: true })
+          .eq('id', notificationId)
+          .eq('recipient_id', authUserId);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const deleteAmaQuestion = useCallback(
+    async (notificationId: string) => {
+      if (!authUserId || !notificationId) return;
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      if (!isPreviewMode) {
+        await supabase
+          .from('notifications')
+          .delete()
+          .eq('id', notificationId)
+          .eq('recipient_id', authUserId);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const submitChatAmaQuestion = useCallback(
+    async (message: Message, questionText: string): Promise<boolean> => {
+      const clean = questionText.trim().slice(0, 180);
+      if (!authUserId || !clean) return false;
+      const box = parseChatAmaBox(message.media_meta);
+      if (!box) return false;
+
+      // Zero sender ID stored in chat AMA questions to guarantee anonymity
+      const newQ = {
+        id: `cama_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        text: clean,
+        createdAt: new Date().toISOString(),
+      };
+      const nextBox = {
+        ...box,
+        questions: [newQ, ...box.questions].slice(0, 40),
+      };
+      const nextMeta = {
+        ...(message.media_meta || {}),
+        cardKind: 'ama_box',
+        amaBox: nextBox,
+      };
+
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, media_meta: nextMeta } : m
+        ),
+      }));
+
+      if (!isPreviewMode) {
+        const { error } = await supabase
+          .from('messages')
+          .update({ media_meta: nextMeta })
+          .eq('id', message.id);
+        return !error;
+      }
+      return true;
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const markChatAmaQuestionAnswered = useCallback(
+    async (message: Message, questionId: string, blinkId?: string) => {
+      if (!authUserId || !questionId) return;
+      const box = parseChatAmaBox(message.media_meta);
+      if (!box) return;
+      const nextBox = {
+        ...box,
+        questions: box.questions.map((q) =>
+          q.id === questionId ? { ...q, answeredBlinkId: blinkId || q.answeredBlinkId || 'answered' } : q
+        ),
+      };
+      const nextMeta = {
+        ...(message.media_meta || {}),
+        cardKind: 'ama_box',
+        amaBox: nextBox,
+      };
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, media_meta: nextMeta } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ media_meta: nextMeta }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
   const updateGameMove = useCallback(
     async (message: Message, nextGameData: GameData) => {
       setMessagesByChat((prev) => ({
@@ -4105,6 +4291,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUserVerificationTier,
         toggleChatOfficialChannel,
         toggleChatBroadcastMode,
+        sendAnonymousQuestion,
+        markAmaQuestionAnswered,
+        deleteAmaQuestion,
+        submitChatAmaQuestion,
+        markChatAmaQuestionAnswered,
         refreshWorkspaceData,
       }}
     >

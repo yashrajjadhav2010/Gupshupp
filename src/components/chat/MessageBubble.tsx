@@ -15,7 +15,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import { ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
+import { ChatAmaQuestion, ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import {
   getAvatarReactionMood,
@@ -26,7 +26,9 @@ import {
   loadCustomAvatarConfig,
 } from '../../services/avatarStickerService';
 import { CustomAvatarSvg } from './AvatarStickerStudio';
+import { AmaBoxMessageBubble } from './AmaBoxMessageBubble';
 import { EventMessageBubble } from './EventMessageBubble';
+import { JamInviteMessageBubble } from './JamInviteMessageBubble';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
@@ -35,6 +37,8 @@ import {
   ReactionBubbleEffects,
   resolveReactionEffect,
 } from './ReactionBubbleEffects';
+import { parseChatAmaBox } from '../../lib/ama';
+import { YouTubeLookupResult } from '../../lib/musicJam';
 import { getSparkTheme, isStructuredSparkUrl } from '../../lib/sparkContent';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -67,6 +71,13 @@ interface MessageBubbleProps {
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
   onViewProfile?: (userId: string) => void;
+  activeJamTrackVideoId?: string | null;
+  isJamActive?: boolean;
+  isJamListening?: boolean;
+  onJoinOrPlayJam?: (track: YouTubeLookupResult) => void;
+  onQueueJam?: (track: YouTubeLookupResult) => void;
+  onSubmitChatAma?: (msg: Message, text: string) => Promise<boolean>;
+  onAnswerChatAmaToBlink?: (msg: Message, q: ChatAmaQuestion) => void;
 }
 
 function HighlightedMessageText({ text, query }: { text: string; query?: string }) {
@@ -185,6 +196,13 @@ export function MessageBubble({
   onOpenGameArena,
   onOpenSpark,
   onViewProfile,
+  activeJamTrackVideoId,
+  isJamActive = false,
+  isJamListening = false,
+  onJoinOrPlayJam,
+  onQueueJam,
+  onSubmitChatAma,
+  onAnswerChatAmaToBlink,
 }: MessageBubbleProps) {
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
@@ -290,6 +308,19 @@ export function MessageBubble({
     isRevealed &&
     !message.reply_to_preview &&
     !isPendingScheduled;
+  const jamInvite =
+    !message.is_deleted &&
+    !message.is_view_once &&
+    isRevealed &&
+    message.media_meta?.cardKind === 'jam_invite'
+      ? message.media_meta?.jamInvite
+      : undefined;
+  const amaBox =
+    !message.is_deleted && !message.is_view_once && isRevealed
+      ? parseChatAmaBox(message.media_meta)
+      : null;
+  const isStandaloneRichCard =
+    Boolean(jamInvite || amaBox) && !message.reply_to_preview && !isPendingScheduled;
 
   return (
     <div
@@ -404,7 +435,7 @@ export function MessageBubble({
           <div
             onDoubleClick={triggerQuickHeart}
             className={`relative text-sm leading-relaxed break-words select-text transition-shadow duration-300 ${
-              isStandaloneMusicCard
+              isStandaloneMusicCard || isStandaloneRichCard
                 ? 'rounded-[1.75rem] p-0 bg-transparent shadow-none'
                 : message.is_deleted
                 ? 'rounded-2xl px-3.5 py-2.5 shadow-sm bg-white/[0.04] border border-white/10 text-zinc-500 italic'
@@ -606,6 +637,24 @@ export function MessageBubble({
                 currentUserId={currentUserId}
                 usersById={usersById}
                 onRespond={(status) => onRespondEvent?.(message, status)}
+              />
+            ) : jamInvite ? (
+              <JamInviteMessageBubble
+                invite={jamInvite}
+                activeTrackVideoId={activeJamTrackVideoId}
+                isJamActive={isJamActive}
+                isJamListening={isJamListening}
+                onJoinOrPlay={(track) => onJoinOrPlayJam?.(track)}
+                onEnqueue={onQueueJam ? (track) => onQueueJam(track) : undefined}
+              />
+            ) : amaBox ? (
+              <AmaBoxMessageBubble
+                amaBox={amaBox}
+                currentUserId={currentUserId}
+                onSubmitQuestion={(txt) =>
+                  onSubmitChatAma ? onSubmitChatAma(message, txt) : Promise.resolve(false)
+                }
+                onAnswerToBlink={(q) => onAnswerChatAmaToBlink?.(message, q)}
               />
             ) : (
               <div>

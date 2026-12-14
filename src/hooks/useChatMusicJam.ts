@@ -13,6 +13,21 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { Chat, MusicJamSession, MusicJamTrack } from '../types';
 
 const MAX_QUEUE_SIZE = 25;
+const MAX_REACTION_BURSTS = 18;
+const REACTION_TTL_MS = 2400;
+
+export const JAM_REACTION_EMOJIS = ['❤️', '🔥', '🎧', '✨', '🎉'] as const;
+const ALLOWED_REACTION_SET = new Set<string>(['❤️', '🔥', '🎧', '✨', '🎉', '🕺', '💜']);
+
+export interface JamReactionBurst {
+  id: string;
+  emoji: string;
+  userId: string;
+  senderName: string;
+  createdAtMs: number;
+  lanePct: number;
+  swayPx: number;
+}
 
 function makeTrackId(): string {
   return `jam_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -47,6 +62,8 @@ export interface ChatMusicJamController {
   hasActiveJam: boolean;
   isListening: boolean;
   clockOffsetMs: number;
+  recentReactions: JamReactionBurst[];
+  sendJamReaction: (emoji: string) => void;
   joinJam: () => Promise<void>;
   leaveJam: () => Promise<void>;
   endJam: () => Promise<void>;
@@ -68,6 +85,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
   const [liveSession, setLiveSession] = useState<MusicJamSession | null>(dbSession);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [optedOut, setOptedOut] = useState(false);
+  const [recentReactions, setRecentReactions] = useState<JamReactionBurst[]>([]);
 
   const chatRef = useRef(chat);
   chatRef.current = chat;
@@ -77,6 +95,47 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
   clockOffsetRef.current = clockOffsetMs;
   const broadcastChannelRef = useRef<RealtimeChannel | null>(null);
   const lastEndedAtRef = useRef<number>(0);
+
+  const pushReactionBurst = useCallback(
+    (incoming: { id?: string; emoji?: string; userId?: string; senderName?: string }) => {
+      const emoji = typeof incoming.emoji === 'string' ? incoming.emoji.trim() : '';
+      if (!ALLOWED_REACTION_SET.has(emoji)) return;
+      const now = Date.now();
+      const id =
+        typeof incoming.id === 'string' && incoming.id
+          ? incoming.id
+          : `jr_${now}_${Math.random().toString(36).slice(2, 7)}`;
+
+      setRecentReactions((prev) => {
+        if (prev.some((r) => r.id === id)) return prev;
+        const fresh = prev.filter((r) => now - r.createdAtMs < REACTION_TTL_MS);
+        const burst: JamReactionBurst = {
+          id,
+          emoji,
+          userId: incoming.userId || '',
+          senderName: (incoming.senderName || 'Friend').slice(0, 40),
+          createdAtMs: now,
+          lanePct: 14 + Math.floor(Math.random() * 72),
+          swayPx: Math.round((Math.random() - 0.5) * 34),
+        };
+        return [...fresh.slice(-(MAX_REACTION_BURSTS - 1)), burst];
+      });
+    },
+    []
+  );
+
+  // Auto-prune expired floating reaction bursts
+  useEffect(() => {
+    if (recentReactions.length === 0) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setRecentReactions((prev) => {
+        const filtered = prev.filter((r) => now - r.createdAtMs < REACTION_TTL_MS);
+        return filtered.length === prev.length ? prev : filtered;
+      });
+    }, 450);
+    return () => window.clearInterval(timer);
+  }, [recentReactions.length]);
 
   const currentLivePos = useCallback((s: MusicJamSession) => {
     return computeSyncedJamPosition(s, Date.now() + clockOffsetRef.current);
@@ -88,6 +147,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     setLiveSession(initial);
     sessionRef.current = initial;
     setOptedOut(false);
+    setRecentReactions([]);
     lastEndedAtRef.current = 0;
   }, [chat.id]);
 
@@ -120,7 +180,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     }
   }, [dbSession]);
 
-  // 1) Server-Authoritative Socket.IO Jam Room (sub-50ms bidirectional sync + clock alignment)
+  // 1) Server-Authoritative Socket.IO Jam Room (sub-50ms bidirectional sync + clock alignment + live reactions)
   useEffect(() => {
     const socket = getSocket();
     if (!socket || !socketConnected) return;
@@ -151,7 +211,21 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
       }
     };
 
+    const handleJamReaction = (payload: {
+      chatId?: string;
+      id?: string;
+      emoji?: string;
+      userId?: string;
+      senderName?: string;
+    }) => {
+      if (!payload || payload.chatId !== chatId) return;
+      // Avoid duplicating our own local optimistic burst
+      if (payload.userId && payload.userId === currentUser?.id) return;
+      pushReactionBurst(payload);
+    };
+
     socket.on('jam:state', handleJamState);
+    socket.on('jam:reaction', handleJamReaction);
     socket.emit('jam:subscribe', {
       chatId,
       seedSession: sessionRef.current,
@@ -159,9 +233,10 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
 
     return () => {
       socket.off('jam:state', handleJamState);
+      socket.off('jam:reaction', handleJamReaction);
       socket.emit('jam:unsubscribe', { chatId });
     };
-  }, [chat.id, getSocket, socketConnected]);
+  }, [chat.id, currentUser?.id, getSocket, pushReactionBurst, socketConnected]);
 
   // 2) Supabase Realtime Broadcast channel (instant peer-to-peer sync in live mode across deployments)
   useEffect(() => {
@@ -193,6 +268,17 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
           sessionRef.current = data.session;
         }
       })
+      .on('broadcast', { event: 'jam:reaction' }, ({ payload }) => {
+        const data = payload as {
+          chatId?: string;
+          id?: string;
+          emoji?: string;
+          userId?: string;
+          senderName?: string;
+        };
+        if (!data || data.chatId !== chatId) return;
+        pushReactionBurst(data);
+      })
       .subscribe();
 
     broadcastChannelRef.current = ch;
@@ -201,12 +287,53 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
       broadcastChannelRef.current = null;
       void supabase.removeChannel(ch);
     };
-  }, [chat.id, isPreviewMode]);
+  }, [chat.id, isPreviewMode, pushReactionBurst]);
 
   const jamSession = liveSession;
   const hasActiveJam = Boolean(jamSession?.active && jamSession.currentTrack);
   // Both users automatically stay synced to the active Jam unless they explicitly click Leave Jam
   const isListening = Boolean(hasActiveJam && currentUser && !optedOut);
+
+  const sendJamReaction = useCallback(
+    (emoji: string) => {
+      if (!currentUser || !ALLOWED_REACTION_SET.has(emoji)) return;
+      const latestChatId = chatRef.current.id;
+      const burstId = `jr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const senderName = (currentUser.display_name || 'Friend').slice(0, 40);
+
+      pushReactionBurst({
+        id: burstId,
+        emoji,
+        userId: currentUser.id,
+        senderName,
+      });
+
+      const socket = getSocket();
+      if (socket && socket.connected) {
+        socket.emit('jam:react', {
+          chatId: latestChatId,
+          emoji,
+          senderName,
+        });
+      }
+
+      const ch = broadcastChannelRef.current;
+      if (ch) {
+        void ch.send({
+          type: 'broadcast',
+          event: 'jam:reaction',
+          payload: {
+            chatId: latestChatId,
+            id: burstId,
+            emoji,
+            userId: currentUser.id,
+            senderName,
+          },
+        });
+      }
+    },
+    [currentUser, getSocket, pushReactionBurst]
+  );
 
   const broadcastAndPersist = useCallback(
     async (next: MusicJamSession | null, persistToDb = true) => {
@@ -500,6 +627,8 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     hasActiveJam,
     isListening,
     clockOffsetMs,
+    recentReactions,
+    sendJamReaction,
     joinJam,
     leaveJam,
     endJam,

@@ -6,6 +6,9 @@ const MAX_QUEUE_SIZE = 25;
 const MAX_LISTENERS = 100;
 const MAX_ROOMS = 500;
 const MAX_POSITION_SEC = 86_400; // 24 hours
+const ALLOWED_JAM_REACTION_EMOJIS = new Set(['❤️', '🔥', '🎧', '✨', '🎉', '🕺', '💜']);
+const REACTION_WINDOW_MS = 3000;
+const REACTION_MAX_PER_WINDOW = 12;
 
 interface ServerJamTrack {
   id: string;
@@ -216,6 +219,7 @@ export function attachMusicJamSync(io: SocketIOServer): void {
     if (!userId) return;
 
     const roomName = (chatId: string) => `jam:${chatId}`;
+    const reactionTimestamps: number[] = [];
 
     // Join a chat's live Music Jam room and receive current authoritative state + server clock
     socket.on(
@@ -285,5 +289,38 @@ export function attachMusicJamSync(io: SocketIOServer): void {
         actorId: userId,
       });
     });
+
+    // Ephemeral live floating reactions over the Music Jam (heart/fire/vibe bursts)
+    socket.on(
+      'jam:react',
+      async (payload: { chatId?: unknown; emoji?: unknown; senderName?: unknown }) => {
+        const chatId = typeof payload?.chatId === 'string' ? payload.chatId.trim() : '';
+        const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : '';
+        if (!CHAT_ID_REGEX.test(chatId) || !ALLOWED_JAM_REACTION_EMOJIS.has(emoji)) return;
+
+        const now = Date.now();
+        while (reactionTimestamps.length > 0 && now - reactionTimestamps[0] > REACTION_WINDOW_MS) {
+          reactionTimestamps.shift();
+        }
+        if (reactionTimestamps.length >= REACTION_MAX_PER_WINDOW) return;
+        reactionTimestamps.push(now);
+
+        if (!(await verifyChatParticipant(chatId, userId, bearerToken))) return;
+
+        const senderName =
+          typeof payload?.senderName === 'string' && payload.senderName.trim()
+            ? payload.senderName.trim().slice(0, 40)
+            : 'Friend';
+
+        io.to(roomName(chatId)).emit('jam:reaction', {
+          chatId,
+          id: `jr_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          emoji,
+          userId,
+          senderName,
+          createdAtMs: now,
+        });
+      }
+    );
   });
 }

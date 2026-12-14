@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BarChart3,
   ExternalLink,
+  EyeOff,
   Flame,
   Heart,
   Layers,
@@ -247,6 +248,65 @@ export function BlinkReshareCard({
             </div>
           )}
         </div>
+      </div>
+    );
+  }
+
+  if (payload.kind === 'ama_answer') {
+    const origUser = usersById[payload.recipientId] || null;
+    const displayName = origUser?.display_name || payload.recipientName;
+    const handle = origUser?.handle || payload.recipientHandle;
+    const avatar =
+      origUser?.avatar_url || payload.recipientAvatar || getUserAvatarFallback(handle);
+
+    return (
+      <div className="w-full max-w-[292px] mx-auto space-y-3 pointer-events-auto">
+        {/* NGL-Style Prompt + Anonymous Question Card */}
+        <div
+          onPointerDown={interactive ? (e) => e.stopPropagation() : undefined}
+          onClick={(e) => {
+            if (!interactive) return;
+            e.stopPropagation();
+            if (payload.recipientId && onOpenAuthor) onOpenAuthor(payload.recipientId);
+          }}
+          className={`rounded-3xl overflow-hidden shadow-[0_22px_55px_rgba(0,0,0,0.55)] border border-white/25 ${
+            interactive ? 'cursor-pointer hover:scale-[1.015] active:scale-[0.99] transition-transform' : ''
+          }`}
+        >
+          <div className="px-4 py-3 bg-gradient-to-r from-rose-500 via-fuchsia-600 to-amber-500 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-white inline-flex items-center gap-1.5 truncate">
+              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{payload.promptText || 'Anonymous Q&A'}</span>
+            </span>
+          </div>
+
+          <div className="bg-white px-4 py-4 text-center">
+            <p className="text-sm sm:text-base font-extrabold text-zinc-950 leading-snug break-words">
+              {payload.questionText}
+            </p>
+          </div>
+        </div>
+
+        {/* Author's Answer Card */}
+        {payload.answerText && (
+          <div className="rounded-3xl bg-black/60 backdrop-blur-xl border border-white/20 px-4 py-3.5 shadow-xl space-y-2 text-left">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src={avatar}
+                alt={displayName}
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover border border-white/30 shrink-0"
+              />
+              <span className="text-[11px] font-bold text-white/85 truncate flex items-center gap-1">
+                <span className="truncate">@{handle}</span>
+                <VerificationBadge tier={getUserVerificationTier(origUser)} size="xs" />
+              </span>
+            </div>
+            <p className="text-base sm:text-lg font-extrabold text-white leading-snug break-words drop-shadow">
+              {payload.answerText}
+            </p>
+          </div>
+        )}
       </div>
     );
   }

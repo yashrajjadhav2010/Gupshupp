@@ -8,6 +8,7 @@ import {
   Plus,
   Radio,
   Search,
+  Share2,
   Sparkles,
   Square,
   Trash2,
@@ -37,6 +38,7 @@ interface MusicJamPickerModalProps {
   onPlayFromQueue: (trackId: string) => Promise<void>;
   onRemoveFromQueue: (trackId: string) => Promise<void>;
   onEndJam: () => Promise<void>;
+  onShareToChat?: (track: YouTubeLookupResult) => Promise<void>;
 }
 
 export function MusicJamPickerModal({
@@ -50,6 +52,7 @@ export function MusicJamPickerModal({
   onPlayFromQueue,
   onRemoveFromQueue,
   onEndJam,
+  onShareToChat,
 }: MusicJamPickerModalProps) {
   const [tab, setTab] = useState<'add' | 'queue'>(initialTab);
   const [linkInput, setLinkInput] = useState('');
@@ -390,17 +393,33 @@ export function MusicJamPickerModal({
                       />
                       <span>{jamSession.isPlaying ? 'Now Jamming' : 'Paused'}</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await onEndJam();
-                        onClose();
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold flex items-center gap-1 transition-colors"
-                    >
-                      <Square className="w-3 h-3 fill-current" />
-                      <span>End Jam</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {onShareToChat && jamSession.currentTrack && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!jamSession.currentTrack) return;
+                            await onShareToChat(jamSession.currentTrack);
+                            onClose();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-200 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          <span>Share Card</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onEndJam();
+                          onClose();
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                      >
+                        <Square className="w-3 h-3 fill-current" />
+                        <span>End Jam</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-3">

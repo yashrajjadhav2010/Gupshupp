@@ -120,10 +120,23 @@ export interface VibeRecapBlinkPayload {
   periodLabel: string;
 }
 
+export interface AmaAnswerBlinkPayload {
+  kind: 'ama_answer';
+  questionId: string;
+  questionText: string;
+  promptText?: string;
+  answerText: string;
+  recipientId: string;
+  recipientHandle: string;
+  recipientName: string;
+  recipientAvatar: string;
+}
+
 export type BlinkResharePayload =
   | BlinkRepostPayload
   | SparkReshareBlinkPayload
-  | VibeRecapBlinkPayload;
+  | VibeRecapBlinkPayload
+  | AmaAnswerBlinkPayload;
 
 export function isBlinkStickerEntry(entry: any): entry is BlinkSticker {
   return Boolean(
@@ -256,6 +269,19 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         anthemTitle: typeof raw.anthemTitle === 'string' ? raw.anthemTitle : undefined,
         anthemArtist: typeof raw.anthemArtist === 'string' ? raw.anthemArtist : undefined,
         periodLabel: String(raw.periodLabel || 'GupShup Recap'),
+      };
+    }
+    if (raw?.kind === 'ama_answer' && typeof raw.questionText === 'string') {
+      return {
+        kind: 'ama_answer',
+        questionId: String(raw.questionId || ''),
+        questionText: String(raw.questionText).slice(0, 180),
+        promptText: typeof raw.promptText === 'string' ? raw.promptText.slice(0, 90) : undefined,
+        answerText: String(raw.answerText || '').slice(0, 240),
+        recipientId: String(raw.recipientId || ''),
+        recipientHandle: String(raw.recipientHandle || 'user'),
+        recipientName: String(raw.recipientName || 'GupShup User'),
+        recipientAvatar: String(raw.recipientAvatar || ''),
       };
     }
   } catch {

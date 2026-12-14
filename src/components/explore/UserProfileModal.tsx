@@ -4,7 +4,9 @@ import {
   Ban,
   Check,
   Clock,
+  Dices,
   ExternalLink,
+  EyeOff,
   Grid3X3,
   Heart,
   Lock,
@@ -15,6 +17,7 @@ import {
   Phone,
   Play,
   Repeat2,
+  Send,
   Share2,
   Sparkles,
   UserCheck,
@@ -24,6 +27,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { AMA_ICEBREAKER_QUESTIONS, DEFAULT_AMA_PROMPT } from '../../lib/ama';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -87,6 +91,7 @@ export function UserProfileModal({
     openOrCreateDirectChat,
     toggleSparkLike,
     voteSparkPoll,
+    sendAnonymousQuestion,
   } = useApp();
   const { startCall, activeCall } = useCall();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
@@ -100,6 +105,9 @@ export function UserProfileModal({
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
   const [fetchedSparks, setFetchedSparks] = useState<SparkPost[]>([]);
   const [copiedProfileLink, setCopiedProfileLink] = useState(false);
+  const [amaDraft, setAmaDraft] = useState('');
+  const [amaSending, setAmaSending] = useState(false);
+  const [amaSentBanner, setAmaSentBanner] = useState(false);
 
   useEffect(() => {
     setProfileStack(userId ? [userId] : []);
@@ -107,6 +115,8 @@ export function UserProfileModal({
     setSelectedSpark(null);
     setCommentSpark(null);
     setRepostTarget(null);
+    setAmaDraft('');
+    setAmaSentBanner(false);
   }, [userId]);
 
   const activeUserId = profileStack[profileStack.length - 1] || null;
@@ -569,6 +579,95 @@ export function UserProfileModal({
                       <span>Call</span>
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* Anonymous Q&A Box (True Anonymity) */}
+              {!isMe && !isBlocked && user.vault_settings?.amaEnabled !== false && (
+                <div className="pt-3 border-t border-white/10">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const clean = amaDraft.trim().slice(0, 180);
+                      if (!clean || amaSending) return;
+                      setAmaSending(true);
+                      try {
+                        const ok = await sendAnonymousQuestion(
+                          user.id,
+                          clean,
+                          user.vault_settings?.amaPrompt || DEFAULT_AMA_PROMPT
+                        );
+                        if (ok) {
+                          setAmaDraft('');
+                          setAmaSentBanner(true);
+                          window.setTimeout(() => setAmaSentBanner(false), 2600);
+                        }
+                      } finally {
+                        setAmaSending(false);
+                      }
+                    }}
+                    className="rounded-2xl overflow-hidden bg-[#0c0e15] border border-fuchsia-500/30"
+                  >
+                    <div className="px-3.5 py-2.5 bg-gradient-to-r from-rose-500/85 via-fuchsia-600/85 to-violet-600/85 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-white/90 inline-flex items-center gap-1">
+                          <EyeOff className="w-3 h-3" />
+                          <span>Ask Me Anything</span>
+                        </div>
+                        <div className="text-xs font-extrabold text-white truncate">
+                          {user.vault_settings?.amaPrompt || DEFAULT_AMA_PROMPT}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const randomQ =
+                            AMA_ICEBREAKER_QUESTIONS[
+                              Math.floor(Math.random() * AMA_ICEBREAKER_QUESTIONS.length)
+                            ];
+                          if (randomQ) setAmaDraft(randomQ);
+                        }}
+                        title="Roll random question"
+                        aria-label="Roll random anonymous question"
+                        className="min-w-[32px] min-h-[32px] rounded-xl bg-black/30 hover:bg-black/45 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="p-3 space-y-2">
+                      {amaSentBanner ? (
+                        <div className="min-h-[42px] rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5">
+                          <Check className="w-4 h-4" />
+                          <span>Sent anonymously to @{user.handle}!</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={amaDraft}
+                              onChange={(e) => setAmaDraft(e.target.value.slice(0, 180))}
+                              placeholder={`Send anonymous message to @${user.handle}...`}
+                              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-400"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!amaDraft.trim() || amaSending}
+                              aria-label="Send anonymous question"
+                              className="min-w-[40px] min-h-[40px] px-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all shrink-0"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Send</span>
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-zinc-500">
+                            100% anonymous — your identity is never saved or shared.
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  </form>
                 </div>
               )}
             </div>

@@ -6,6 +6,7 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  EyeOff,
   FolderPlus,
   Grid3X3,
   Heart,
@@ -46,6 +47,8 @@ import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
 import { SaveToCollectionModal } from '../sparks/SaveToCollectionModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
+import { DEFAULT_AMA_PROMPT, parseAmaNotification } from '../../lib/ama';
+import { AmaInboxModal } from './AmaInboxModal';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
 import { SettingsModal } from './SettingsModal';
 import { VibeRecapModal } from './VibeRecapModal';
@@ -77,6 +80,7 @@ export function Profile({
     currentUser,
     usersById,
     follows,
+    notifications,
     sparks,
     toggleSparkLike,
     voteSparkPoll,
@@ -95,6 +99,7 @@ export function Profile({
   const [showCloseFriends, setShowCloseFriends] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [showVibeRecap, setShowVibeRecap] = useState(false);
+  const [showAmaInbox, setShowAmaInbox] = useState(false);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
   const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
@@ -129,12 +134,23 @@ export function Profile({
     return sparks.filter((s) => activeCollection.sparkIds.includes(s.id));
   }, [activeCollection, savedSparks, sparks]);
 
+  const unansweredAmaCount = useMemo(
+    () =>
+      notifications.reduce((acc, n) => {
+        const item = parseAmaNotification(n);
+        return item && !item.answered ? acc + 1 : acc;
+      }, 0),
+    [notifications]
+  );
+
   if (!currentUser) return null;
 
   const followers = follows.filter((f) => f.following_id === currentUser.id);
   const following = follows.filter((f) => f.follower_id === currentUser.id);
   const mySparks = sparks.filter((s) => s.author_id === currentUser.id);
   const displayedSparks = profileTab === 'sparks' ? mySparks : filteredSavedSparks;
+  const amaEnabled = currentUser.vault_settings?.amaEnabled !== false;
+  const amaPrompt = currentUser.vault_settings?.amaPrompt || DEFAULT_AMA_PROMPT;
 
   const songPlaying =
     Boolean(currentUser.profile_song) &&
@@ -373,6 +389,40 @@ export function Profile({
                 </span>
               </button>
             </div>
+
+            {/* Anonymous Q&A Box Entry */}
+            <button
+              type="button"
+              onClick={() => setShowAmaInbox(true)}
+              className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-gradient-to-r from-rose-500/15 via-fuchsia-600/15 to-violet-600/15 hover:from-rose-500/20 hover:via-fuchsia-600/20 hover:to-violet-600/20 border border-fuchsia-500/30 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-all"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 via-fuchsia-600 to-amber-500 flex items-center justify-center shrink-0">
+                  <EyeOff className="w-4 h-4 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-white truncate">
+                    Anonymous Q&amp;A Box
+                  </div>
+                  <div className="text-[11px] text-zinc-300 truncate">{amaPrompt}</div>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-1 rounded-xl shrink-0 ${
+                  unansweredAmaCount > 0
+                    ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
+                    : amaEnabled
+                    ? 'bg-white/10 text-zinc-200'
+                    : 'bg-white/[0.05] text-zinc-400'
+                }`}
+              >
+                {unansweredAmaCount > 0
+                  ? `${unansweredAmaCount} new`
+                  : amaEnabled
+                  ? 'Inbox'
+                  : 'Paused'}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -992,6 +1042,8 @@ export function Profile({
         spark={collectionModalSpark}
         onClose={() => setCollectionModalSpark(null)}
       />
+
+      <AmaInboxModal isOpen={showAmaInbox} onClose={() => setShowAmaInbox(false)} />
     </div>
   );
 }

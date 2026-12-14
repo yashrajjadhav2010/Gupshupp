@@ -43,10 +43,12 @@ import {
 } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { getChatStreakStatus } from '../../services/streakService';
-import { Chat, ChatEventData, GameData, Message, PollData } from '../../types';
+import { Chat, ChatAmaQuestion, ChatEventData, GameData, Message, PollData } from '../../types';
+import { AnswerAmaModal } from '../blinks/AnswerAmaModal';
 import { ChatGamesModal } from '../games/ChatGamesModal';
 import { GameArenaModal } from '../games/GameArenaModal';
 import { ChannelThreadModal } from './ChannelThreadModal';
+import { CreateAmaBoxModal } from './CreateAmaBoxModal';
 import { CreateEventModal } from './CreateEventModal';
 import { CreatePollModal } from './CreatePollModal';
 import { DoodleModal } from './DoodleModal';
@@ -54,6 +56,8 @@ import { EphemeralViewModal } from './EphemeralViewModal';
 import { ExpressiveDrawerTab, ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { useChatMusicJam } from '../../hooks/useChatMusicJam';
+import { parseChatAmaBox } from '../../lib/ama';
+import { YouTubeLookupResult } from '../../lib/musicJam';
 import { LiveThemeBackground } from './LiveThemeBackground';
 import { MessageBubble } from './MessageBubble';
 import { MusicJamBar } from './MusicJamBar';
@@ -140,6 +144,8 @@ export function ChatArea({
     toggleStarMessage,
     pendingJumpMessage,
     clearPendingJumpMessage,
+    submitChatAmaQuestion,
+    markChatAmaQuestionAnswered,
   } = useApp();
   const { startCall, activeCall } = useCall();
 
@@ -162,7 +168,33 @@ export function ChatArea({
   const [streakToastCount, setStreakToastCount] = useState<number | null>(null);
   const [showJamPicker, setShowJamPicker] = useState(false);
   const [jamPickerTab, setJamPickerTab] = useState<'add' | 'queue'>('add');
+  const [showAmaBoxModal, setShowAmaBoxModal] = useState(false);
+  const [answerChatAmaTarget, setAnswerChatAmaTarget] = useState<{
+    message: Message;
+    question: ChatAmaQuestion;
+    prompt: string;
+  } | null>(null);
   const musicJam = useChatMusicJam(chat);
+
+  const handleShareJamInvite = async (track: YouTubeLookupResult) => {
+    if (!currentUser || !canPostInMainFeed) return;
+    await sendMessage({
+      chatId: chat.id,
+      text: `🎧 Music Jam: ${track.title}`,
+      type: 'text',
+      mediaMeta: {
+        cardKind: 'jam_invite',
+        jamInvite: {
+          videoId: track.videoId,
+          title: track.title,
+          channel: track.channel,
+          thumbnail: track.thumbnail,
+          hostId: currentUser.id,
+          hostName: currentUser.display_name,
+        },
+      },
+    });
+  };
 
   // Composer modes (Spoiler / View-Once)
   const [isHiddenMode, setIsHiddenMode] = useState(false);
@@ -718,6 +750,7 @@ export function ChatArea({
           setJamPickerTab(tab);
           setShowJamPicker(true);
         }}
+        onShareToChat={canPostInMainFeed ? handleShareJamInvite : undefined}
       />
 
       {/* In-Chat Search Bar */}
@@ -1005,6 +1038,29 @@ export function ChatArea({
                     onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
                     onOpenSpark={onOpenSpark}
                     onViewProfile={onViewProfile}
+                    activeJamTrackVideoId={musicJam.jamSession?.currentTrack?.videoId}
+                    isJamActive={musicJam.hasActiveJam}
+                    isJamListening={musicJam.isListening}
+                    onJoinOrPlayJam={(track) => {
+                      if (
+                        musicJam.hasActiveJam &&
+                        musicJam.jamSession?.currentTrack?.videoId === track.videoId
+                      ) {
+                        void musicJam.joinJam();
+                      } else {
+                        void musicJam.playTrackNow(track);
+                      }
+                    }}
+                    onQueueJam={(track) => void musicJam.enqueueTrack(track)}
+                    onSubmitChatAma={(m, qText) => submitChatAmaQuestion(m, qText)}
+                    onAnswerChatAmaToBlink={(m, q) => {
+                      const box = parseChatAmaBox(m.media_meta);
+                      setAnswerChatAmaTarget({
+                        message: m,
+                        question: q,
+                        prompt: box?.prompt || 'Ask me anything',
+                      });
+                    }}
                   />
                 );
               })}
@@ -1184,7 +1240,7 @@ export function ChatArea({
 
         {/* Composer Tools Popover */}
         {showToolsMenu && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 lg:grid-cols-9 sm:gap-2 sm:overflow-visible p-2 rounded-2xl bg-[#11121A] border border-white/10">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 sm:gap-2 sm:overflow-visible p-2 rounded-2xl bg-[#11121A] border border-white/10">
             <button
               type="button"
               disabled={uploadingImage}
@@ -1313,6 +1369,17 @@ export function ChatArea({
             >
               <Gamepad2 className="w-4 h-4 text-emerald-400" />
               <span>Games</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setShowAmaBoxModal(true);
+              }}
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+            >
+              <EyeOff className="w-4 h-4 text-rose-400" />
+              <span>Anon Q&amp;A</span>
             </button>
           </div>
         )}
@@ -1635,6 +1702,52 @@ export function ChatArea({
         onPlayFromQueue={musicJam.playFromQueue}
         onRemoveFromQueue={musicJam.removeFromQueue}
         onEndJam={musicJam.endJam}
+        onShareToChat={canPostInMainFeed ? handleShareJamInvite : undefined}
+      />
+
+      <CreateAmaBoxModal
+        isOpen={showAmaBoxModal}
+        onClose={() => setShowAmaBoxModal(false)}
+        onCreate={async (prompt) => {
+          await sendMessage({
+            chatId: chat.id,
+            text: `🤫 Anonymous Q&A: ${prompt}`,
+            type: 'text',
+            mediaMeta: {
+              cardKind: 'ama_box',
+              amaBox: {
+                id: `ama_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                prompt,
+                hostId: currentUser.id,
+                hostName: currentUser.display_name,
+                questions: [],
+                createdAt: new Date().toISOString(),
+              },
+            },
+          });
+        }}
+      />
+
+      <AnswerAmaModal
+        source={
+          answerChatAmaTarget
+            ? {
+                questionId: answerChatAmaTarget.question.id,
+                questionText: answerChatAmaTarget.question.text,
+                promptText: answerChatAmaTarget.prompt,
+              }
+            : null
+        }
+        onClose={() => setAnswerChatAmaTarget(null)}
+        onPublished={async (blink) => {
+          if (answerChatAmaTarget) {
+            await markChatAmaQuestionAnswered(
+              answerChatAmaTarget.message,
+              answerChatAmaTarget.question.id,
+              blink.id
+            );
+          }
+        }}
       />
     </div>
   );

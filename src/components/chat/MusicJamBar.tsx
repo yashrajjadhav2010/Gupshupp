@@ -11,6 +11,7 @@ import {
   Radio,
   RotateCcw,
   RotateCw,
+  Share2,
   SkipForward,
   Video,
   Volume2,
@@ -18,10 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
-import { ChatMusicJamController } from '../../hooks/useChatMusicJam';
+import { ChatMusicJamController, JAM_REACTION_EMOJIS } from '../../hooks/useChatMusicJam';
 import { computeSyncedJamPosition, YOUTUBE_VIDEO_ID_REGEX } from '../../lib/musicJam';
 import { getUserAvatarFallback } from '../../services/avatarService';
-import { UserProfile } from '../../types';
+import { MusicJamTrack, UserProfile } from '../../types';
 
 export type JamDisplayMode = 'bar' | 'video' | 'orb';
 
@@ -129,13 +130,16 @@ interface MusicJamBarProps {
   jam: ChatMusicJamController;
   usersById: Record<string, UserProfile>;
   onOpenPicker: (tab: 'add' | 'queue') => void;
+  onShareToChat?: (track: MusicJamTrack) => Promise<void> | void;
 }
 
-export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) {
+export function MusicJamBar({ jam, usersById, onOpenPicker, onShareToChat }: MusicJamBarProps) {
   const { pauseTrack } = useMusicPlayer();
-  const { jamSession, hasActiveJam, isListening, clockOffsetMs } = jam;
+  const { jamSession, hasActiveJam, isListening, clockOffsetMs, recentReactions, sendJamReaction } =
+    jam;
 
   const [displayMode, setDisplayMode] = useState<JamDisplayMode>('video');
+  const [sharedJustNow, setSharedJustNow] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
@@ -846,6 +850,38 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
           : 'relative z-20 bg-[#0d0e17]/95 backdrop-blur-xl border-b border-fuchsia-500/20 shadow-lg shadow-black/30'
       }
     >
+      {/* Floating Real-Time Jam Reactions Overlay (Video, Bar & Orb) */}
+      {recentReactions.length > 0 && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-2 z-50 overflow-visible ${
+            isOrb ? 'h-36 -inset-x-8' : 'h-48'
+          }`}
+        >
+          {recentReactions.map((r) => (
+            <div
+              key={r.id}
+              style={
+                {
+                  left: `${r.lanePct}%`,
+                  bottom: 0,
+                  '--sway-x': `${r.swayPx}px`,
+                } as React.CSSProperties
+              }
+              className="animate-float-burst absolute flex flex-col items-center gap-0.5 -translate-x-1/2"
+            >
+              <span className="text-2xl sm:text-[26px] drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)]">
+                {r.emoji}
+              </span>
+              {!isOrb && r.senderName && (
+                <span className="px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white/90 whitespace-nowrap shadow">
+                  {r.senderName}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {/* Single stable wrapper holding BOTH the persistent YouTube iframe node AND the controls.
           Changing between 'bar', 'video', and 'orb' ONLY changes classes — NEVER unmounts the iframe! */}
       <div
@@ -1139,6 +1175,29 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
               )}
             </button>
 
+            {/* Share Jam Invite Card to Chat */}
+            {onShareToChat && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!currentTrack) return;
+                  await onShareToChat(currentTrack);
+                  setSharedJustNow(true);
+                  window.setTimeout(() => setSharedJustNow(false), 1800);
+                }}
+                title="Drop Jam Invite card in chat"
+                aria-label="Share Music Jam invite in chat"
+                className={`min-w-[34px] min-h-[34px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all ${
+                  sharedJustNow
+                    ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                    : 'bg-white/5 hover:bg-white/15 text-zinc-200'
+                }`}
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">{sharedJustNow ? 'Shared' : 'Invite'}</span>
+              </button>
+            )}
+
             {/* Leave Jam (stops audio for THIS user without stopping friends) */}
             <button
               type="button"
@@ -1153,24 +1212,43 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
         </div>
       </div>
 
-      {/* Interactive draggable shared timeline scrubber (syncs to BOTH users on click or drag) */}
-      {!isOrb && durationSec > 0 && (
-        <div
-          ref={scrubberRef}
-          onPointerDown={handleScrubPointerDown}
-          onPointerMove={handleScrubPointerMove}
-          onPointerUp={handleScrubPointerUp}
-          onPointerCancel={handleScrubPointerUp}
-          title="Drag or tap timeline to seek for everyone"
-          className="px-3 sm:px-4 pb-2 pt-1 cursor-pointer select-none touch-none group/scrub"
-        >
-          <div className="relative h-1.5 group-hover/scrub:h-2 rounded-full bg-white/10 transition-all">
+      {/* Live Reaction Strip + Shared Timeline Scrubber */}
+      {!isOrb && (
+        <div className="px-3 sm:px-4 pb-2 space-y-1.5">
+          {durationSec > 0 && (
             <div
-              className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 relative"
-              style={{ width: `${progressFraction * 100}%` }}
+              ref={scrubberRef}
+              onPointerDown={handleScrubPointerDown}
+              onPointerMove={handleScrubPointerMove}
+              onPointerUp={handleScrubPointerUp}
+              onPointerCancel={handleScrubPointerUp}
+              title="Drag or tap timeline to seek for everyone"
+              className="pt-1 pb-0.5 cursor-pointer select-none touch-none group/scrub"
             >
-              <span className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-[0_0_10px_rgba(232,121,249,0.9)] opacity-90 sm:opacity-0 sm:group-hover/scrub:opacity-100 transition-opacity" />
+              <div className="relative h-1.5 group-hover/scrub:h-2 rounded-full bg-white/10 transition-all">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 relative"
+                  style={{ width: `${progressFraction * 100}%` }}
+                >
+                  <span className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3 h-3 rounded-full bg-white shadow-[0_0_10px_rgba(232,121,249,0.9)] opacity-90 sm:opacity-0 sm:group-hover/scrub:opacity-100 transition-opacity" />
+                </div>
+              </div>
             </div>
+          )}
+
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {JAM_REACTION_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => sendJamReaction(emoji)}
+                title={`Send ${emoji} live reaction`}
+                aria-label={`React with ${emoji}`}
+                className="min-w-[34px] h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-fuchsia-500/25 border border-white/10 text-sm flex items-center justify-center active:scale-125 transition-all shrink-0"
+              >
+                {emoji}
+              </button>
+            ))}
           </div>
         </div>
       )}
