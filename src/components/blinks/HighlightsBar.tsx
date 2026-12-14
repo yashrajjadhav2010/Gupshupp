@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Camera, Check, Loader2, Plus, Sparkles, Type, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { blinkToHighlightItem } from '../../lib/blinkExtras';
+import {
+  blinkToHighlightItem,
+  getBlinkCoverImageUrl,
+  parseBlinkResharePayload,
+} from '../../lib/blinkExtras';
 import { BLINK_GRADIENTS } from '../../lib/constants';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
@@ -274,6 +278,8 @@ export function HighlightsBar({
                   <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto">
                     {myRecentBlinks.map((b) => {
                       const picked = selectedBlinkIds.includes(b.id);
+                      const coverUrl = getBlinkCoverImageUrl(b);
+                      const reshare = parseBlinkResharePayload(b.image_url);
                       return (
                         <button
                           key={b.id}
@@ -283,9 +289,9 @@ export function HighlightsBar({
                             picked ? 'border-fuchsia-400 scale-[0.98]' : 'border-white/10'
                           }`}
                         >
-                          {b.media_type === 'image' && b.image_url ? (
+                          {coverUrl ? (
                             <img
-                              src={optimizeCloudinaryUrl(b.image_url, { width: 240 })}
+                              src={optimizeCloudinaryUrl(coverUrl, { width: 240 })}
                               alt=""
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
@@ -297,7 +303,12 @@ export function HighlightsBar({
                               } p-2 flex items-center justify-center text-center`}
                             >
                               <span className="text-[10px] font-bold text-white line-clamp-4">
-                                {b.text_content || 'Blink'}
+                                {b.text_content ||
+                                  (reshare?.kind === 'blink_repost'
+                                    ? `Repost @${reshare.originalAuthorHandle}`
+                                    : reshare?.kind === 'spark_reshare'
+                                    ? `Spark @${reshare.authorHandle}`
+                                    : 'Blink')}
                               </span>
                             </div>
                           )}

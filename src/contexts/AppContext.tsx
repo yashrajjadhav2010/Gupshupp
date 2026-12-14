@@ -60,8 +60,27 @@ import {
   toggleSparkPollVote,
 } from '../lib/sparkContent';
 import { resolveMentionedUsers } from '../lib/mentions';
-import { encodeBlinkMoodTag } from '../lib/blinkExtras';
+import { encodeBlinkMoodTag, getBlinkCoverImageUrl } from '../lib/blinkExtras';
 import { encodeSparkCommentBody, parseSparkCommentBody } from '../lib/commentMeta';
+import {
+  ChatSyncMeta,
+  clearUserOfflineCache,
+  deleteCachedMessage,
+  enqueueOutboxMessage,
+  getAllCachedMessagesGrouped,
+  getAllChatSyncMeta,
+  getCachedChatMessages,
+  getChatSyncMeta,
+  getOfflineCacheStats as readOfflineCacheStats,
+  getOutboxMessages,
+  loadWorkspaceSnapshot,
+  OfflineCacheStats,
+  OutboxQueueItem,
+  putCachedMessages,
+  removeOutboxMessage,
+  saveChatSyncMeta,
+  saveWorkspaceSnapshot,
+} from '../services/offlineCacheService';
 
 interface SendMessageInput {
   chatId: string;
@@ -123,6 +142,10 @@ interface AppContextValue {
   showChatDetails: boolean;
   setShowChatDetails: (val: boolean | ((p: boolean) => boolean)) => void;
   isOnlineNetwork: boolean;
+  pendingOutboxCount: number;
+  isSyncingOutbox: boolean;
+  getOfflineCacheStats: () => Promise<OfflineCacheStats>;
+  clearOfflineCache: () => Promise<void>;
   vaultUnlocked: boolean;
   setVaultUnlocked: (val: boolean) => void;
   pendingDeleteChat: { chatId: string; title: string } | null;
@@ -205,6 +228,7 @@ interface AppContextValue {
     closeFriendsOnly?: boolean;
     mentions?: BlinkStory['mentions'];
     musicTrack?: MusicTrack | null;
+    reshareNotify?: { recipientId: string; message: string } | null;
   }) => Promise<BlinkStory | null>;
   markBlinkViewed: (blink: BlinkStory) => Promise<void>;
   toggleBlinkLike: (blink: BlinkStory) => Promise<void>;
@@ -244,7 +268,8 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-const MESSAGES_PAGE_SIZE = 15;
+const MESSAGES_PAGE_SIZE = 20;
+const DELTA_SYNC_LIMIT = 50;
 const BLINKS_PAGE_SIZE = 10;
 const BLINK_METADATA_COLS =
   'id, author_id, media_type, text_content, gradient_style, font_style, mood_tag, mentions, music_track, likes, viewers_data, expires_at, created_at';
@@ -382,6 +407,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isOnlineNetwork, setIsOnlineNetwork] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
+  const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
   const [vaultUnlocked, setVaultUnlocked] = useState(false);
 
   const [pendingDeleteChat, setPendingDeleteChat] = useState<{
@@ -400,6 +427,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const soundEnabledRef = useRef(soundEnabled);
   const currentUserRef = useRef<UserProfile | null>(null);
   const authenticatedEmailRef = useRef<string | null>(null);
+  const chatsRef = useRef<Chat[]>(chats);
+  const messagesByChatRef = useRef<Record<string, Message[]>>(messagesByChat);
+  const chatSyncMetaRef = useRef<Record<string, ChatSyncMeta>>({});
+  const syncedChatIdsRef = useRef<Set<string>>(new Set());
+  const prevPersistedMsgRefs = useRef<Map<string, Message[]>>(new Map());
+  const flushingOutboxRef = useRef(false);
+  const activeChatIdRef = useRef<string | null>(activeChatId);
+  const prevOnlineRef = useRef<boolean>(isOnlineNetwork);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -408,6 +443,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
+
+  useEffect(() => {
+    messagesByChatRef.current = messagesByChat;
+  }, [messagesByChat]);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  // Write-through cache: persist any changed chat messages into IndexedDB automatically
+  useEffect(() => {
+    if (isPreviewMode || !authUserId) return;
+    const prevMap = prevPersistedMsgRefs.current;
+    const changedEntries: [string, Message[]][] = [];
+
+    for (const [chatId, list] of Object.entries(messagesByChat) as [string, Message[]][]) {
+      if (prevMap.get(chatId) !== list) {
+        prevMap.set(chatId, list);
+        if (list.length > 0) {
+          changedEntries.push([chatId, list]);
+        }
+      }
+    }
+
+    if (changedEntries.length === 0) return;
+    const timer = window.setTimeout(() => {
+      for (const [, list] of changedEntries) {
+        void putCachedMessages(authUserId, list);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [authUserId, isPreviewMode, messagesByChat]);
+
+  // Debounced workspace snapshot cache in IndexedDB for instant offline startup
+  useEffect(() => {
+    if (isPreviewMode || !authUserId || !currentUser) return;
+    const timer = window.setTimeout(() => {
+      void saveWorkspaceSnapshot({
+        userId: authUserId,
+        currentUser,
+        users,
+        chats,
+        messageRequests,
+        notifications,
+        sparks,
+        blinks,
+        follows,
+        followRequests,
+        blockedUsers,
+        updatedAt: new Date().toISOString(),
+      });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    authUserId,
+    blinks,
+    blockedUsers,
+    chats,
+    currentUser,
+    followRequests,
+    follows,
+    isPreviewMode,
+    messageRequests,
+    notifications,
+    sparks,
+    users,
+  ]);
 
   // Persist preview changes automatically to localStorage when in UI Preview Mode
   useEffect(() => {
@@ -582,8 +688,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isPreviewMode || !isSupabaseConfigured) return;
       authenticatedEmailRef.current = clerkUser.email ? clerkUser.email.trim() : null;
       setAuthUserId(clerkUser.id);
-      setLoadingProfile(true);
       setProfileSyncError(null);
+
+      // 1. Instant WhatsApp-style hydration from local IndexedDB cache
+      let hydratedFromCache = false;
+      try {
+        const [snapshot, cachedMsgsByChat, cachedMetaMap, outboxItems] = await Promise.all([
+          loadWorkspaceSnapshot(clerkUser.id),
+          getAllCachedMessagesGrouped(clerkUser.id),
+          getAllChatSyncMeta(clerkUser.id),
+          getOutboxMessages(clerkUser.id),
+        ]);
+
+        chatSyncMetaRef.current = cachedMetaMap;
+        setPendingOutboxCount(outboxItems.length);
+
+        // Merge any cached messages + pending offline outbox messages into state immediately
+        const initialMsgMap: Record<string, Message[]> = { ...cachedMsgsByChat };
+        for (const item of outboxItems) {
+          const list = initialMsgMap[item.chatId] || [];
+          if (!list.some((m) => m.id === item.localId)) {
+            initialMsgMap[item.chatId] = [...list, item.optimisticMessage].sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            );
+          }
+        }
+
+        if (Object.keys(initialMsgMap).length > 0) {
+          for (const [cid, list] of Object.entries(initialMsgMap)) {
+            prevPersistedMsgRefs.current.set(cid, list);
+          }
+          setMessagesByChat((prev) => ({ ...initialMsgMap, ...prev }));
+          const hasMoreInit: Record<string, boolean> = {};
+          for (const [cid, meta] of Object.entries(cachedMetaMap)) {
+            hasMoreInit[cid] = meta.hasMoreOnServer;
+          }
+          setHasMoreMessagesByChat((prev) => ({ ...hasMoreInit, ...prev }));
+        }
+
+        if (snapshot?.currentUser) {
+          hydratedFromCache = true;
+          setCurrentUser(snapshot.currentUser);
+          if (snapshot.users?.length) setUsers(snapshot.users);
+          if (snapshot.chats?.length) setChats(snapshot.chats);
+          if (snapshot.messageRequests) setMessageRequests(snapshot.messageRequests);
+          if (snapshot.notifications) setNotifications(snapshot.notifications);
+          if (snapshot.sparks) setSparks(snapshot.sparks);
+          if (snapshot.blinks) setBlinks(snapshot.blinks);
+          if (snapshot.follows) setFollows(snapshot.follows);
+          if (snapshot.followRequests) setFollowRequests(snapshot.followRequests);
+          if (snapshot.blockedUsers) setBlockedUsers(snapshot.blockedUsers);
+          setLoadingProfile(false);
+        } else {
+          setLoadingProfile(true);
+        }
+      } catch {
+        setLoadingProfile(true);
+      }
+
+      // If offline and already hydrated from cache, stay seamlessly in offline mode
+      if (typeof navigator !== 'undefined' && !navigator.onLine && hydratedFromCache) {
+        setLoadingProfile(false);
+        return;
+      }
+
+      // 2. Background / live server sync with Supabase
       try {
         const { data: existing, error: fetchErr } = await supabase
           .from('users')
@@ -659,7 +828,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         await fetchAllInitialData(clerkUser.id);
       } catch (err: any) {
-        setProfileSyncError(err?.message || 'Could not sync your profile with Supabase.');
+        if (!hydratedFromCache) {
+          setProfileSyncError(err?.message || 'Could not sync your profile with Supabase.');
+        }
       } finally {
         setLoadingProfile(false);
       }
@@ -747,6 +918,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ),
               };
             });
+            const prevMeta = chatSyncMetaRef.current[msg.chat_id];
+            const nextMeta: ChatSyncMeta = {
+              userId: authUserId,
+              chatId: msg.chat_id,
+              latestMessageAt:
+                !prevMeta?.latestMessageAt || msg.created_at > prevMeta.latestMessageAt
+                  ? msg.created_at
+                  : prevMeta.latestMessageAt,
+              oldestMessageAt:
+                !prevMeta?.oldestMessageAt || msg.created_at < prevMeta.oldestMessageAt
+                  ? msg.created_at
+                  : prevMeta.oldestMessageAt,
+              lastSyncedAt: new Date().toISOString(),
+              hasMoreOnServer: prevMeta?.hasMoreOnServer ?? true,
+            };
+            chatSyncMetaRef.current[msg.chat_id] = nextMeta;
+            void saveChatSyncMeta(nextMeta);
             if (msg.sender_id !== authUserId && isDeliveredNow) {
               playReceiveChime(soundEnabledRef.current);
               const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
@@ -782,6 +970,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return { ...prev, [msg.chat_id]: copy };
           });
 
+          const prevMeta = chatSyncMetaRef.current[msg.chat_id];
+          if (prevMeta) {
+            const nextMeta: ChatSyncMeta = {
+              ...prevMeta,
+              lastSyncedAt: new Date().toISOString(),
+            };
+            chatSyncMetaRef.current[msg.chat_id] = nextMeta;
+            void saveChatSyncMeta(nextMeta);
+          }
+
           if (becameNewlyVisibleToRecipient) {
             playReceiveChime(soundEnabledRef.current);
             const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
@@ -789,6 +987,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (payload.eventType === 'DELETE') {
           const oldMsg = payload.old as { id: string; chat_id: string };
+          void deleteCachedMessage(authUserId, oldMsg.id);
           setMessagesByChat((prev) => {
             const list = prev[oldMsg.chat_id];
             if (!list) return prev;
@@ -1242,8 +1441,124 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadChatMessages = useCallback(
     async (chatId: string, loadMore = false) => {
-      if (isPreviewMode || !isSupabaseConfigured) return;
-      const existing = messagesByChat[chatId] || [];
+      if (isPreviewMode || !isSupabaseConfigured || !authUserId) return;
+
+      // 1. Hydrate from IndexedDB cache first if not yet in memory (instant & works offline)
+      let localMsgs = messagesByChatRef.current[chatId] || [];
+      let meta = chatSyncMetaRef.current[chatId] || (await getChatSyncMeta(authUserId, chatId));
+
+      if (localMsgs.length === 0) {
+        const cached = await getCachedChatMessages(authUserId, chatId);
+        if (cached.length > 0) {
+          localMsgs = cached;
+          prevPersistedMsgRefs.current.set(chatId, cached);
+          setMessagesByChat((prev) => {
+            const cur = prev[chatId] || [];
+            if (cur.length >= cached.length) return prev;
+            const deduped = Array.from(
+              new Map([...cached, ...cur].map((m) => [m.id, m])).values()
+            ).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+            return { ...prev, [chatId]: deduped };
+          });
+          if (meta) {
+            chatSyncMetaRef.current[chatId] = meta;
+            setHasMoreMessagesByChat((prev) => ({
+              ...prev,
+              [chatId]: prev[chatId] ?? meta!.hasMoreOnServer,
+            }));
+          }
+        }
+      }
+
+      // If offline, stop here — cached history is already shown!
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
+      const serverLocalMsgs = localMsgs.filter((m) => !m.media_meta?.__offlinePending);
+      const chatObj = chatsRef.current.find((c) => c.id === chatId);
+      const nowIso = new Date().toISOString();
+
+      // 2. Opening a chat (!loadMore): skip redundant queries or perform lightweight delta sync
+      if (!loadMore) {
+        const latestCachedAt =
+          meta?.latestMessageAt ||
+          (serverLocalMsgs.length > 0
+            ? serverLocalMsgs[serverLocalMsgs.length - 1].created_at
+            : null);
+
+        const chatHasNewerOnServer = Boolean(
+          chatObj?.last_message_at &&
+            (!latestCachedAt || chatObj.last_message_at > latestCachedAt)
+        );
+
+        // Already synced in this session and Realtime keeps it live -> 0 server reads!
+        if (
+          syncedChatIdsRef.current.has(chatId) &&
+          serverLocalMsgs.length > 0 &&
+          !chatHasNewerOnServer
+        ) {
+          return;
+        }
+
+        // Delta sync: only fetch messages created or updated since our cached checkpoint
+        if (serverLocalMsgs.length > 0 && latestCachedAt) {
+          const updatedCursor = meta?.lastSyncedAt || latestCachedAt;
+          const { data: deltaData, error: deltaErr } = await supabase
+            .from('messages')
+            .select('*')
+            .eq('chat_id', chatId)
+            .or(`created_at.gt.${latestCachedAt},updated_at.gt.${updatedCursor}`)
+            .order('created_at', { ascending: true })
+            .limit(DELTA_SYNC_LIMIT);
+
+          if (deltaErr) return;
+
+          const incoming = ((deltaData || []) as Message[]).filter(
+            (m) => m.is_delivered || m.sender_id === authUserId
+          );
+
+          syncedChatIdsRef.current.add(chatId);
+
+          const mergedAll = Array.from(
+            new Map([...localMsgs, ...incoming].map((m) => [m.id, m])).values()
+          ).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+          const serverOnly = mergedAll.filter((m) => !m.media_meta?.__offlinePending);
+          const nextMeta: ChatSyncMeta = {
+            userId: authUserId,
+            chatId,
+            latestMessageAt:
+              serverOnly.length > 0
+                ? serverOnly[serverOnly.length - 1].created_at
+                : latestCachedAt,
+            oldestMessageAt:
+              serverOnly.length > 0 ? serverOnly[0].created_at : meta?.oldestMessageAt || null,
+            lastSyncedAt: nowIso,
+            hasMoreOnServer: meta?.hasMoreOnServer ?? serverOnly.length >= MESSAGES_PAGE_SIZE,
+          };
+          chatSyncMetaRef.current[chatId] = nextMeta;
+          void saveChatSyncMeta(nextMeta);
+
+          if (incoming.length > 0) {
+            void putCachedMessages(authUserId, incoming);
+            setMessagesByChat((prev) => {
+              const cur = prev[chatId] || [];
+              const deduped = Array.from(
+                new Map([...cur, ...incoming].map((m) => [m.id, m])).values()
+              ).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+              return { ...prev, [chatId]: deduped };
+            });
+          }
+          setHasMoreMessagesByChat((prev) => ({
+            ...prev,
+            [chatId]: prev[chatId] ?? nextMeta.hasMoreOnServer,
+          }));
+          return;
+        }
+      }
+
+      // 3. Initial fetch (uncached chat) or Load Older page (scroll up)
       let query = supabase
         .from('messages')
         .select('*')
@@ -1251,8 +1566,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .order('created_at', { ascending: false })
         .limit(MESSAGES_PAGE_SIZE);
 
-      if (loadMore && existing.length > 0) {
-        query = query.lt('created_at', existing[0].created_at);
+      if (loadMore && serverLocalMsgs.length > 0) {
+        query = query.lt('created_at', serverLocalMsgs[0].created_at);
       }
 
       const { data } = await query;
@@ -1262,10 +1577,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .filter((m) => m.is_delivered || m.sender_id === authUserId)
         .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
+      const moreAvailable = data.length === MESSAGES_PAGE_SIZE;
+      syncedChatIdsRef.current.add(chatId);
+
       setHasMoreMessagesByChat((prev) => ({
         ...prev,
-        [chatId]: loadMore || existing.length === 0 ? data.length === MESSAGES_PAGE_SIZE : prev[chatId] ?? data.length === MESSAGES_PAGE_SIZE,
+        [chatId]:
+          loadMore || serverLocalMsgs.length === 0
+            ? moreAvailable
+            : prev[chatId] ?? moreAvailable,
       }));
+
+      if (sorted.length > 0) {
+        void putCachedMessages(authUserId, sorted);
+      }
+
+      const mergedPreview = Array.from(
+        new Map(
+          (loadMore ? [...sorted, ...serverLocalMsgs] : [...serverLocalMsgs, ...sorted]).map(
+            (m) => [m.id, m]
+          )
+        ).values()
+      ).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+      const nextMeta: ChatSyncMeta = {
+        userId: authUserId,
+        chatId,
+        latestMessageAt:
+          mergedPreview.length > 0
+            ? mergedPreview[mergedPreview.length - 1].created_at
+            : meta?.latestMessageAt || null,
+        oldestMessageAt:
+          mergedPreview.length > 0
+            ? mergedPreview[0].created_at
+            : meta?.oldestMessageAt || null,
+        lastSyncedAt: nowIso,
+        hasMoreOnServer:
+          loadMore || serverLocalMsgs.length === 0
+            ? moreAvailable
+            : meta?.hasMoreOnServer ?? moreAvailable,
+      };
+      chatSyncMetaRef.current[chatId] = nextMeta;
+      void saveChatSyncMeta(nextMeta);
 
       setMessagesByChat((prev) => {
         const cur = prev[chatId] || [];
@@ -1276,7 +1629,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ...prev, [chatId]: deduped };
       });
     },
-    [authUserId, isPreviewMode, messagesByChat]
+    [authUserId, isPreviewMode]
   );
 
   const loadMoreBlinks = useCallback(async () => {
@@ -1707,6 +2060,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nowIso = new Date().toISOString();
 
       let msg: Message;
+      let queuedOffline = false;
       if (isPreviewMode) {
         msg = {
           id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1737,30 +2091,96 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           updated_at: nowIso,
         };
       } else {
-        const { data, error } = await supabase
-          .from('messages')
-          .insert({
+        const insertPayload = {
+          chat_id: input.chatId,
+          sender_id: authUserId,
+          text: finalText,
+          type: finalType,
+          media_url: finalMediaUrl,
+          media_meta: input.mediaMeta || null,
+          music_track: input.musicTrack || null,
+          poll_data: input.pollData || null,
+          game_data: input.gameData || null,
+          reply_to_id: input.replyTo?.id || null,
+          reply_to_preview: input.replyTo || null,
+          is_hidden: Boolean(input.isHidden),
+          hidden_emoji: input.hiddenEmoji || '👀',
+          is_view_once: Boolean(input.isViewOnce),
+          scheduled_for: input.scheduledFor || null,
+          is_delivered: !isScheduled,
+        };
+
+        const queueForLater = async (): Promise<Message> => {
+          queuedOffline = true;
+          const localId = `offline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const optimistic: Message = {
+            id: localId,
             chat_id: input.chatId,
             sender_id: authUserId,
             text: finalText,
             type: finalType,
             media_url: finalMediaUrl,
-            media_meta: input.mediaMeta || null,
+            media_meta: { ...(input.mediaMeta || {}), __offlinePending: true },
             music_track: input.musicTrack || null,
             poll_data: input.pollData || null,
             game_data: input.gameData || null,
             reply_to_id: input.replyTo?.id || null,
             reply_to_preview: input.replyTo || null,
+            reactions: {},
             is_hidden: Boolean(input.isHidden),
             hidden_emoji: input.hiddenEmoji || '👀',
+            revealed_by: [],
             is_view_once: Boolean(input.isViewOnce),
+            viewed_by: [],
+            is_edited: false,
+            is_deleted: false,
+            is_read: false,
+            seen_by: [],
             scheduled_for: input.scheduledFor || null,
-            is_delivered: !isScheduled,
-          })
-          .select()
-          .single();
-        if (error || !data) return null;
-        msg = data as Message;
+            is_delivered: false,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          const queueItem: OutboxQueueItem = {
+            userId: authUserId,
+            localId,
+            chatId: input.chatId,
+            payload: insertPayload,
+            optimisticMessage: optimistic,
+            createdAt: nowIso,
+            attempts: 0,
+          };
+          await enqueueOutboxMessage(queueItem);
+          setPendingOutboxCount((c) => c + 1);
+          return optimistic;
+        };
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          msg = await queueForLater();
+        } else {
+          try {
+            const { data, error } = await supabase
+              .from('messages')
+              .insert(insertPayload)
+              .select()
+              .single();
+            if (error || !data) {
+              if (
+                typeof navigator !== 'undefined' &&
+                (!navigator.onLine ||
+                  /fetch|network|offline/i.test(error?.message || ''))
+              ) {
+                msg = await queueForLater();
+              } else {
+                return null;
+              }
+            } else {
+              msg = data as Message;
+            }
+          } catch {
+            msg = await queueForLater();
+          }
+        }
       }
 
       setMessagesByChat((prev) => {
@@ -1768,6 +2188,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (list.some((m) => m.id === msg.id)) return prev;
         return { ...prev, [input.chatId]: [...list, msg] };
       });
+
+      if (!isPreviewMode && !queuedOffline) {
+        const prevMeta = chatSyncMetaRef.current[input.chatId];
+        const nextMeta: ChatSyncMeta = {
+          userId: authUserId,
+          chatId: input.chatId,
+          latestMessageAt:
+            !prevMeta?.latestMessageAt || msg.created_at > prevMeta.latestMessageAt
+              ? msg.created_at
+              : prevMeta.latestMessageAt,
+          oldestMessageAt:
+            !prevMeta?.oldestMessageAt || msg.created_at < prevMeta.oldestMessageAt
+              ? msg.created_at
+              : prevMeta.oldestMessageAt,
+          lastSyncedAt: new Date().toISOString(),
+          hasMoreOnServer: prevMeta?.hasMoreOnServer ?? true,
+        };
+        chatSyncMetaRef.current[input.chatId] = nextMeta;
+        void saveChatSyncMeta(nextMeta);
+      }
 
       if (!isScheduled && !isChannelComment) {
         playSendChime(soundEnabled);
@@ -1833,7 +2273,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
             )
         );
-        if (!isPreviewMode) {
+        if (!isPreviewMode && !queuedOffline) {
           await supabase
             .from('chats')
             .update({
@@ -2603,6 +3043,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       closeFriendsOnly?: boolean;
       mentions?: BlinkStory['mentions'];
       musicTrack?: MusicTrack | null;
+      reshareNotify?: { recipientId: string; message: string } | null;
     }) => {
       if (!authUserId) return null;
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -2657,6 +3098,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       for (const u of resolveMentionedUsers(payload.textContent, users, authUserId)) {
         notifiedBlinkIds.add(u.id);
+      }
+      if (
+        payload.reshareNotify?.recipientId &&
+        payload.reshareNotify.recipientId !== authUserId
+      ) {
+        await supabase.from('notifications').insert({
+          recipient_id: payload.reshareNotify.recipientId,
+          actor_id: authUserId,
+          type: 'blink_mention',
+          entity_id: blink.id,
+          message: payload.reshareNotify.message,
+        });
+        notifiedBlinkIds.delete(payload.reshareNotify.recipientId);
       }
       for (const recipientId of notifiedBlinkIds) {
         await supabase.from('notifications').insert({
@@ -2840,6 +3294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!currentUser) return;
       const existing = currentUser.vault_settings?.blinkHighlights || [];
       let next: BlinkHighlight[];
+      const safeCoverUrl = getBlinkCoverImageUrl(item);
       if (target.highlightId) {
         next = existing.map((h) => {
           if (h.id !== target.highlightId) return h;
@@ -2847,7 +3302,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const nextItems = alreadyHas ? h.items : [...h.items, item];
           return {
             ...h,
-            coverUrl: h.coverUrl || item.image_url || null,
+            coverUrl: h.coverUrl || safeCoverUrl,
             coverGradient: h.coverGradient || item.gradient_style,
             items: nextItems,
           };
@@ -2857,7 +3312,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const created: BlinkHighlight = {
           id: `hl_${Date.now()}`,
           title,
-          coverUrl: item.image_url || null,
+          coverUrl: safeCoverUrl,
           coverGradient: item.gradient_style || 'from-violet-600 via-fuchsia-600 to-pink-500',
           items: [item],
           createdAt: new Date().toISOString(),
@@ -3022,10 +3477,195 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [authUserId, chats, isPreviewMode]
   );
 
+  const flushOfflineOutbox = useCallback(async () => {
+    if (
+      isPreviewMode ||
+      !authUserId ||
+      !isSupabaseConfigured ||
+      flushingOutboxRef.current ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
+      return;
+    }
+
+    const pending = await getOutboxMessages(authUserId);
+    setPendingOutboxCount(pending.length);
+    if (pending.length === 0) return;
+
+    flushingOutboxRef.current = true;
+    setIsSyncingOutbox(true);
+    try {
+      let remaining = pending.length;
+      for (const item of pending) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+        const { data, error } = await supabase
+          .from('messages')
+          .insert(item.payload)
+          .select()
+          .single();
+
+        if (error || !data) {
+          // Stop flushing if network dropped mid-sync
+          if (
+            typeof navigator !== 'undefined' &&
+            (!navigator.onLine || /fetch|network|offline/i.test(error?.message || ''))
+          ) {
+            break;
+          }
+          continue;
+        }
+
+        const realMsg = data as Message;
+        await removeOutboxMessage(authUserId, item.localId);
+        await deleteCachedMessage(authUserId, item.localId);
+        await putCachedMessages(authUserId, [realMsg]);
+        remaining = Math.max(0, remaining - 1);
+        setPendingOutboxCount(remaining);
+
+        setMessagesByChat((prev) => {
+          const list = prev[item.chatId] || [];
+          const withoutLocal = list.filter((m) => m.id !== item.localId && m.id !== realMsg.id);
+          return {
+            ...prev,
+            [item.chatId]: [...withoutLocal, realMsg].sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            ),
+          };
+        });
+
+        const chatObj = chatsRef.current.find((c) => c.id === item.chatId);
+        const isChannelComment = Boolean(
+          item.payload?.media_meta?.isChannelComment && item.payload?.reply_to_id
+        );
+        const isScheduled = Boolean(
+          item.payload?.scheduled_for &&
+            new Date(item.payload.scheduled_for).getTime() > Date.now() + 500
+        );
+        if (!isScheduled && !isChannelComment) {
+          const nextUnreads = { ...(chatObj?.unread_counts || {}) };
+          for (const pid of chatObj?.participants || []) {
+            if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
+          }
+          await supabase
+            .from('chats')
+            .update({
+              last_message_text: realMsg.text || 'Attachment',
+              last_message_type: realMsg.type,
+              last_message_sender_id: authUserId,
+              last_message_at: realMsg.created_at,
+              unread_counts: nextUnreads,
+              deleted_by: [],
+            })
+            .eq('id', item.chatId);
+        }
+
+        const prevMeta = chatSyncMetaRef.current[item.chatId];
+        const nextMeta: ChatSyncMeta = {
+          userId: authUserId,
+          chatId: item.chatId,
+          latestMessageAt:
+            !prevMeta?.latestMessageAt || realMsg.created_at > prevMeta.latestMessageAt
+              ? realMsg.created_at
+              : prevMeta.latestMessageAt,
+          oldestMessageAt:
+            !prevMeta?.oldestMessageAt || realMsg.created_at < prevMeta.oldestMessageAt
+              ? realMsg.created_at
+              : prevMeta.oldestMessageAt,
+          lastSyncedAt: new Date().toISOString(),
+          hasMoreOnServer: prevMeta?.hasMoreOnServer ?? true,
+        };
+        chatSyncMetaRef.current[item.chatId] = nextMeta;
+        void saveChatSyncMeta(nextMeta);
+      }
+    } finally {
+      flushingOutboxRef.current = false;
+      setIsSyncingOutbox(false);
+    }
+  }, [authUserId, isPreviewMode]);
+
+  // Auto-flush offline outbox & delta-sync when reconnecting to the network
+  useEffect(() => {
+    const wasOffline = !prevOnlineRef.current;
+    prevOnlineRef.current = isOnlineNetwork;
+    if (!isOnlineNetwork || isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+
+    if (wasOffline) {
+      syncedChatIdsRef.current.clear();
+      void (async () => {
+        await flushOfflineOutbox();
+        await fetchAllInitialData(authUserId);
+        if (activeChatIdRef.current) {
+          await loadChatMessages(activeChatIdRef.current, false);
+        }
+      })();
+    } else {
+      void flushOfflineOutbox();
+    }
+  }, [
+    authUserId,
+    fetchAllInitialData,
+    flushOfflineOutbox,
+    isOnlineNetwork,
+    isPreviewMode,
+    loadChatMessages,
+  ]);
+
+  const getOfflineCacheStats = useCallback(async (): Promise<OfflineCacheStats> => {
+    if (!authUserId) {
+      return {
+        cachedMessagesCount: 0,
+        cachedChatsCount: 0,
+        pendingOutboxCount: 0,
+        estimatedSizeBytes: 0,
+        lastSyncedAt: null,
+      };
+    }
+    if (isPreviewMode) {
+      const msgCount = Object.values(messagesByChatRef.current).reduce(
+        (sum, list) => sum + list.length,
+        0
+      );
+      let bytes = 0;
+      try {
+        bytes = new Blob([localStorage.getItem(PREVIEW_STORAGE_KEY) || '']).size;
+      } catch {
+        bytes = msgCount * 500;
+      }
+      return {
+        cachedMessagesCount: msgCount,
+        cachedChatsCount: chatsRef.current.length,
+        pendingOutboxCount: 0,
+        estimatedSizeBytes: bytes,
+        lastSyncedAt: new Date().toISOString(),
+      };
+    }
+    return readOfflineCacheStats(authUserId);
+  }, [authUserId, isPreviewMode]);
+
+  const clearOfflineCache = useCallback(async () => {
+    if (!authUserId) return;
+    if (isPreviewMode) return;
+    await clearUserOfflineCache(authUserId);
+    chatSyncMetaRef.current = {};
+    syncedChatIdsRef.current.clear();
+    prevPersistedMsgRefs.current.clear();
+    setPendingOutboxCount(0);
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      if (activeChatIdRef.current) {
+        await loadChatMessages(activeChatIdRef.current, false);
+      }
+    }
+  }, [authUserId, isPreviewMode, loadChatMessages]);
+
   const refreshWorkspaceData = useCallback(async () => {
     if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+    syncedChatIdsRef.current.clear();
+    await flushOfflineOutbox();
     await fetchAllInitialData(authUserId);
-  }, [authUserId, fetchAllInitialData, isPreviewMode]);
+    if (activeChatIdRef.current) {
+      await loadChatMessages(activeChatIdRef.current, false);
+    }
+  }, [authUserId, fetchAllInitialData, flushOfflineOutbox, isPreviewMode, loadChatMessages]);
 
   return (
     <AppContext.Provider
@@ -3073,6 +3713,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         showChatDetails,
         setShowChatDetails,
         isOnlineNetwork,
+        pendingOutboxCount,
+        isSyncingOutbox,
+        getOfflineCacheStats,
+        clearOfflineCache,
         vaultUnlocked,
         setVaultUnlocked,
         pendingDeleteChat,

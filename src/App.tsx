@@ -21,6 +21,7 @@ import { DesktopEmptyDashboard } from './components/layout/DesktopEmptyDashboard
 import { DesktopNav } from './components/layout/DesktopNav';
 import { OfflineIndicator } from './components/layout/OfflineIndicator';
 import { Sidebar } from './components/layout/Sidebar';
+import { SplashScreen } from './components/layout/SplashScreen';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { AdminPanel } from './components/profile/AdminPanel';
@@ -78,6 +79,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showCreateSpark, setShowCreateSpark] = useState(false);
   const [showBlinkCreator, setShowBlinkCreator] = useState(false);
   const [blinkViewerAuthorId, setBlinkViewerAuthorId] = useState<string | null>(null);
+  const [blinkViewerInitialId, setBlinkViewerInitialId] = useState<string | null>(null);
+  const [focusSparkId, setFocusSparkId] = useState<string | null>(null);
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
@@ -153,6 +156,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       if ((e.metaKey || e.ctrlKey) && ['1', '2', '3', '4'].includes(e.key)) {
         e.preventDefault();
         const map = { '1': 'chats', '2': 'sparks', '3': 'explore', '4': 'profile' } as const;
+        setViewProfileUserId(null);
         setActiveTab(map[e.key as '1' | '2' | '3' | '4']);
         return;
       }
@@ -242,13 +246,14 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         onOpenCreateSpark={() => setShowCreateSpark(true)}
         onOpenShortcuts={() => setShowShortcuts(true)}
         onOpenEditProfile={() => setShowEditProfile(true)}
+        onNavigateTab={() => setViewProfileUserId(null)}
         onOpenAuthSetup={onOpenAuthSetup}
         canOpenAdminPanel={isOwnerAdmin}
         onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 h-full flex min-w-0 overflow-hidden">
+      <main className="relative flex-1 h-full flex min-w-0 overflow-hidden">
         {activeTab === 'chats' && (
           <>
             <Sidebar
@@ -303,6 +308,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
             onOpenCreateSpark={() => setShowCreateSpark(true)}
             onViewProfile={(uid) => setViewProfileUserId(uid)}
             onHashtagClick={(tag) => setActiveHashtag(tag)}
+            focusSparkId={focusSparkId}
+            onClearFocusSpark={() => setFocusSparkId(null)}
           />
         )}
 
@@ -316,6 +323,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         {activeTab === 'profile' && (
           <Profile
             onOpenEditProfile={() => setShowEditProfile(true)}
+            onOpenVaultSettings={() => setShowVaultSettings(true)}
             canOpenAdminPanel={isOwnerAdmin}
             onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
             onOpenCreateSpark={() => setShowCreateSpark(true)}
@@ -325,6 +333,14 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
             onOpenAuthSetup={onOpenAuthSetup}
           />
         )}
+
+        {/* Full-Screen Other User Profile (keeps DesktopNav visible on desktop) */}
+        <UserProfileModal
+          userId={viewProfileUserId}
+          onClose={() => setViewProfileUserId(null)}
+          onOpenBlink={(authorId) => setBlinkViewerAuthorId(authorId)}
+          onHashtagClick={(tag) => setActiveHashtag(tag)}
+        />
       </main>
 
       {/* Mobile Fixed Bottom Navigation */}
@@ -337,6 +353,10 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       <NotificationsModal
         isOpen={showNotifications}
         onClose={() => setShowNotifications(false)}
+        onOpenBlink={(authorId, blinkId) => {
+          setBlinkViewerAuthorId(authorId);
+          setBlinkViewerInitialId(blinkId || null);
+        }}
       />
       <KeyboardShortcutsModal
         isOpen={showShortcuts}
@@ -356,9 +376,17 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       />
       <StoryViewerModal
         authorId={blinkViewerAuthorId}
-        onClose={() => setBlinkViewerAuthorId(null)}
+        initialBlinkId={blinkViewerInitialId}
+        onClose={() => {
+          setBlinkViewerAuthorId(null);
+          setBlinkViewerInitialId(null);
+        }}
         onViewProfile={(uid) => setViewProfileUserId(uid)}
         onHashtagClick={(tag) => setActiveHashtag(tag)}
+        onOpenSpark={(sparkId) => {
+          setFocusSparkId(sparkId);
+          setActiveTab('sparks');
+        }}
       />
       <ChatSettingsModal
         chat={activeChat}
@@ -397,12 +425,6 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           }}
         />
       )}
-      <UserProfileModal
-        userId={viewProfileUserId}
-        onClose={() => setViewProfileUserId(null)}
-        onOpenBlink={(authorId) => setBlinkViewerAuthorId(authorId)}
-        onHashtagClick={(tag) => setActiveHashtag(tag)}
-      />
       <HashtagFeedModal
         tag={activeHashtag}
         onClose={() => setActiveHashtag(null)}
@@ -472,29 +494,32 @@ function PreviewGate() {
   const { previewOnboarding } = useApp();
   const [showAuthModal, setShowAuthModal] = useState(false);
 
-  if (previewOnboarding) {
-    return <OnboardingFlow />;
-  }
-
   return (
-    <CallProvider>
-      <GupShupShell onOpenAuthSetup={() => setShowAuthModal(true)} />
-      {showAuthModal && (
-        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md overflow-y-auto">
-          <div className="relative min-h-full flex items-center justify-center">
-            <button
-              type="button"
-              onClick={() => setShowAuthModal(false)}
-              aria-label="Close setup modal"
-              className="fixed top-4 right-4 z-[80] p-2.5 rounded-2xl bg-[#151721] border border-white/15 text-zinc-300 hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <AuthScreen onClose={() => setShowAuthModal(false)} />
-          </div>
-        </div>
+    <>
+      {previewOnboarding ? (
+        <OnboardingFlow />
+      ) : (
+        <CallProvider>
+          <GupShupShell onOpenAuthSetup={() => setShowAuthModal(true)} />
+          {showAuthModal && (
+            <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md overflow-y-auto">
+              <div className="relative min-h-full flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAuthModal(false)}
+                  aria-label="Close setup modal"
+                  className="fixed top-4 right-4 z-[80] p-2.5 rounded-2xl bg-[#151721] border border-white/15 text-zinc-300 hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <AuthScreen onClose={() => setShowAuthModal(false)} />
+              </div>
+            </div>
+          )}
+        </CallProvider>
       )}
-    </CallProvider>
+      <SplashScreen isAppReady />
+    </>
   );
 }
 
@@ -502,7 +527,13 @@ function ClerkAuthenticatedGate() {
   const { isLoaded, isSignedIn, user } = useUser();
   const { getToken } = useAuth();
   const { signOut } = useClerk();
-  const { currentUser, loadingProfile, profileSyncError, syncClerkUser } = useApp();
+  const {
+    currentUser,
+    loadingProfile,
+    profileSyncError,
+    syncClerkUser,
+    clearOfflineCache,
+  } = useApp();
 
   const primaryEmail =
     user?.primaryEmailAddress?.emailAddress ||
@@ -521,23 +552,25 @@ function ClerkAuthenticatedGate() {
     }
   }, [isLoaded, isSignedIn, user?.id, primaryEmail, syncClerkUser]);
 
+  const isAppReady =
+    isLoaded &&
+    (!isSignedIn || Boolean(profileSyncError) || (!loadingProfile && Boolean(currentUser)));
+
+  let gateContent: React.ReactNode;
+
   if (!isLoaded) {
-    return (
+    gateContent = (
       <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center gap-4">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-2xl font-extrabold text-white shadow-lg">
-          Y
+        <div className="text-3xl font-extrabold tracking-[-0.04em] text-white">
+          GupShup<span className="text-fuchsia-400">.</span>
         </div>
         <Loader2 className="w-5 h-5 animate-spin text-fuchsia-400" />
       </div>
     );
-  }
-
-  if (!isSignedIn) {
-    return <AuthScreen />;
-  }
-
-  if (profileSyncError) {
-    return (
+  } else if (!isSignedIn) {
+    gateContent = <AuthScreen />;
+  } else if (profileSyncError) {
+    gateContent = (
       <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-sm rounded-3xl bg-[#11121A] border border-white/10 p-6 text-center space-y-4">
           <div className="text-base font-bold text-white">Couldn’t sync your workspace</div>
@@ -572,25 +605,35 @@ function ClerkAuthenticatedGate() {
         </div>
       </div>
     );
-  }
-
-  if (loadingProfile || !currentUser) {
-    return (
+  } else if (loadingProfile || !currentUser) {
+    gateContent = (
       <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 animate-spin text-fuchsia-400" />
         <p className="text-xs text-zinc-400">Syncing your GupShup workspace...</p>
       </div>
     );
-  }
-
-  if (!currentUser.onboarding_completed) {
-    return <OnboardingFlow />;
+  } else if (!currentUser.onboarding_completed) {
+    gateContent = <OnboardingFlow />;
+  } else {
+    gateContent = (
+      <CallProvider getAuthToken={getToken}>
+        <GupShupShell
+          onSignOut={() => {
+            void clearOfflineCache().finally(() => {
+              void signOut();
+            });
+          }}
+          authenticatedEmail={primaryEmail}
+        />
+      </CallProvider>
+    );
   }
 
   return (
-    <CallProvider getAuthToken={getToken}>
-      <GupShupShell onSignOut={() => signOut()} authenticatedEmail={primaryEmail} />
-    </CallProvider>
+    <>
+      {gateContent}
+      <SplashScreen isAppReady={isAppReady} />
+    </>
   );
 }
 

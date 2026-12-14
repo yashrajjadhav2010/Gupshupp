@@ -1,6 +1,46 @@
-import { BlinkHighlightItem, BlinkStory, UserProfile } from '../types';
+import { BlinkHighlightItem, BlinkStory, SparkPost, UserProfile } from '../types';
+import { extractMentionHandles } from './mentions';
+import { parseSparkContent } from './sparkContent';
 
 export const CLOSE_FRIENDS_MOOD_PREFIX = '__cf__|';
+export const BLINK_RESHARE_PREFIX = 'gupshup:blink_share:v1:';
+
+export interface BlinkRepostPayload {
+  kind: 'blink_repost';
+  originalBlinkId: string;
+  originalAuthorId: string;
+  originalAuthorHandle: string;
+  originalAuthorName: string;
+  originalAuthorAvatar: string;
+  originalMediaType: 'image' | 'text';
+  originalImageUrl?: string | null;
+  originalTextContent?: string | null;
+  originalGradientStyle?: string;
+  originalFontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
+  originalMoodTag?: string;
+  originalCreatedAt: string;
+}
+
+export interface SparkReshareBlinkPayload {
+  kind: 'spark_reshare';
+  sparkId: string;
+  authorId: string;
+  authorHandle: string;
+  authorName: string;
+  authorAvatar: string;
+  sparkKind: 'photo' | 'text' | 'poll' | 'repost';
+  imageUrl?: string | null;
+  caption?: string;
+  textBody?: string;
+  pollQuestion?: string;
+  pollOptions?: string[];
+  themeId?: string;
+  fontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
+  location?: string | null;
+  createdAt: string;
+}
+
+export type BlinkResharePayload = BlinkRepostPayload | SparkReshareBlinkPayload;
 
 export function encodeBlinkMoodTag(moodTag: string | undefined, closeFriendsOnly: boolean): string {
   const clean = (moodTag || '').replace(CLOSE_FRIENDS_MOOD_PREFIX, '').trim();
@@ -16,6 +56,252 @@ export function getBlinkDisplayMood(blink?: Pick<BlinkStory, 'mood_tag'> | null)
   return blink.mood_tag.startsWith(CLOSE_FRIENDS_MOOD_PREFIX)
     ? blink.mood_tag.slice(CLOSE_FRIENDS_MOOD_PREFIX.length)
     : blink.mood_tag;
+}
+
+export function encodeBlinkResharePayload(payload: BlinkResharePayload): string {
+  return `${BLINK_RESHARE_PREFIX}${JSON.stringify(payload)}`;
+}
+
+export function parseBlinkResharePayload(imageUrl?: string | null): BlinkResharePayload | null {
+  if (!imageUrl || !imageUrl.startsWith(BLINK_RESHARE_PREFIX)) return null;
+  try {
+    const raw = JSON.parse(imageUrl.slice(BLINK_RESHARE_PREFIX.length)) as Record<string, any>;
+    if (raw?.kind === 'blink_repost' && typeof raw.originalBlinkId === 'string') {
+      return {
+        kind: 'blink_repost',
+        originalBlinkId: String(raw.originalBlinkId),
+        originalAuthorId: String(raw.originalAuthorId || ''),
+        originalAuthorHandle: String(raw.originalAuthorHandle || 'user'),
+        originalAuthorName: String(raw.originalAuthorName || 'GupShup User'),
+        originalAuthorAvatar: String(raw.originalAuthorAvatar || ''),
+        originalMediaType: raw.originalMediaType === 'image' ? 'image' : 'text',
+        originalImageUrl: typeof raw.originalImageUrl === 'string' ? raw.originalImageUrl : null,
+        originalTextContent:
+          typeof raw.originalTextContent === 'string' ? raw.originalTextContent : '',
+        originalGradientStyle:
+          typeof raw.originalGradientStyle === 'string'
+            ? raw.originalGradientStyle
+            : 'from-violet-600 via-fuchsia-600 to-pink-500',
+        originalFontStyle:
+          raw.originalFontStyle === 'serif' ||
+          raw.originalFontStyle === 'mono' ||
+          raw.originalFontStyle === 'bold' ||
+          raw.originalFontStyle === 'sans'
+            ? raw.originalFontStyle
+            : 'bold',
+        originalMoodTag: typeof raw.originalMoodTag === 'string' ? raw.originalMoodTag : '',
+        originalCreatedAt: String(raw.originalCreatedAt || ''),
+      };
+    }
+    if (raw?.kind === 'spark_reshare' && typeof raw.sparkId === 'string') {
+      const sparkKind =
+        raw.sparkKind === 'text' || raw.sparkKind === 'poll' || raw.sparkKind === 'repost'
+          ? raw.sparkKind
+          : 'photo';
+      return {
+        kind: 'spark_reshare',
+        sparkId: String(raw.sparkId),
+        authorId: String(raw.authorId || ''),
+        authorHandle: String(raw.authorHandle || 'user'),
+        authorName: String(raw.authorName || 'GupShup User'),
+        authorAvatar: String(raw.authorAvatar || ''),
+        sparkKind,
+        imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : null,
+        caption: typeof raw.caption === 'string' ? raw.caption : '',
+        textBody: typeof raw.textBody === 'string' ? raw.textBody : '',
+        pollQuestion: typeof raw.pollQuestion === 'string' ? raw.pollQuestion : '',
+        pollOptions: Array.isArray(raw.pollOptions) ? raw.pollOptions.map(String) : [],
+        themeId: typeof raw.themeId === 'string' ? raw.themeId : undefined,
+        fontStyle:
+          raw.fontStyle === 'serif' ||
+          raw.fontStyle === 'mono' ||
+          raw.fontStyle === 'bold' ||
+          raw.fontStyle === 'sans'
+            ? raw.fontStyle
+            : 'bold',
+        location: typeof raw.location === 'string' ? raw.location : null,
+        createdAt: String(raw.createdAt || ''),
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function getBlinkCoverImageUrl(
+  blink?: Pick<BlinkStory, 'media_type' | 'image_url'> | null
+): string | null {
+  if (!blink?.image_url) return null;
+  const reshare = parseBlinkResharePayload(blink.image_url);
+  if (reshare) {
+    if (reshare.kind === 'blink_repost') {
+      return reshare.originalMediaType === 'image' && reshare.originalImageUrl
+        ? reshare.originalImageUrl
+        : null;
+    }
+    return reshare.sparkKind === 'photo' && reshare.imageUrl ? reshare.imageUrl : null;
+  }
+  return blink.media_type === 'image' ? blink.image_url : null;
+}
+
+export function isUserMentionedInBlink(
+  blink?: BlinkStory | null,
+  user?: Pick<UserProfile, 'id' | 'handle'> | null
+): boolean {
+  if (!blink || !user) return false;
+  if (blink.author_id === user.id) return false;
+  const normalizedHandle = (user.handle || '').toLowerCase();
+  if (
+    (blink.mentions || []).some(
+      (m) =>
+        m.userId === user.id ||
+        (normalizedHandle && (m.handle || '').toLowerCase() === normalizedHandle)
+    )
+  ) {
+    return true;
+  }
+  if (normalizedHandle) {
+    const inlineHandles = extractMentionHandles(blink.text_content);
+    if (inlineHandles.includes(normalizedHandle)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function buildBlinkRepostPayload(
+  blink: BlinkStory,
+  author?: UserProfile | null
+): BlinkRepostPayload {
+  const existing = parseBlinkResharePayload(blink.image_url);
+  if (existing && existing.kind === 'blink_repost') {
+    return existing;
+  }
+  return {
+    kind: 'blink_repost',
+    originalBlinkId: blink.id,
+    originalAuthorId: blink.author_id,
+    originalAuthorHandle: author?.handle || 'user',
+    originalAuthorName: author?.display_name || 'GupShup User',
+    originalAuthorAvatar: author?.avatar_url || '',
+    originalMediaType: blink.media_type,
+    originalImageUrl:
+      blink.media_type === 'image' && blink.image_url && !blink.image_url.startsWith(BLINK_RESHARE_PREFIX)
+        ? blink.image_url
+        : null,
+    originalTextContent: blink.text_content || '',
+    originalGradientStyle: blink.gradient_style || 'from-violet-600 via-fuchsia-600 to-pink-500',
+    originalFontStyle: blink.font_style || 'bold',
+    originalMoodTag: getBlinkDisplayMood(blink),
+    originalCreatedAt: blink.created_at,
+  };
+}
+
+export function buildSparkResharePayload(
+  spark: SparkPost,
+  author?: UserProfile | null,
+  usersById?: Record<string, UserProfile>
+): SparkReshareBlinkPayload {
+  const parsed = parseSparkContent(spark.image_url);
+
+  if (parsed.kind === 'repost' && !parsed.quoteText) {
+    const origAuthor = usersById?.[parsed.repost.originalAuthorId];
+    const nested = parseSparkContent(parsed.repost.originalImageUrl);
+    if (nested.kind === 'photo') {
+      return {
+        kind: 'spark_reshare',
+        sparkId: parsed.repost.originalSparkId || spark.id,
+        authorId: parsed.repost.originalAuthorId || spark.author_id,
+        authorHandle: origAuthor?.handle || parsed.repost.originalAuthorHandle,
+        authorName: origAuthor?.display_name || parsed.repost.originalAuthorName,
+        authorAvatar: origAuthor?.avatar_url || parsed.repost.originalAuthorAvatar,
+        sparkKind: 'photo',
+        imageUrl: nested.imageUrl,
+        caption: parsed.repost.originalCaption,
+        location: spark.location || null,
+        createdAt: parsed.repost.originalCreatedAt || spark.created_at,
+      };
+    }
+    if (nested.kind === 'text') {
+      return {
+        kind: 'spark_reshare',
+        sparkId: parsed.repost.originalSparkId || spark.id,
+        authorId: parsed.repost.originalAuthorId || spark.author_id,
+        authorHandle: origAuthor?.handle || parsed.repost.originalAuthorHandle,
+        authorName: origAuthor?.display_name || parsed.repost.originalAuthorName,
+        authorAvatar: origAuthor?.avatar_url || parsed.repost.originalAuthorAvatar,
+        sparkKind: 'text',
+        textBody: nested.text,
+        themeId: nested.themeId,
+        fontStyle: nested.fontStyle,
+        createdAt: parsed.repost.originalCreatedAt || spark.created_at,
+      };
+    }
+    if (nested.kind === 'poll') {
+      return {
+        kind: 'spark_reshare',
+        sparkId: parsed.repost.originalSparkId || spark.id,
+        authorId: parsed.repost.originalAuthorId || spark.author_id,
+        authorHandle: origAuthor?.handle || parsed.repost.originalAuthorHandle,
+        authorName: origAuthor?.display_name || parsed.repost.originalAuthorName,
+        authorAvatar: origAuthor?.avatar_url || parsed.repost.originalAuthorAvatar,
+        sparkKind: 'poll',
+        pollQuestion: nested.poll.question,
+        pollOptions: nested.poll.options.slice(0, 4).map((o) => o.text),
+        themeId: nested.themeId,
+        createdAt: parsed.repost.originalCreatedAt || spark.created_at,
+      };
+    }
+  }
+
+  const base = {
+    kind: 'spark_reshare' as const,
+    sparkId: spark.id,
+    authorId: spark.author_id,
+    authorHandle: author?.handle || 'user',
+    authorName: author?.display_name || 'GupShup User',
+    authorAvatar: author?.avatar_url || '',
+    location: spark.location || null,
+    createdAt: spark.created_at,
+  };
+
+  if (parsed.kind === 'photo') {
+    return {
+      ...base,
+      sparkKind: 'photo',
+      imageUrl: parsed.imageUrl,
+      caption: spark.caption,
+    };
+  }
+
+  if (parsed.kind === 'text') {
+    return {
+      ...base,
+      sparkKind: 'text',
+      textBody: parsed.text,
+      themeId: parsed.themeId,
+      fontStyle: parsed.fontStyle,
+    };
+  }
+
+  if (parsed.kind === 'poll') {
+    return {
+      ...base,
+      sparkKind: 'poll',
+      pollQuestion: parsed.poll.question,
+      pollOptions: parsed.poll.options.slice(0, 4).map((o) => o.text),
+      themeId: parsed.themeId,
+    };
+  }
+
+  return {
+    ...base,
+    sparkKind: 'repost',
+    textBody: parsed.quoteText || `Reposted @${parsed.repost.originalAuthorHandle}`,
+    caption: parsed.repost.originalCaption || '',
+    themeId: parsed.themeId,
+  };
 }
 
 export function canViewerSeeBlink(

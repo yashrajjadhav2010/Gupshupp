@@ -8,8 +8,11 @@ interface MusicPlayerContextValue {
   currentTime: number; // seconds elapsed
   duration: number; // seconds (defaults to 30)
   activeContextId: string | null;
+  lastEndedContextId: string | null;
+  endedSignal: number;
   isMuted: boolean;
   playTrack: (track: MusicTrack, contextId?: string) => void;
+  resumeTrack: () => void;
   pauseTrack: () => void;
   pause: () => void;
   togglePlay: (track?: MusicTrack, contextId?: string) => void;
@@ -32,6 +35,8 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(30);
   const [activeContextId, setActiveContextId] = useState<string | null>(null);
+  const [lastEndedContextId, setLastEndedContextId] = useState<string | null>(null);
+  const [endedSignal, setEndedSignal] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
 
   useEffect(() => {
@@ -58,7 +63,9 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
       isPlayingRef.current = false;
       setIsPlaying(false);
       setCurrentTime(0);
-      setProgress(0);
+      setProgress(1);
+      setLastEndedContextId(activeContextIdRef.current);
+      setEndedSignal((n) => n + 1);
     };
     const handlePause = () => {
       isPlayingRef.current = false;
@@ -120,6 +127,16 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
     setCurrentTime(0);
     setProgress(0);
     setDuration(30);
+    audio.play().catch(() => {
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+    });
+  }, []);
+
+  const resumeTrack = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !audio.src) return;
+    if (!audio.paused) return;
     audio.play().catch(() => {
       isPlayingRef.current = false;
       setIsPlaying(false);
@@ -211,8 +228,11 @@ export function MusicPlayerProvider({ children }: { children: React.ReactNode })
         currentTime,
         duration,
         activeContextId,
+        lastEndedContextId,
+        endedSignal,
         isMuted,
         playTrack,
+        resumeTrack,
         pauseTrack,
         pause: pauseTrack,
         togglePlay,

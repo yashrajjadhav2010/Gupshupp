@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Music2,
   Plus,
+  Repeat2,
   Send,
   Star,
   X,
@@ -19,25 +20,34 @@ import {
   canViewerSeeBlink,
   getBlinkDisplayMood,
   isCloseFriendsBlink,
+  isUserMentionedInBlink,
+  parseBlinkResharePayload,
 } from '../../lib/blinkExtras';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
+import { BlinkStory } from '../../types';
 import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { BlinkReshareCard } from './BlinkReshareCard';
+import { ReshareToBlinkModal } from './ReshareToBlinkModal';
 
 interface StoryViewerModalProps {
   authorId: string | null;
+  initialBlinkId?: string | null;
   onClose: () => void;
   onViewProfile?: (userId: string) => void;
   onHashtagClick?: (tag: string) => void;
+  onOpenSpark?: (sparkId: string) => void;
 }
 
 export function StoryViewerModal({
   authorId,
+  initialBlinkId,
   onClose,
   onViewProfile,
   onHashtagClick,
+  onOpenSpark,
 }: StoryViewerModalProps) {
   const {
     currentUser,
@@ -53,18 +63,34 @@ export function StoryViewerModal({
     openOrCreateDirectChat,
     sendMessage,
   } = useApp();
-  const { playTrack, pause } = useMusicPlayer();
+  const {
+    playTrack,
+    resumeTrack,
+    pause,
+    isPlaying,
+    progress: audioProgress,
+    activeContextId,
+    lastEndedContextId,
+    endedSignal,
+  } = useMusicPlayer();
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [userPausedMusic, setUserPausedMusic] = useState(false);
+  const [slideProgress, setSlideProgress] = useState(0);
+  const [audioFallbackActive, setAudioFallbackActive] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replyCursor, setReplyCursor] = useState(0);
   const [showViewers, setShowViewers] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [showHighlightPicker, setShowHighlightPicker] = useState(false);
+  const [repostBlinkTarget, setRepostBlinkTarget] = useState<BlinkStory | null>(null);
   const [newHighlightName, setNewHighlightName] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
   const replyInputRef = useRef<HTMLInputElement | null>(null);
+  const handledEndedSignalRef = useRef<number>(endedSignal);
+  const slideProgressRef = useRef<number>(0);
+  const wasPausedRef = useRef<boolean>(false);
 
   const author = authorId ? usersById[authorId] : null;
   const authorStories = blinks.filter(
@@ -74,65 +100,150 @@ export function StoryViewerModal({
       canViewerSeeBlink(b, currentUser?.id, author)
   );
   const currentStory = authorStories[index] || authorStories[0];
+  const slideContextId = currentStory ? `blink_${currentStory.id}` : null;
+  const hasSong = Boolean(currentStory?.music_track?.previewUrl);
+  const isViewerPaused =
+    paused ||
+    userPausedMusic ||
+    showViewers ||
+    showComments ||
+    showHighlightPicker ||
+    Boolean(repostBlinkTarget);
+  const isThisSlideAudioActive = Boolean(
+    hasSong && slideContextId && activeContextId === slideContextId
+  );
+
+  const advanceToNext = () => {
+    if (index < authorStories.length - 1) {
+      setIndex((i) => i + 1);
+    } else {
+      onClose();
+    }
+  };
 
   useEffect(() => {
-    setIndex(0);
+    const startIdx = initialBlinkId
+      ? authorStories.findIndex((s) => s.id === initialBlinkId)
+      : -1;
+    setIndex(startIdx >= 0 ? startIdx : 0);
+    slideProgressRef.current = 0;
+    wasPausedRef.current = false;
+    setSlideProgress(0);
+    setUserPausedMusic(false);
+    setAudioFallbackActive(false);
     setShowViewers(false);
     setShowComments(false);
     setShowHighlightPicker(false);
+    setRepostBlinkTarget(null);
     if (authorId) {
       loadAuthorBlinks(authorId);
     }
-  }, [authorId, loadAuthorBlinks]);
+  }, [authorId, initialBlinkId, loadAuthorBlinks]);
 
   useEffect(() => {
-    if (!currentStory) return;
+    if (!currentStory || !slideContextId) return;
+    slideProgressRef.current = 0;
+    wasPausedRef.current = false;
+    setSlideProgress(0);
+    setUserPausedMusic(false);
+    setAudioFallbackActive(false);
+    handledEndedSignalRef.current = endedSignal;
     markBlinkViewed(currentStory);
     loadBlinkComments(currentStory.id);
     if (currentStory.music_track?.previewUrl) {
-      playTrack(currentStory.music_track);
+      playTrack(currentStory.music_track, slideContextId);
+    } else {
+      pause();
     }
     return () => {
       pause();
     };
-  }, [currentStory?.id, playTrack, pause]);
+  }, [currentStory?.id, slideContextId, playTrack, pause]);
 
-  // Auto-advance timer
+  // Pause & resume the Blink's song whenever user holds, pauses music, types, or opens panels
   useEffect(() => {
-    if (
-      !authorId ||
-      !currentStory ||
-      paused ||
-      showViewers ||
-      showComments ||
-      showHighlightPicker
-    ) {
+    if (!hasSong || !isThisSlideAudioActive) {
+      wasPausedRef.current = isViewerPaused;
       return;
     }
-    const timer = window.setTimeout(() => {
-      if (index < authorStories.length - 1) {
-        setIndex((i) => i + 1);
+    if (isViewerPaused && !wasPausedRef.current) {
+      pause();
+    } else if (!isViewerPaused && wasPausedRef.current) {
+      resumeTrack();
+    }
+    wasPausedRef.current = isViewerPaused;
+  }, [hasSong, isThisSlideAudioActive, isViewerPaused, pause, resumeTrack]);
+
+  // Detect if audio autoplay was blocked or failed to start after a short grace window
+  useEffect(() => {
+    if (!hasSong || !currentStory || isViewerPaused) return;
+    if (isThisSlideAudioActive && isPlaying) {
+      setAudioFallbackActive(false);
+      return;
+    }
+    const checkTimer = window.setTimeout(() => {
+      setAudioFallbackActive(true);
+    }, 2800);
+    return () => window.clearTimeout(checkTimer);
+  }, [hasSong, currentStory?.id, isViewerPaused, isThisSlideAudioActive, isPlaying]);
+
+  // Advance exactly when the Blink's song finishes playing
+  useEffect(() => {
+    if (!hasSong || !slideContextId || isViewerPaused) return;
+    if (
+      endedSignal !== handledEndedSignalRef.current &&
+      lastEndedContextId === slideContextId
+    ) {
+      handledEndedSignalRef.current = endedSignal;
+      advanceToNext();
+    }
+  }, [endedSignal, lastEndedContextId, hasSong, slideContextId, isViewerPaused, index, authorStories.length]);
+
+  // Smooth progress timer for Blinks without a song (10s) or when audio autoplay is blocked (15s fallback)
+  useEffect(() => {
+    if (!authorId || !currentStory || isViewerPaused) return;
+    if (hasSong && !audioFallbackActive) return;
+
+    const totalDurationMs = hasSong ? 15000 : 10000;
+    const stepMs = 60;
+    const increment = stepMs / totalDurationMs;
+
+    const interval = window.setInterval(() => {
+      const next = slideProgressRef.current + increment;
+      if (next >= 1) {
+        slideProgressRef.current = 1;
+        setSlideProgress(1);
+        window.clearInterval(interval);
+        advanceToNext();
       } else {
-        onClose();
+        slideProgressRef.current = next;
+        setSlideProgress(next);
       }
-    }, 6500);
-    return () => window.clearTimeout(timer);
+    }, stepMs);
+
+    return () => window.clearInterval(interval);
   }, [
     authorId,
     currentStory?.id,
+    hasSong,
+    audioFallbackActive,
+    isViewerPaused,
     index,
     authorStories.length,
-    paused,
-    showViewers,
-    showComments,
-    showHighlightPicker,
   ]);
 
   if (!authorId || !currentStory || !currentUser) return null;
 
+  const activeProgressFraction =
+    hasSong && isThisSlideAudioActive && !audioFallbackActive
+      ? audioProgress
+      : slideProgress;
+
   const isOwner = authorId === currentUser.id;
   const isCloseFriends = isCloseFriendsBlink(currentStory);
   const displayMood = getBlinkDisplayMood(currentStory);
+  const resharePayload = parseBlinkResharePayload(currentStory.image_url);
+  const isMentionedInBlink = isUserMentionedInBlink(currentStory, currentUser);
   const myHighlights = currentUser.vault_settings?.blinkHighlights || [];
   const liked = currentStory.likes?.includes(currentUser.id);
   const comments = blinkCommentsByBlink[currentStory.id] || [];
@@ -180,6 +291,7 @@ export function StoryViewerModal({
       <div
         onPointerDown={() => setPaused(true)}
         onPointerUp={() => setPaused(false)}
+        onPointerCancel={() => setPaused(false)}
         className={`relative w-full max-w-md h-full sm:h-[88dvh] sm:rounded-3xl overflow-hidden flex flex-col justify-between ${
           currentStory.media_type === 'text'
             ? `bg-gradient-to-br ${currentStory.gradient_style || 'from-violet-600 to-fuchsia-600'}`
@@ -205,15 +317,22 @@ export function StoryViewerModal({
         {/* Progress Bars + Header */}
         <div className="relative z-20 p-4 space-y-3">
           <div className="flex gap-1">
-            {authorStories.map((s, idx) => (
-              <div key={s.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
-                <div
-                  className={`h-full bg-white transition-all duration-300 ${
-                    idx < index ? 'w-full' : idx === index ? 'w-full opacity-90' : 'w-0'
-                  }`}
-                />
-              </div>
-            ))}
+            {authorStories.map((s, idx) => {
+              const fillPct =
+                idx < index
+                  ? 100
+                  : idx === index
+                  ? Math.max(0, Math.min(100, activeProgressFraction * 100))
+                  : 0;
+              return (
+                <div key={s.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
+                  <div
+                    style={{ width: `${fillPct}%` }}
+                    className="h-full bg-white transition-[width] duration-100 ease-linear"
+                  />
+                </div>
+              );
+            })}
           </div>
 
           <div className="flex items-center justify-between">
@@ -265,12 +384,39 @@ export function StoryViewerModal({
           </div>
 
           {currentStory.music_track && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md text-xs text-fuchsia-200">
-              <Music2 className="w-3.5 h-3.5" />
-              <span>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (currentStory.music_track && slideContextId) {
+                  if (isThisSlideAudioActive && isPlaying) {
+                    setUserPausedMusic(true);
+                    pause();
+                  } else {
+                    setUserPausedMusic(false);
+                    setAudioFallbackActive(false);
+                    if (isThisSlideAudioActive) resumeTrack();
+                    else playTrack(currentStory.music_track, slideContextId);
+                  }
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-xs text-fuchsia-200 max-w-full transition-colors"
+            >
+              <Music2
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isThisSlideAudioActive && isPlaying ? 'animate-pulse text-fuchsia-300' : ''
+                }`}
+              />
+              <span className="truncate">
                 {currentStory.music_track.title} · {currentStory.music_track.artist}
               </span>
-            </div>
+              {(audioFallbackActive || userPausedMusic) && !isPlaying && (
+                <span className="text-[10px] font-bold text-white/80 shrink-0">
+                  · {userPausedMusic ? 'Paused' : 'Tap to play'}
+                </span>
+              )}
+            </button>
           )}
         </div>
 
@@ -289,33 +435,81 @@ export function StoryViewerModal({
           />
         </div>
 
-        {/* Center Text Content */}
-        {currentStory.text_content && (
-          <div className="relative z-20 px-6 text-center pointer-events-none">
-            <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
-              <MentionText
-                text={currentStory.text_content}
-                onMentionClick={
-                  onViewProfile
-                    ? (mentionedId) => {
-                        onClose();
-                        onViewProfile(mentionedId);
-                      }
-                    : undefined
+        {/* Center Content (Reshare Card or Text Story) */}
+        {resharePayload ? (
+          <div className="relative z-20 px-5 flex flex-col items-center gap-3 pointer-events-none">
+            <BlinkReshareCard
+              payload={resharePayload}
+              interactive
+              onOpenAuthor={(uid) => {
+                if (onViewProfile) {
+                  onClose();
+                  onViewProfile(uid);
                 }
-                onHashtagClick={
-                  onHashtagClick
-                    ? (tag) => {
-                        onClose();
-                        onHashtagClick(tag);
-                      }
-                    : undefined
+              }}
+              onOpenSpark={(sparkId, sparkAuthorId) => {
+                onClose();
+                if (onOpenSpark) {
+                  onOpenSpark(sparkId);
+                } else if (onViewProfile && sparkAuthorId) {
+                  onViewProfile(sparkAuthorId);
                 }
-                mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
-                hashtagClassName="text-sky-200 hover:underline"
-              />
-            </p>
+              }}
+            />
+            {currentStory.text_content && (
+              <p className="pointer-events-auto max-w-[92%] px-3.5 py-2 rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 text-sm font-bold text-white text-center shadow-lg">
+                <MentionText
+                  text={currentStory.text_content}
+                  onMentionClick={
+                    onViewProfile
+                      ? (mentionedId) => {
+                          onClose();
+                          onViewProfile(mentionedId);
+                        }
+                      : undefined
+                  }
+                  onHashtagClick={
+                    onHashtagClick
+                      ? (tag) => {
+                          onClose();
+                          onHashtagClick(tag);
+                        }
+                      : undefined
+                  }
+                  mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
+                  hashtagClassName="text-sky-200 hover:underline"
+                />
+              </p>
+            )}
           </div>
+        ) : (
+          currentStory.text_content && (
+            <div className="relative z-20 px-6 text-center pointer-events-none">
+              <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
+                <MentionText
+                  text={currentStory.text_content}
+                  onMentionClick={
+                    onViewProfile
+                      ? (mentionedId) => {
+                          onClose();
+                          onViewProfile(mentionedId);
+                        }
+                      : undefined
+                  }
+                  onHashtagClick={
+                    onHashtagClick
+                      ? (tag) => {
+                          onClose();
+                          onHashtagClick(tag);
+                        }
+                      : undefined
+                  }
+                  mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
+                  hashtagClassName="text-sky-200 hover:underline"
+                />
+              </p>
+            </div>
+          )
         )}
 
         {/* Clickable Mentions Overlay */}
@@ -488,6 +682,28 @@ export function StoryViewerModal({
             );
           })()}
 
+          {isMentionedInBlink && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600/85 via-fuchsia-600/85 to-pink-600/85 backdrop-blur-md border border-white/25 shadow-lg"
+            >
+              <div className="text-[11px] font-semibold text-white/95 truncate">
+                You were mentioned in this Blink
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRepostBlinkTarget(currentStory);
+                }}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-zinc-950 text-[11px] font-extrabold hover:bg-zinc-100 active:scale-95 transition-transform shadow"
+              >
+                <Repeat2 className="w-3.5 h-3.5" />
+                <span>Add to your Blink</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
             <form onSubmit={handleSendQuickReply} className="flex-1 flex items-center gap-2">
               <input
@@ -566,6 +782,11 @@ export function StoryViewerModal({
           </div>
         </div>
       </div>
+
+      <ReshareToBlinkModal
+        source={repostBlinkTarget ? { kind: 'blink', blink: repostBlinkTarget } : null}
+        onClose={() => setRepostBlinkTarget(null)}
+      />
     </div>
   );
 }

@@ -1,23 +1,29 @@
-import React, { useEffect } from 'react';
-import { Bell, Check, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bell, Check, Eye, Repeat2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { isUserMentionedInBlink } from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { BlinkStory } from '../../types';
+import { ReshareToBlinkModal } from '../blinks/ReshareToBlinkModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NotificationsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenBlink?: (authorId: string, blinkId?: string) => void;
 }
 
-export function NotificationsModal({ isOpen, onClose }: NotificationsModalProps) {
+export function NotificationsModal({ isOpen, onClose, onOpenBlink }: NotificationsModalProps) {
   const {
     currentUser,
     notifications,
     followRequests,
+    blinks,
     usersById,
     markAllNotificationsRead,
     respondFollowRequest,
   } = useApp();
+  const [repostBlink, setRepostBlink] = useState<BlinkStory | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -30,6 +36,7 @@ export function NotificationsModal({ isOpen, onClose }: NotificationsModalProps)
   const incomingFollowReqs = followRequests.filter(
     (r) => r.target_id === currentUser.id && r.status === 'pending'
   );
+  const nowMs = Date.now();
 
   return (
     <div
@@ -113,35 +120,82 @@ export function NotificationsModal({ isOpen, onClose }: NotificationsModalProps)
           ) : (
             notifications.map((n) => {
               const actor = usersById[n.actor_id];
+              const mentionedBlink =
+                n.type === 'blink_mention' && n.entity_id
+                  ? blinks.find(
+                      (b) => b.id === n.entity_id && new Date(b.expires_at).getTime() > nowMs
+                    ) || null
+                  : null;
+              const canRepostMention =
+                Boolean(mentionedBlink) &&
+                (isUserMentionedInBlink(mentionedBlink, currentUser) ||
+                  (mentionedBlink!.author_id !== currentUser.id &&
+                    n.message.toLowerCase().includes('mentioned')));
+
               return (
                 <div
                   key={n.id}
-                  className="flex items-center gap-3 p-3 rounded-2xl bg-[#0c0e14] border border-white/5"
+                  className="p-3 rounded-2xl bg-[#0c0e14] border border-white/5 space-y-2.5"
                 >
-                  <img
-                    src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-9 h-9 rounded-full object-cover shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs text-zinc-200">
-                      <b className="text-white inline-flex items-center gap-1 align-bottom">
-                        <span>{actor?.display_name || 'Someone'}</span>
-                        <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
-                      </b>{' '}
-                      {n.message}
-                    </p>
-                    <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">
-                      {new Date(n.created_at).toLocaleString()}
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 rounded-full object-cover shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-zinc-200">
+                        <b className="text-white inline-flex items-center gap-1 align-bottom">
+                          <span>{actor?.display_name || 'Someone'}</span>
+                          <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
+                        </b>{' '}
+                        {n.message}
+                      </p>
+                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">
+                        {new Date(n.created_at).toLocaleString()}
+                      </div>
                     </div>
                   </div>
+
+                  {mentionedBlink && (
+                    <div className="flex items-center gap-2 pl-12">
+                      {onOpenBlink && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenBlink(mentionedBlink.author_id, mentionedBlink.id);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-zinc-300" />
+                          <span>View Blink</span>
+                        </button>
+                      )}
+                      {canRepostMention && (
+                        <button
+                          type="button"
+                          onClick={() => setRepostBlink(mentionedBlink)}
+                          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white text-[11px] font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                          <Repeat2 className="w-3.5 h-3.5" />
+                          <span>Add to your Blink</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })
           )}
         </div>
       </div>
+
+      <ReshareToBlinkModal
+        source={repostBlink ? { kind: 'blink', blink: repostBlink } : null}
+        onClose={() => setRepostBlink(null)}
+      />
     </div>
   );
 }

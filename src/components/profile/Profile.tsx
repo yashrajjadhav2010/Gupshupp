@@ -8,23 +8,19 @@ import {
   ExternalLink,
   Grid3X3,
   Heart,
-  KeyRound,
   Lock,
-  LogOut,
   MapPin,
+  Menu,
   MessageCircle,
   Music2,
   Pause,
   Play,
   QrCode,
   Repeat2,
-  RotateCcw,
   Share2,
-  ShieldCheck,
   Sparkles,
   Star,
   UserMinus,
-  Wand2,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -46,11 +42,12 @@ import { MentionText } from '../common/MentionAutocomplete';
 import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
-import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
+import { SettingsModal } from './SettingsModal';
 
 interface ProfileProps {
   onOpenEditProfile: () => void;
+  onOpenVaultSettings?: () => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
   onOpenCreateSpark: () => void;
@@ -64,6 +61,7 @@ const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
 
 export function Profile({
   onOpenEditProfile,
+  onOpenVaultSettings,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
   onOpenCreateSpark,
@@ -73,9 +71,6 @@ export function Profile({
   onOpenAuthSetup,
 }: ProfileProps) {
   const {
-    isPreviewMode,
-    setPreviewOnboarding,
-    resetPreviewData,
     currentUser,
     usersById,
     follows,
@@ -89,6 +84,7 @@ export function Profile({
   const [followModalType, setFollowModalType] = useState<'followers' | 'following' | null>(null);
   const [confirmUnfollowId, setConfirmUnfollowId] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showCloseFriends, setShowCloseFriends] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
@@ -172,39 +168,15 @@ export function Profile({
             >
               <QrCode className="w-4 h-4" />
             </button>
-            {canOpenAdminPanel && onOpenAdminPanel && (
-              <button
-                type="button"
-                onClick={onOpenAdminPanel}
-                title="Admin Panel"
-                aria-label="Admin Panel"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 hover:bg-blue-500/25 active:scale-95 transition-all"
-              >
-                <ShieldCheck className="w-4 h-4 text-blue-400" />
-              </button>
-            )}
-            {onOpenAuthSetup && (
-              <button
-                type="button"
-                onClick={onOpenAuthSetup}
-                title="Connect Clerk & Supabase Keys"
-                aria-label="Connect Keys"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300 hover:bg-violet-500/25 active:scale-95 transition-all"
-              >
-                <KeyRound className="w-4 h-4" />
-              </button>
-            )}
-            {onSignOut && (
-              <button
-                type="button"
-                onClick={onSignOut}
-                title="Sign Out"
-                aria-label="Sign Out"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 hover:bg-rose-500/20 active:scale-95 transition-all"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              title="Settings and activity"
+              aria-label="Settings and activity"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-100 hover:bg-white/10 active:scale-95 transition-all"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
           </div>
         </div>
 
@@ -386,62 +358,6 @@ export function Profile({
           onViewProfile={onViewProfile}
           onHashtagClick={onHashtagClick}
         />
-
-        <PWAInstallButton variant="card" />
-
-        {/* Owner-Only Admin Panel Entry */}
-        {canOpenAdminPanel && onOpenAdminPanel && (
-          <button
-            type="button"
-            onClick={onOpenAdminPanel}
-            className="w-full rounded-2xl bg-[#11121A] hover:bg-[#151724] border border-blue-500/30 p-4 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99]"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5 text-blue-400" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-white truncate">Admin Console</div>
-                <div className="text-xs text-zinc-400 truncate">
-                  View all users, emails, last active status &amp; platform stats
-                </div>
-              </div>
-            </div>
-            <span className="px-3 py-1.5 rounded-xl bg-blue-500/20 border border-blue-500/30 text-xs font-semibold text-blue-300 whitespace-nowrap shrink-0">
-              Open
-            </span>
-          </button>
-        )}
-
-        {/* Preview Controls Banner when running without Auth/DB keys */}
-        {isPreviewMode && (
-          <div className="rounded-2xl bg-[#11121A] border border-violet-500/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-bold text-white">UI Preview Workspace</div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
-                Changes save locally in your browser until Clerk & Supabase keys are added.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPreviewOnboarding(true)}
-                className="min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
-              >
-                <Wand2 className="w-3.5 h-3.5 text-fuchsia-400" />
-                <span>Test Onboarding</span>
-              </button>
-              <button
-                type="button"
-                onClick={resetPreviewData}
-                className="min-h-[40px] px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-                <span>Reset Demo</span>
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Instagram-Style Profile Tabs + 3-Column Grid */}
         <div className="space-y-3">
@@ -916,6 +832,20 @@ export function Profile({
               }
             : undefined
         }
+      />
+
+      <SettingsModal
+        isOpen={showSettings}
+        onClose={() => setShowSettings(false)}
+        onOpenEditProfile={onOpenEditProfile}
+        onOpenQr={() => setShowQrModal(true)}
+        onOpenCloseFriends={() => setShowCloseFriends(true)}
+        onOpenInsights={() => setShowInsights(true)}
+        onOpenVaultSettings={onOpenVaultSettings}
+        canOpenAdminPanel={canOpenAdminPanel}
+        onOpenAdminPanel={onOpenAdminPanel}
+        onOpenAuthSetup={onOpenAuthSetup}
+        onSignOut={onSignOut}
       />
 
       <RepostModal

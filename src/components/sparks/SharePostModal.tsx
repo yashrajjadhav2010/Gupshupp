@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Check, Loader2, Send, X } from 'lucide-react';
+import { Check, ChevronRight, Loader2, Send, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getSparkSummaryText, parseSparkContent } from '../../lib/sparkContent';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { SparkPost } from '../../types';
+import { ReshareToBlinkModal } from '../blinks/ReshareToBlinkModal';
 import {
   canUserPostToChannel,
   getChatVerificationTier,
@@ -19,6 +20,7 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
   const { currentUser, chats, usersById, sendMessage } = useApp();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const [showShareToBlink, setShowShareToBlink] = useState(false);
 
   if (!spark || !currentUser) return null;
 
@@ -69,7 +71,7 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
       >
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-2.5 shrink-0" />
         <div className="flex items-center justify-between pb-3 border-b border-white/10">
-          <span className="text-sm font-bold text-white">Share Spark to Chat</span>
+          <span className="text-sm font-bold text-white">Share Spark</span>
           <button
             type="button"
             onClick={onClose}
@@ -80,7 +82,33 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto py-3 space-y-1.5">
+        {/* Share to 24h Blink (Story) Option */}
+        <button
+          type="button"
+          onClick={() => setShowShareToBlink(true)}
+          className="mt-3 w-full p-3 rounded-2xl bg-gradient-to-r from-violet-600/20 via-fuchsia-600/20 to-pink-600/20 hover:from-violet-600/30 hover:via-fuchsia-600/30 hover:to-pink-600/30 border border-fuchsia-500/35 flex items-center justify-between gap-3 active:scale-[0.99] transition-all shrink-0"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full p-[2px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 shrink-0">
+              <div className="w-full h-full rounded-full bg-[#11121A] flex items-center justify-center">
+                <Sparkles className="w-4 h-4 text-fuchsia-300" />
+              </div>
+            </div>
+            <div className="text-left min-w-0">
+              <div className="text-xs font-bold text-white truncate">Add Spark to your Blink</div>
+              <div className="text-[11px] text-zinc-300 truncate">
+                Reshare as a 24h story card with music & caption
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-fuchsia-300 shrink-0" />
+        </button>
+
+        <div className="pt-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+          Send to Chat
+        </div>
+
+        <div className="flex-1 overflow-y-auto py-2 space-y-1.5">
           {visibleChats.map((c) => {
             const otherId = !c.is_group
               ? c.participants.find((id) => id !== currentUser.id) || ''
@@ -148,6 +176,15 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
           <span>Send to {selectedIds.length} chat{selectedIds.length === 1 ? '' : 's'}</span>
         </button>
       </div>
+
+      <ReshareToBlinkModal
+        source={showShareToBlink ? { kind: 'spark', spark } : null}
+        onClose={() => setShowShareToBlink(false)}
+        onPublished={() => {
+          setShowShareToBlink(false);
+          onClose();
+        }}
+      />
     </div>
   );
 }

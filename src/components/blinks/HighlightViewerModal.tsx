@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Music2, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { parseBlinkResharePayload } from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { BlinkHighlight, UserProfile } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { BlinkReshareCard } from './BlinkReshareCard';
 
 interface HighlightViewerModalProps {
   highlight: BlinkHighlight | null;
@@ -26,40 +28,134 @@ export function HighlightViewerModal({
   onHashtagClick,
 }: HighlightViewerModalProps) {
   const { removeHighlightItem, deleteHighlight } = useApp();
-  const { playTrack, pause } = useMusicPlayer();
+  const {
+    playTrack,
+    resumeTrack,
+    pause,
+    isPlaying,
+    progress: audioProgress,
+    activeContextId,
+    lastEndedContextId,
+    endedSignal,
+  } = useMusicPlayer();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [userPausedMusic, setUserPausedMusic] = useState(false);
+  const [slideProgress, setSlideProgress] = useState(0);
+  const [audioFallbackActive, setAudioFallbackActive] = useState(false);
+  const handledEndedSignalRef = useRef<number>(endedSignal);
+  const slideProgressRef = useRef<number>(0);
+  const wasPausedRef = useRef<boolean>(false);
 
   const items = highlight?.items || [];
   const current = items[index] || items[0] || null;
+  const slideContextId = highlight && current ? `highlight_${highlight.id}_${current.id}` : null;
+  const hasSong = Boolean(current?.music_track?.previewUrl);
+  const isViewerPaused = paused || userPausedMusic;
+  const isThisSlideAudioActive = Boolean(
+    hasSong && slideContextId && activeContextId === slideContextId
+  );
+
+  const advanceToNext = () => {
+    if (index < items.length - 1) {
+      setIndex((i) => i + 1);
+    } else {
+      onClose();
+    }
+  };
 
   useEffect(() => {
     setIndex(0);
+    slideProgressRef.current = 0;
+    wasPausedRef.current = false;
+    setSlideProgress(0);
+    setUserPausedMusic(false);
+    setAudioFallbackActive(false);
   }, [highlight?.id]);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current || !slideContextId) return;
+    slideProgressRef.current = 0;
+    wasPausedRef.current = false;
+    setSlideProgress(0);
+    setUserPausedMusic(false);
+    setAudioFallbackActive(false);
+    handledEndedSignalRef.current = endedSignal;
     if (current.music_track?.previewUrl) {
-      playTrack(current.music_track);
+      playTrack(current.music_track, slideContextId);
+    } else {
+      pause();
     }
     return () => {
       pause();
     };
-  }, [current?.id, playTrack, pause]);
+  }, [current?.id, slideContextId, playTrack, pause]);
 
   useEffect(() => {
-    if (!highlight || !current || paused) return;
-    const timer = window.setTimeout(() => {
-      if (index < items.length - 1) {
-        setIndex((i) => i + 1);
-      } else {
-        onClose();
-      }
-    }, 6000);
+    if (!hasSong || !isThisSlideAudioActive) {
+      wasPausedRef.current = isViewerPaused;
+      return;
+    }
+    if (isViewerPaused && !wasPausedRef.current) {
+      pause();
+    } else if (!isViewerPaused && wasPausedRef.current) {
+      resumeTrack();
+    }
+    wasPausedRef.current = isViewerPaused;
+  }, [hasSong, isThisSlideAudioActive, isViewerPaused, pause, resumeTrack]);
+
+  useEffect(() => {
+    if (!hasSong || !current || isViewerPaused) return;
+    if (isThisSlideAudioActive && isPlaying) {
+      setAudioFallbackActive(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setAudioFallbackActive(true), 2800);
     return () => window.clearTimeout(timer);
-  }, [highlight?.id, current?.id, index, items.length, paused, onClose]);
+  }, [hasSong, current?.id, isViewerPaused, isThisSlideAudioActive, isPlaying]);
+
+  useEffect(() => {
+    if (!hasSong || !slideContextId || isViewerPaused) return;
+    if (
+      endedSignal !== handledEndedSignalRef.current &&
+      lastEndedContextId === slideContextId
+    ) {
+      handledEndedSignalRef.current = endedSignal;
+      advanceToNext();
+    }
+  }, [endedSignal, lastEndedContextId, hasSong, slideContextId, isViewerPaused, index, items.length]);
+
+  useEffect(() => {
+    if (!highlight || !current || isViewerPaused) return;
+    if (hasSong && !audioFallbackActive) return;
+
+    const totalDurationMs = hasSong ? 15000 : 10000;
+    const stepMs = 60;
+    const increment = stepMs / totalDurationMs;
+
+    const interval = window.setInterval(() => {
+      const next = slideProgressRef.current + increment;
+      if (next >= 1) {
+        slideProgressRef.current = 1;
+        setSlideProgress(1);
+        window.clearInterval(interval);
+        advanceToNext();
+      } else {
+        slideProgressRef.current = next;
+        setSlideProgress(next);
+      }
+    }, stepMs);
+
+    return () => window.clearInterval(interval);
+  }, [highlight?.id, current?.id, hasSong, audioFallbackActive, index, items.length, isViewerPaused]);
 
   if (!highlight || !current || !owner) return null;
+
+  const activeProgressFraction =
+    hasSong && isThisSlideAudioActive && !audioFallbackActive
+      ? audioProgress
+      : slideProgress;
+  const resharePayload = parseBlinkResharePayload(current.image_url);
 
   const fontClass =
     current.font_style === 'serif'
@@ -75,6 +171,7 @@ export function HighlightViewerModal({
       <div
         onPointerDown={() => setPaused(true)}
         onPointerUp={() => setPaused(false)}
+        onPointerCancel={() => setPaused(false)}
         className={`relative w-full max-w-md h-full sm:h-[88dvh] sm:rounded-3xl overflow-hidden flex flex-col justify-between ${
           current.media_type === 'text'
             ? `bg-gradient-to-br ${current.gradient_style || 'from-violet-600 to-fuchsia-600'}`
@@ -94,15 +191,22 @@ export function HighlightViewerModal({
         {/* Progress + Header */}
         <div className="relative z-20 p-4 space-y-3">
           <div className="flex gap-1">
-            {items.map((item, idx) => (
-              <div key={item.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
-                <div
-                  className={`h-full bg-white transition-all duration-300 ${
-                    idx < index ? 'w-full' : idx === index ? 'w-full opacity-95' : 'w-0'
-                  }`}
-                />
-              </div>
-            ))}
+            {items.map((item, idx) => {
+              const fillPct =
+                idx < index
+                  ? 100
+                  : idx === index
+                  ? Math.max(0, Math.min(100, activeProgressFraction * 100))
+                  : 0;
+              return (
+                <div key={item.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
+                  <div
+                    style={{ width: `${fillPct}%` }}
+                    className="h-full bg-white transition-[width] duration-100 ease-linear"
+                  />
+                </div>
+              );
+            })}
           </div>
 
           <div className="flex items-center justify-between gap-2">
@@ -164,12 +268,39 @@ export function HighlightViewerModal({
           </div>
 
           {current.music_track && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md text-xs text-fuchsia-200 max-w-full">
-              <Music2 className="w-3.5 h-3.5 shrink-0" />
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (current.music_track && slideContextId) {
+                  if (isThisSlideAudioActive && isPlaying) {
+                    setUserPausedMusic(true);
+                    pause();
+                  } else {
+                    setUserPausedMusic(false);
+                    setAudioFallbackActive(false);
+                    if (isThisSlideAudioActive) resumeTrack();
+                    else playTrack(current.music_track, slideContextId);
+                  }
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-xs text-fuchsia-200 max-w-full transition-colors"
+            >
+              <Music2
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isThisSlideAudioActive && isPlaying ? 'animate-pulse text-fuchsia-300' : ''
+                }`}
+              />
               <span className="truncate">
                 {current.music_track.title} · {current.music_track.artist}
               </span>
-            </div>
+              {(audioFallbackActive || userPausedMusic) && !isPlaying && (
+                <span className="text-[10px] font-bold text-white/80 shrink-0">
+                  · {userPausedMusic ? 'Paused' : 'Tap to play'}
+                </span>
+              )}
+            </button>
           )}
         </div>
 
@@ -186,33 +317,73 @@ export function HighlightViewerModal({
           />
         </div>
 
-        {/* Center Text */}
-        {current.text_content && (
-          <div className="relative z-20 px-6 text-center pointer-events-none">
-            <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
-              <MentionText
-                text={current.text_content}
-                onMentionClick={
-                  onViewProfile
-                    ? (uid) => {
-                        onClose();
-                        onViewProfile(uid);
-                      }
-                    : undefined
+        {/* Center Content (Reshare Card or Text) */}
+        {resharePayload ? (
+          <div className="relative z-20 px-5 flex flex-col items-center gap-3 pointer-events-none">
+            <BlinkReshareCard
+              payload={resharePayload}
+              interactive
+              onOpenAuthor={(uid) => {
+                if (onViewProfile) {
+                  onClose();
+                  onViewProfile(uid);
                 }
-                onHashtagClick={
-                  onHashtagClick
-                    ? (tag) => {
-                        onClose();
-                        onHashtagClick(tag);
-                      }
-                    : undefined
-                }
-                mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
-                hashtagClassName="text-sky-200 underline decoration-1 underline-offset-2 hover:text-white"
-              />
-            </p>
+              }}
+            />
+            {current.text_content && (
+              <p className="pointer-events-auto max-w-[92%] px-3.5 py-2 rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 text-sm font-bold text-white text-center shadow-lg">
+                <MentionText
+                  text={current.text_content}
+                  onMentionClick={
+                    onViewProfile
+                      ? (uid) => {
+                          onClose();
+                          onViewProfile(uid);
+                        }
+                      : undefined
+                  }
+                  onHashtagClick={
+                    onHashtagClick
+                      ? (tag) => {
+                          onClose();
+                          onHashtagClick(tag);
+                        }
+                      : undefined
+                  }
+                  mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
+                  hashtagClassName="text-sky-200 underline decoration-1 underline-offset-2 hover:text-white"
+                />
+              </p>
+            )}
           </div>
+        ) : (
+          current.text_content && (
+            <div className="relative z-20 px-6 text-center pointer-events-none">
+              <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
+                <MentionText
+                  text={current.text_content}
+                  onMentionClick={
+                    onViewProfile
+                      ? (uid) => {
+                          onClose();
+                          onViewProfile(uid);
+                        }
+                      : undefined
+                  }
+                  onHashtagClick={
+                    onHashtagClick
+                      ? (tag) => {
+                          onClose();
+                          onHashtagClick(tag);
+                        }
+                      : undefined
+                  }
+                  mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
+                  hashtagClassName="text-sky-200 underline decoration-1 underline-offset-2 hover:text-white"
+                />
+              </p>
+            </div>
+          )
         )}
 
         <div className="relative z-20 p-4 flex items-center justify-between text-[11px] text-white/75">

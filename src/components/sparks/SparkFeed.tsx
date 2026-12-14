@@ -32,11 +32,19 @@ interface SparkFeedProps {
   onOpenCreateSpark: () => void;
   onViewProfile: (userId: string) => void;
   onHashtagClick?: (tag: string) => void;
+  focusSparkId?: string | null;
+  onClearFocusSpark?: () => void;
 }
 
 const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
 
-export function SparkFeed({ onOpenCreateSpark, onViewProfile, onHashtagClick }: SparkFeedProps) {
+export function SparkFeed({
+  onOpenCreateSpark,
+  onViewProfile,
+  onHashtagClick,
+  focusSparkId,
+  onClearFocusSpark,
+}: SparkFeedProps) {
   const { currentUser, usersById, sparks, toggleSparkLike, voteSparkPoll } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
@@ -87,6 +95,23 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile, onHashtagClick }: 
       // Ignore storage errors
     }
   }, [savedIds]);
+
+  // Scroll to a specific Spark when navigated from a reshared Blink card
+  useEffect(() => {
+    if (!focusSparkId) return;
+    setFeedFilter('all');
+    const timer = window.setTimeout(() => {
+      const container = feedScrollRef.current;
+      if (!container) return;
+      const target = container.querySelector<HTMLElement>(`[data-spark-id="${focusSparkId}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setActiveSparkId(focusSparkId);
+      }
+      onClearFocusSpark?.();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [focusSparkId, onClearFocusSpark]);
 
   // Keep activeSparkId valid when switching filters or when a new Spark is posted at the top
   useEffect(() => {

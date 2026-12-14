@@ -169,7 +169,8 @@ export function MessageBubble({
     ? { kind: 'none' as const, emoji: '' }
     : resolveReactionEffect(message.reactions);
   const reactionBubbleClass = getReactionBubbleClasses(reactionEffect.kind);
-  const isPendingScheduled = !message.is_delivered && Boolean(message.scheduled_for);
+  const isOfflinePending = Boolean(message.media_meta?.__offlinePending);
+  const isPendingScheduled = !isOfflinePending && !message.is_delivered && Boolean(message.scheduled_for);
   const scheduledLabel = message.scheduled_for
     ? new Date(message.scheduled_for).toLocaleString([], {
         month: 'short',
@@ -671,10 +672,21 @@ export function MessageBubble({
 
         {/* Timestamp & Read Receipts */}
         <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-500 font-mono-num">
-          <span>{isPendingScheduled ? `Sends ${scheduledLabel}` : timeLabel}</span>
+          <span>
+            {isOfflinePending
+              ? `${timeLabel} · Queued`
+              : isPendingScheduled
+              ? `Sends ${scheduledLabel}`
+              : timeLabel}
+          </span>
           {isMine && !message.is_deleted && (
             <span className="inline-flex items-center gap-0.5">
-              {isPendingScheduled ? (
+              {isOfflinePending ? (
+                <Clock
+                  className="w-3 h-3 text-amber-400 inline"
+                  aria-label="Waiting for network"
+                />
+              ) : isPendingScheduled ? (
                 <Clock className="w-3 h-3 text-sky-400 inline" />
               ) : message.is_read ? (
                 <>

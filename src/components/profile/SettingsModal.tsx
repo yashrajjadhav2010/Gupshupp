@@ -1,0 +1,627 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Ban,
+  BarChart3,
+  ChevronRight,
+  Edit3,
+  Globe,
+  HardDrive,
+  KeyRound,
+  Lock,
+  LogOut,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  ShieldCheck,
+  Star,
+  Trash2,
+  Wand2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { getUserAvatarFallback } from '../../services/avatarService';
+import { formatBytesCompact, OfflineCacheStats } from '../../services/offlineCacheService';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
+
+interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onOpenEditProfile: () => void;
+  onOpenQr: () => void;
+  onOpenCloseFriends: () => void;
+  onOpenInsights: () => void;
+  onOpenVaultSettings?: () => void;
+  canOpenAdminPanel?: boolean;
+  onOpenAdminPanel?: () => void;
+  onOpenAuthSetup?: () => void;
+  onSignOut?: () => void;
+}
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  onOpenEditProfile,
+  onOpenQr,
+  onOpenCloseFriends,
+  onOpenInsights,
+  onOpenVaultSettings,
+  canOpenAdminPanel = false,
+  onOpenAdminPanel,
+  onOpenAuthSetup,
+  onSignOut,
+}: SettingsModalProps) {
+  const {
+    isPreviewMode,
+    setPreviewOnboarding,
+    resetPreviewData,
+    currentUser,
+    usersById,
+    blockedUsers,
+    messagesByChat,
+    isOnlineNetwork,
+    pendingOutboxCount,
+    getOfflineCacheStats,
+    clearOfflineCache,
+    refreshWorkspaceData,
+    updateCurrentUser,
+    toggleBlockUser,
+  } = useApp();
+
+  const [cacheStats, setCacheStats] = useState<OfflineCacheStats | null>(null);
+  const [syncingCache, setSyncingCache] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [confirmClearCache, setConfirmClearCache] = useState(false);
+  const [showBlockedList, setShowBlockedList] = useState(false);
+  const [togglingPrivacy, setTogglingPrivacy] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void getOfflineCacheStats().then((stats) => {
+      if (active) setCacheStats(stats);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, getOfflineCacheStats, messagesByChat]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !currentUser) return null;
+
+  const closeFriendsCount = currentUser.vault_settings?.closeFriendsIds?.length || 0;
+  const myBlocked = blockedUsers.filter((b) => b.blocker_id === currentUser.id);
+
+  const handleTogglePrivate = async () => {
+    if (togglingPrivacy) return;
+    setTogglingPrivacy(true);
+    try {
+      await updateCurrentUser({ is_private: !currentUser.is_private });
+    } finally {
+      setTogglingPrivacy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 md:left-[84px] lg:left-[265px] bg-[#08090f] flex flex-col overflow-hidden">
+      {/* Sticky Full-Screen Instagram-Style Header */}
+      <header className="shrink-0 bg-[#08090f]/95 backdrop-blur-xl border-b border-white/10 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6">
+        <div className="max-w-2xl mx-auto flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to profile"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-lg font-extrabold text-white tracking-tight truncate">
+              Settings and activity
+            </h1>
+            <p className="text-[11px] text-zinc-400 truncate">@{currentUser.handle}</p>
+          </div>
+        </div>
+      </header>
+
+      {/* Scrollable Settings Body */}
+      <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
+        <div className="max-w-2xl mx-auto space-y-6">
+          {/* Section 1: Your Account */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Your account
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenEditProfile();
+                }}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                    <Edit3 className="w-4 h-4 text-violet-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Edit Profile</div>
+                    <div className="text-xs text-zinc-400 truncate">
+                      Photo, display name, bio, anthem &amp; links
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQr();
+                }}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 flex items-center justify-center shrink-0">
+                    <QrCode className="w-4 h-4 text-fuchsia-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">QR Code &amp; Share Link</div>
+                    <div className="text-xs text-zinc-400 truncate">
+                      Share your profile card with friends
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
+                    {currentUser.is_private ? (
+                      <Lock className="w-4 h-4 text-amber-300" />
+                    ) : (
+                      <Globe className="w-4 h-4 text-sky-300" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Account Privacy</div>
+                    <div className="text-xs text-zinc-400">
+                      {currentUser.is_private
+                        ? 'Private — only approved followers see your Sparks'
+                        : 'Public — anyone can view your Sparks & follow you'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={currentUser.is_private}
+                  disabled={togglingPrivacy}
+                  onClick={() => void handleTogglePrivate()}
+                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                    currentUser.is_private ? 'bg-fuchsia-600' : 'bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      currentUser.is_private ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Section 2: Who can see your content & Privacy */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Who can see your content
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCloseFriends();
+                }}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                    <Star className="w-4 h-4 text-emerald-400 fill-emerald-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Close Friends</div>
+                    <div className="text-xs text-zinc-400">
+                      {closeFriendsCount > 0
+                        ? `${closeFriendsCount} ${closeFriendsCount === 1 ? 'person' : 'people'} in your circle`
+                        : 'Share private Blinks with select friends'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              {onOpenVaultSettings && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenVaultSettings();
+                  }}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center shrink-0">
+                      <Shield className="w-4 h-4 text-indigo-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Secret Vault &amp; Chat Lock</div>
+                      <div className="text-xs text-zinc-400">
+                        Manage Vault PIN, auto-lock &amp; hidden chats
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                </button>
+              )}
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowBlockedList((s) => !s)}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0">
+                      <Ban className="w-4 h-4 text-rose-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Blocked Accounts</div>
+                      <div className="text-xs text-zinc-400">
+                        {myBlocked.length === 0
+                          ? 'No blocked users'
+                          : `${myBlocked.length} blocked ${myBlocked.length === 1 ? 'account' : 'accounts'}`}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform ${
+                      showBlockedList ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+
+                {showBlockedList && (
+                  <div className="px-4 pb-3.5 pt-1 space-y-2 border-t border-white/5 bg-[#0c0e14]">
+                    {myBlocked.length === 0 ? (
+                      <div className="py-3 text-center text-xs text-zinc-500">
+                        You haven&apos;t blocked anyone.
+                      </div>
+                    ) : (
+                      myBlocked.map((b) => {
+                        const target = usersById[b.blocked_id];
+                        if (!target) return null;
+                        return (
+                          <div
+                            key={b.id}
+                            className="flex items-center justify-between gap-2 py-1.5"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={target.avatar_url || getUserAvatarFallback(target.handle)}
+                                alt={target.display_name}
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-8 rounded-full object-cover shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                                  <span className="truncate">{target.display_name}</span>
+                                  <VerificationBadge
+                                    tier={getUserVerificationTier(target)}
+                                    size="xs"
+                                  />
+                                </div>
+                                <div className="text-[11px] text-zinc-400 truncate">
+                                  @{target.handle}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void toggleBlockUser(target.id)}
+                              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 shrink-0"
+                            >
+                              Unblock
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Section 3: Creator & Tools */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              For creators &amp; tools
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenInsights();
+                }}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 flex items-center justify-center shrink-0">
+                    <BarChart3 className="w-4 h-4 text-fuchsia-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Creator Insights</div>
+                    <div className="text-xs text-zinc-400">
+                      Spark reach, engagement &amp; Blink viewer analytics
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              {canOpenAdminPanel && onOpenAdminPanel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAdminPanel();
+                  }}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center shrink-0">
+                      <ShieldCheck className="w-4 h-4 text-blue-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Admin Console</div>
+                      <div className="text-xs text-zinc-400">
+                        Manage users, verification badges &amp; platform stats
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* Section 4: Data Usage & Offline Storage */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Data usage &amp; storage
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 p-4 space-y-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                    <HardDrive className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Offline Chat Cache</div>
+                    <div className="text-xs text-zinc-400 font-mono-num mt-0.5">
+                      {cacheStats
+                        ? `${cacheStats.cachedMessagesCount.toLocaleString()} messages · ${cacheStats.cachedChatsCount} chats · ${formatBytesCompact(cacheStats.estimatedSizeBytes)}`
+                        : 'Saving chats locally for instant offline access'}
+                    </div>
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                      {isOnlineNetwork ? (
+                        <>
+                          <Wifi className="w-3 h-3 text-emerald-400" />
+                          <span>Connected · Delta sync active</span>
+                        </>
+                      ) : (
+                        <>
+                          <WifiOff className="w-3 h-3 text-amber-400" />
+                          <span>Offline mode · Reading from local device storage</span>
+                        </>
+                      )}
+                      {pendingOutboxCount > 0 && (
+                        <span className="text-amber-300 font-semibold">
+                          · {pendingOutboxCount} queued
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {!isPreviewMode && (
+                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.07]">
+                  {isOnlineNetwork && (
+                    <button
+                      type="button"
+                      disabled={syncingCache}
+                      onClick={async () => {
+                        setSyncingCache(true);
+                        try {
+                          await refreshWorkspaceData();
+                          const fresh = await getOfflineCacheStats();
+                          setCacheStats(fresh);
+                        } finally {
+                          setSyncingCache(false);
+                        }
+                      }}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 text-fuchsia-400 ${
+                          syncingCache ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>{syncingCache ? 'Syncing...' : 'Sync Now'}</span>
+                    </button>
+                  )}
+
+                  {confirmClearCache ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={clearingCache}
+                        onClick={async () => {
+                          setClearingCache(true);
+                          try {
+                            await clearOfflineCache();
+                            const fresh = await getOfflineCacheStats();
+                            setCacheStats(fresh);
+                            setConfirmClearCache(false);
+                          } finally {
+                            setClearingCache(false);
+                          }
+                        }}
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                      >
+                        {clearingCache ? 'Clearing...' : 'Confirm Clear'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearCache(false)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 text-zinc-300 text-xs font-semibold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearCache(true)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/30 text-xs font-semibold text-zinc-300 hover:text-rose-300 inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear Cache</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <PWAInstallButton variant="card" />
+          </section>
+
+          {/* Section 5: Workspace & Session */}
+          {(isPreviewMode || onOpenAuthSetup || onSignOut) && (
+            <section className="space-y-2">
+              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                App &amp; login
+              </div>
+              <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+                {isPreviewMode && (
+                  <div className="p-4 space-y-3">
+                    <div>
+                      <div className="text-sm font-semibold text-white">UI Preview Workspace</div>
+                      <p className="text-xs text-zinc-400 mt-0.5">
+                        Changes save locally in your browser until Clerk &amp; Supabase keys are connected.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          setPreviewOnboarding(true);
+                        }}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+                      >
+                        <Wand2 className="w-3.5 h-3.5 text-fuchsia-400" />
+                        <span>Test Onboarding</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetPreviewData();
+                          onClose();
+                        }}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Reset Demo</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {onOpenAuthSetup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAuthSetup();
+                    }}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                        <KeyRound className="w-4 h-4 text-violet-300" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white">
+                          Connect Clerk &amp; Supabase Keys
+                        </div>
+                        <div className="text-xs text-zinc-400">
+                          Switch from local preview to live sync
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                  </button>
+                )}
+
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSignOut();
+                    }}
+                    className="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-rose-500/10 transition-colors text-left text-rose-400"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center shrink-0">
+                      <LogOut className="w-4 h-4 text-rose-400" />
+                    </div>
+                    <div className="text-sm font-bold">Log out</div>
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          <footer className="pt-2 pb-4 text-center">
+            <p className="text-[11px] text-zinc-500 tracking-wide">
+              Crafted with <span aria-hidden="true">💙</span> by{' '}
+              <span className="font-semibold text-zinc-300">YASHRAJ JADHAV</span>
+            </p>
+          </footer>
+        </div>
+      </div>
+    </div>
+  );
+}

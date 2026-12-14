@@ -28,6 +28,7 @@ interface DesktopNavProps {
   onOpenCreateSpark: () => void;
   onOpenShortcuts: () => void;
   onOpenEditProfile: () => void;
+  onNavigateTab?: (tab: AppTab) => void;
   onOpenAuthSetup?: () => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
@@ -39,6 +40,7 @@ export function DesktopNav({
   onOpenCreateSpark,
   onOpenShortcuts,
   onOpenEditProfile,
+  onNavigateTab,
   onOpenAuthSetup,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
@@ -120,7 +122,10 @@ export function DesktopNav({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  onNavigateTab?.(item.id);
+                }}
                 className={`relative w-full flex items-center justify-center lg:justify-between px-3 py-3 rounded-2xl text-sm font-semibold transition-colors whitespace-nowrap ${
                   active ? 'text-white' : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
                 }`}
@@ -265,7 +270,10 @@ export function DesktopNav({
           <div className="flex items-center justify-center lg:justify-between gap-2.5 p-2 rounded-2xl bg-[#11121A] border border-white/10">
             <button
               type="button"
-              onClick={() => setActiveTab('profile')}
+              onClick={() => {
+                setActiveTab('profile');
+                onNavigateTab?.('profile');
+              }}
               className="flex items-center gap-2.5 min-w-0 text-left"
             >
               <div className="relative shrink-0">
