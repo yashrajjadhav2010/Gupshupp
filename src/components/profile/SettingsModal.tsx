@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Shield,
   ShieldCheck,
+  Sparkles,
   Star,
   Trash2,
   Wand2,
@@ -36,6 +37,7 @@ interface SettingsModalProps {
   onOpenQr: () => void;
   onOpenCloseFriends: () => void;
   onOpenInsights: () => void;
+  onOpenVibeRecap?: () => void;
   onOpenSavedCollections?: () => void;
   onOpenVaultSettings?: () => void;
   canOpenAdminPanel?: boolean;
@@ -51,6 +53,7 @@ export function SettingsModal({
   onOpenQr,
   onOpenCloseFriends,
   onOpenInsights,
+  onOpenVibeRecap,
   onOpenSavedCollections,
   onOpenVaultSettings,
   canOpenAdminPanel = false,
@@ -452,6 +455,30 @@ export function SettingsModal({
                 </div>
                 <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
               </button>
+
+              {onOpenVibeRecap && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenVibeRecap();
+                  }}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4 text-violet-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">GupShup Vibe Recap</div>
+                      <div className="text-xs text-zinc-400">
+                        Your shareable archetype card, streak &amp; anthem
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                </button>
+              )}
 
               {canOpenAdminPanel && onOpenAdminPanel && (
                 <button

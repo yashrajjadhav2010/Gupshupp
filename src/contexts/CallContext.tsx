@@ -70,6 +70,7 @@ interface CallContextValue {
   audioPlaybackBlocked: boolean;
   resumeRemoteAudio: () => void;
   remoteAudioRef: React.RefObject<HTMLAudioElement | null>;
+  getSocket: () => Socket | null;
 }
 
 const CallContext = createContext<CallContextValue | null>(null);
@@ -2441,6 +2442,7 @@ export function CallProvider({
     audioPlaybackBlocked,
     resumeRemoteAudio,
     remoteAudioRef,
+    getSocket: () => socketRef.current,
   };
 
   return (

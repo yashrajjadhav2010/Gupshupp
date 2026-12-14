@@ -10,6 +10,30 @@ export interface MusicTrack {
   externalUrl: string;
 }
 
+export interface MusicJamTrack {
+  id: string;
+  videoId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  addedById: string;
+  addedAt: string;
+}
+
+export interface MusicJamSession {
+  active: boolean;
+  hostId: string;
+  currentTrack: MusicJamTrack | null;
+  queue: MusicJamTrack[];
+  isPlaying: boolean;
+  positionSec: number;
+  updatedAt: string;
+  listeners: string[];
+  rev?: number;
+  lastActionBy?: string;
+  lastActionText?: string;
+}
+
 export interface UserNote {
   id: string;
   text: string;
@@ -155,6 +179,21 @@ export interface PollData {
   question: string;
   options: PollOption[];
   allowMultiple: boolean;
+}
+
+export type EventRsvpStatus = 'going' | 'maybe' | 'declined';
+
+export type EventAccentId = 'violet' | 'sunset' | 'emerald' | 'sky';
+
+export interface ChatEventData {
+  id: string;
+  title: string;
+  startsAt: string;
+  location?: string;
+  description?: string;
+  emoji?: string;
+  accentId?: EventAccentId;
+  rsvps: Record<string, EventRsvpStatus>;
 }
 
 export type GameType = 'xo' | 'connect4' | 'ludo' | 'rps';

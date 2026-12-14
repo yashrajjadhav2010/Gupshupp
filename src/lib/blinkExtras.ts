@@ -67,6 +67,17 @@ export type BlinkSticker =
       emoji: string;
       /** Map of userId -> 0..100 slider score */
       scores: Record<string, number>;
+    }
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'countdown';
+      x: number;
+      y: number;
+      title: string;
+      targetAt: string;
+      emoji?: string;
+      subscribers: string[];
     };
 
 export interface SparkReshareBlinkPayload {
@@ -89,7 +100,30 @@ export interface SparkReshareBlinkPayload {
   createdAt: string;
 }
 
-export type BlinkResharePayload = BlinkRepostPayload | SparkReshareBlinkPayload;
+export interface VibeRecapBlinkPayload {
+  kind: 'vibe_recap';
+  userId: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string;
+  archetype: string;
+  archetypeTagline: string;
+  themeId: 'obsidian' | 'sunset' | 'aurora' | 'rose';
+  sparksCount: number;
+  totalLikes: number;
+  bestStreak: number;
+  followersCount: number;
+  topBuddyName?: string;
+  topBuddyHandle?: string;
+  anthemTitle?: string;
+  anthemArtist?: string;
+  periodLabel: string;
+}
+
+export type BlinkResharePayload =
+  | BlinkRepostPayload
+  | SparkReshareBlinkPayload
+  | VibeRecapBlinkPayload;
 
 export function isBlinkStickerEntry(entry: any): entry is BlinkSticker {
   return Boolean(
@@ -99,7 +133,8 @@ export function isBlinkStickerEntry(entry: any): entry is BlinkSticker {
       typeof entry.stickerId === 'string' &&
       (entry.stickerType === 'poll' ||
         entry.stickerType === 'question' ||
-        entry.stickerType === 'slider')
+        entry.stickerType === 'slider' ||
+        entry.stickerType === 'countdown')
   );
 }
 
@@ -198,6 +233,31 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         createdAt: String(raw.createdAt || ''),
       };
     }
+    if (raw?.kind === 'vibe_recap' && typeof raw.archetype === 'string') {
+      const themeId =
+        raw.themeId === 'sunset' || raw.themeId === 'aurora' || raw.themeId === 'rose'
+          ? raw.themeId
+          : 'obsidian';
+      return {
+        kind: 'vibe_recap',
+        userId: String(raw.userId || ''),
+        handle: String(raw.handle || 'user'),
+        displayName: String(raw.displayName || 'GupShup User'),
+        avatarUrl: String(raw.avatarUrl || ''),
+        archetype: String(raw.archetype),
+        archetypeTagline: String(raw.archetypeTagline || ''),
+        themeId,
+        sparksCount: Number(raw.sparksCount || 0),
+        totalLikes: Number(raw.totalLikes || 0),
+        bestStreak: Number(raw.bestStreak || 0),
+        followersCount: Number(raw.followersCount || 0),
+        topBuddyName: typeof raw.topBuddyName === 'string' ? raw.topBuddyName : undefined,
+        topBuddyHandle: typeof raw.topBuddyHandle === 'string' ? raw.topBuddyHandle : undefined,
+        anthemTitle: typeof raw.anthemTitle === 'string' ? raw.anthemTitle : undefined,
+        anthemArtist: typeof raw.anthemArtist === 'string' ? raw.anthemArtist : undefined,
+        periodLabel: String(raw.periodLabel || 'GupShup Recap'),
+      };
+    }
   } catch {
     return null;
   }
@@ -215,7 +275,10 @@ export function getBlinkCoverImageUrl(
         ? reshare.originalImageUrl
         : null;
     }
-    return reshare.sparkKind === 'photo' && reshare.imageUrl ? reshare.imageUrl : null;
+    if (reshare.kind === 'spark_reshare') {
+      return reshare.sparkKind === 'photo' && reshare.imageUrl ? reshare.imageUrl : null;
+    }
+    return null;
   }
   return blink.media_type === 'image' ? blink.image_url : null;
 }

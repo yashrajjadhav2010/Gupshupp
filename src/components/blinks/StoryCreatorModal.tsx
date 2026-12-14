@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   AtSign,
   BarChart3,
+  CalendarClock,
   Camera,
   Globe,
   Loader2,
@@ -55,12 +56,22 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const [mentions, setMentions] = useState<BlinkMention[]>([]);
   const [stickers, setStickers] = useState<BlinkSticker[]>([]);
   const [showStickerTray, setShowStickerTray] = useState(false);
-  const [stickerDraftTab, setStickerDraftTab] = useState<'poll' | 'question' | 'slider'>('poll');
+  const [stickerDraftTab, setStickerDraftTab] = useState<
+    'poll' | 'question' | 'slider' | 'countdown'
+  >('poll');
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['Yes', 'No']);
   const [questionPrompt, setQuestionPrompt] = useState('Ask me anything!');
   const [sliderPrompt, setSliderPrompt] = useState('Rate this vibe!');
   const [sliderEmoji, setSliderEmoji] = useState('🔥');
+  const [countdownTitle, setCountdownTitle] = useState('');
+  const [countdownEmoji, setCountdownEmoji] = useState('🎉');
+  const [countdownDate, setCountdownDate] = useState(() => {
+    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
+  const [countdownTime, setCountdownTime] = useState('20:00');
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [mentionSearch, setMentionSearch] = useState('');
   const [mentionStyle, setMentionStyle] = useState<BlinkMention['style']>('rainbow');
@@ -180,7 +191,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         },
       ]);
       setShowStickerTray(false);
-    } else {
+    } else if (stickerDraftTab === 'slider') {
       const prompt = sliderPrompt.trim();
       if (!prompt) return;
       setStickers((prev) => [
@@ -196,6 +207,26 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
           scores: {},
         },
       ]);
+      setShowStickerTray(false);
+    } else {
+      const title = countdownTitle.trim();
+      const target = new Date(`${countdownDate}T${countdownTime}`);
+      if (!title || Number.isNaN(target.getTime())) return;
+      setStickers((prev) => [
+        ...prev,
+        {
+          kind: 'sticker',
+          stickerId: id,
+          stickerType: 'countdown',
+          x: 50,
+          y,
+          title: title.slice(0, 60),
+          targetAt: target.toISOString(),
+          emoji: countdownEmoji || '🎉',
+          subscribers: [],
+        },
+      ]);
+      setCountdownTitle('');
       setShowStickerTray(false);
     }
   };
@@ -499,12 +530,13 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         {/* Interactive Sticker Builder Tray */}
         {showStickerTray && (
           <div className="rounded-2xl bg-[#0c0e14] border border-white/15 p-3 space-y-3">
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#11121A] border border-white/10">
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#11121A] border border-white/10">
               {(
                 [
                   { id: 'poll', label: 'Poll', icon: BarChart3 },
-                  { id: 'question', label: 'Question', icon: MessageSquare },
+                  { id: 'question', label: 'Q&A', icon: MessageSquare },
                   { id: 'slider', label: 'Slider', icon: SlidersHorizontal },
+                  { id: 'countdown', label: 'Event', icon: CalendarClock },
                 ] as const
               ).map((t) => {
                 const Icon = t.icon;
@@ -514,14 +546,14 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                     key={t.id}
                     type="button"
                     onClick={() => setStickerDraftTab(t.id)}
-                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-colors ${
+                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-colors ${
                       active
                         ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
                         : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
-                    <Icon className="w-3 h-3" />
-                    <span>{t.label}</span>
+                    <Icon className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{t.label}</span>
                   </button>
                 );
               })}
@@ -618,6 +650,48 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
               </div>
             )}
 
+            {stickerDraftTab === 'countdown' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={countdownTitle}
+                  onChange={(e) => setCountdownTitle(e.target.value.slice(0, 60))}
+                  placeholder="Countdown title (e.g., Weekend Trip, Album Drop)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={countdownDate}
+                    onChange={(e) => setCountdownDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#11121A] border border-white/10 text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                  />
+                  <input
+                    type="time"
+                    value={countdownTime}
+                    onChange={(e) => setCountdownTime(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-[#11121A] border border-white/10 text-xs text-white focus:outline-none focus:border-fuchsia-500"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {['🎉', '⏳', '🎂', '🎬', '🎵', '✈️', '🚀'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setCountdownEmoji(em)}
+                      className={`w-8 h-8 rounded-xl text-base flex items-center justify-center transition-transform ${
+                        countdownEmoji === em
+                          ? 'bg-amber-500/25 border border-amber-400 scale-105'
+                          : 'bg-white/5 hover:bg-white/10'
+                      }`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               disabled={
@@ -626,7 +700,9 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                   ? !pollQuestion.trim() || pollOptions.filter((o) => o.trim()).length < 2
                   : stickerDraftTab === 'question'
                   ? !questionPrompt.trim()
-                  : !sliderPrompt.trim())
+                  : stickerDraftTab === 'slider'
+                  ? !sliderPrompt.trim()
+                  : !countdownTitle.trim() || Number.isNaN(new Date(`${countdownDate}T${countdownTime}`).getTime()))
               }
               onClick={handleAddInteractiveSticker}
               className="w-full min-h-[38px] py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-xs font-bold text-white"

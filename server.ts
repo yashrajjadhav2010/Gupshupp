@@ -5,6 +5,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachCallSignaling } from './server/callSignaling.ts';
+import { attachMusicJamSync } from './server/musicJamSync.ts';
+import { attachYouTubeRoutes } from './server/youtubeRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,7 +17,9 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '64kb' }));
 
   const httpServer = http.createServer(app);
-  attachCallSignaling(app, httpServer);
+  const io = attachCallSignaling(app, httpServer);
+  attachMusicJamSync(io);
+  attachYouTubeRoutes(app);
 
   const isProduction = process.env.NODE_ENV === 'production';
 

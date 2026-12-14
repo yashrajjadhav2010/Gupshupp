@@ -1,8 +1,21 @@
-import React, { useState } from 'react';
-import { BarChart3, Check, ChevronDown, ChevronUp, EyeOff, MessageSquare, Send, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  Bell,
+  BellRing,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  EyeOff,
+  MessageSquare,
+  Send,
+  X,
+} from 'lucide-react';
 import { BlinkSticker } from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { BlinkStory } from '../../types';
+import { formatCountdownParts } from '../chat/EventMessageBubble';
 
 interface BlinkStickerOverlayProps {
   blink: BlinkStory;
@@ -16,6 +29,7 @@ interface BlinkStickerOverlayProps {
       | { type: 'poll_vote'; optionId: string }
       | { type: 'slider_score'; value: number }
       | { type: 'question_reply'; text: string; anonymous?: boolean }
+      | { type: 'countdown_toggle' }
   ) => Promise<void>;
   onReplyToResponder?: (userId: string, quoteText: string) => void;
 }
@@ -34,6 +48,14 @@ export function BlinkStickerOverlay({
   const [sentNoticeBySticker, setSentNoticeBySticker] = useState<Record<string, boolean>>({});
   const [expandedResponsesId, setExpandedResponsesId] = useState<string | null>(null);
   const [sliderDrafts, setSliderDrafts] = useState<Record<string, number>>({});
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const hasCountdown = stickers.some((s) => s.stickerType === 'countdown');
+
+  useEffect(() => {
+    if (!hasCountdown) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasCountdown]);
 
   if (!stickers.length) return null;
 
@@ -187,6 +209,97 @@ export function BlinkStickerOverlay({
                     Avg {avgScore}% · {scoreValues.length}
                   </span>
                 )}
+              </div>
+            </div>
+          );
+        }
+
+        if (sticker.stickerType === 'countdown') {
+          const countdown = formatCountdownParts(sticker.targetAt, nowMs);
+          const subscribers = sticker.subscribers || [];
+          const isSubscribed = subscribers.includes(currentUserId);
+          const pad = (n: number) => String(n).padStart(2, '0');
+          const dateLabel = new Date(sticker.targetAt).toLocaleString([], {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+
+          return (
+            <div
+              key={`${blink.id}_${sticker.stickerId}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-30 w-[248px] max-w-[86%] rounded-2xl bg-[#11121A]/92 backdrop-blur-xl border border-white/20 shadow-2xl overflow-hidden"
+            >
+              <div className="px-3.5 py-2.5 bg-gradient-to-r from-amber-500/90 via-fuchsia-600/90 to-violet-600/90 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-sm leading-none shrink-0">{sticker.emoji || '⏳'}</span>
+                  <span className="text-xs font-extrabold text-white truncate">
+                    {sticker.title}
+                  </span>
+                </div>
+                <CalendarClock className="w-3.5 h-3.5 text-white/85 shrink-0" />
+              </div>
+
+              <div className="p-3 space-y-2.5">
+                {countdown.status === 'upcoming' ? (
+                  <div className="grid grid-cols-4 gap-1 text-center">
+                    {[
+                      { label: 'D', val: pad(countdown.days) },
+                      { label: 'H', val: pad(countdown.hours) },
+                      { label: 'M', val: pad(countdown.mins) },
+                      { label: 'S', val: pad(countdown.secs) },
+                    ].map((cell) => (
+                      <div
+                        key={cell.label}
+                        className="rounded-xl bg-white/[0.08] border border-white/10 py-1.5"
+                      >
+                        <div className="text-sm font-extrabold text-white font-mono-num leading-tight">
+                          {cell.val}
+                        </div>
+                        <div className="text-[9px] font-bold text-zinc-400">{cell.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : countdown.status === 'live' ? (
+                  <div className="py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-center text-xs font-extrabold text-emerald-300">
+                    Happening Now!
+                  </div>
+                ) : (
+                  <div className="py-2 rounded-xl bg-white/10 text-center text-xs font-bold text-zinc-400">
+                    Countdown Ended
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold text-zinc-400 truncate">
+                    {dateLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void onInteract(sticker.stickerId, { type: 'countdown_toggle' })
+                    }
+                    className={`min-h-[32px] px-2.5 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-all active:scale-95 shrink-0 ${
+                      isSubscribed
+                        ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-200'
+                        : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
+                    }`}
+                  >
+                    {isSubscribed ? (
+                      <BellRing className="w-3 h-3" />
+                    ) : (
+                      <Bell className="w-3 h-3" />
+                    )}
+                    <span>
+                      {isSubscribed ? 'Going' : 'Remind Me'}
+                      {subscribers.length > 0 ? ` · ${subscribers.length}` : ''}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -430,6 +543,21 @@ export function BlinkStickerPreviewChip({
             <span className="absolute left-[60%] top-1/2 -translate-x-1/2 -translate-y-1/2 text-base">
               {sticker.emoji}
             </span>
+          </div>
+        </div>
+      )}
+
+      {sticker.stickerType === 'countdown' && (
+        <div className="p-2.5 space-y-1.5">
+          <div className="text-[11px] font-extrabold text-amber-200 pr-5 truncate flex items-center gap-1">
+            <span>{sticker.emoji || '⏳'}</span>
+            <span className="truncate">{sticker.title}</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1 text-center font-mono-num text-[10px] font-bold text-white">
+            <span className="py-1 rounded-md bg-white/10">00d</span>
+            <span className="py-1 rounded-md bg-white/10">12h</span>
+            <span className="py-1 rounded-md bg-white/10">30m</span>
+            <span className="py-1 rounded-md bg-white/10">00s</span>
           </div>
         </div>
       )}

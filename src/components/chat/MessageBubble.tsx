@@ -15,7 +15,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import { ChatTheme, Message, UserProfile } from '../../types';
+import { ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import {
   getAvatarReactionMood,
@@ -26,6 +26,7 @@ import {
   loadCustomAvatarConfig,
 } from '../../services/avatarStickerService';
 import { CustomAvatarSvg } from './AvatarStickerStudio';
+import { EventMessageBubble } from './EventMessageBubble';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
@@ -62,6 +63,7 @@ interface MessageBubbleProps {
   onRevealHidden: (msg: Message) => void;
   onOpenViewOnce: (msg: Message) => void;
   onVotePoll: (msg: Message, optionId: string) => void;
+  onRespondEvent?: (msg: Message, status: EventRsvpStatus) => void;
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
   onViewProfile?: (userId: string) => void;
@@ -179,6 +181,7 @@ export function MessageBubble({
   onRevealHidden,
   onOpenViewOnce,
   onVotePoll,
+  onRespondEvent,
   onOpenGameArena,
   onOpenSpark,
   onViewProfile,
@@ -540,6 +543,12 @@ export function MessageBubble({
                   <span>
                     {message.media_meta?.sparkKind === 'poll'
                       ? 'Shared a Poll'
+                      : message.media_meta?.sparkKind === 'thread'
+                      ? `Shared a Thread${
+                          message.media_meta?.threadCount
+                            ? ` (${message.media_meta.threadCount} posts)`
+                            : ''
+                        }`
                       : message.media_meta?.sparkKind === 'text'
                       ? 'Shared a Text Post'
                       : 'Shared a Spark'}
@@ -591,6 +600,13 @@ export function MessageBubble({
                 )}
                 <p>{message.text}</p>
               </div>
+            ) : message.media_meta?.cardKind === 'event' && message.media_meta?.event ? (
+              <EventMessageBubble
+                event={message.media_meta.event}
+                currentUserId={currentUserId}
+                usersById={usersById}
+                onRespond={(status) => onRespondEvent?.(message, status)}
+              />
             ) : (
               <div>
                 <span>

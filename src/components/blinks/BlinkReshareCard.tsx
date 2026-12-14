@@ -1,5 +1,16 @@
 import React from 'react';
-import { BarChart3, ExternalLink, Flame, Layers, MapPin, Repeat2 } from 'lucide-react';
+import {
+  BarChart3,
+  ExternalLink,
+  Flame,
+  Heart,
+  Layers,
+  MapPin,
+  Music2,
+  Repeat2,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { BlinkResharePayload } from '../../lib/blinkExtras';
 import { getSparkFontClass, getSparkTheme } from '../../lib/sparkContent';
@@ -117,6 +128,124 @@ export function BlinkReshareCard({
               </div>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (payload.kind === 'vibe_recap') {
+    const origUser = usersById[payload.userId] || null;
+    const displayName = origUser?.display_name || payload.displayName;
+    const handle = origUser?.handle || payload.handle;
+    const avatar = origUser?.avatar_url || payload.avatarUrl || getUserAvatarFallback(handle);
+
+    const cardBg =
+      payload.themeId === 'sunset'
+        ? 'from-[#240c16] via-[#6b1d35] to-[#1a0d16]'
+        : payload.themeId === 'aurora'
+        ? 'from-[#06181a] via-[#0e3c3c] to-[#0a1020]'
+        : payload.themeId === 'rose'
+        ? 'from-[#19091e] via-[#4a154b] to-[#120a18]'
+        : 'from-[#0d081c] via-[#261147] to-[#0b0d17]';
+
+    return (
+      <div className="w-full max-w-[292px] mx-auto space-y-2 pointer-events-auto">
+        <div className="flex items-center justify-center">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white shadow">
+            <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
+            <span>{payload.periodLabel} Recap</span>
+          </span>
+        </div>
+
+        <div
+          onPointerDown={interactive ? (e) => e.stopPropagation() : undefined}
+          onClick={(e) => {
+            if (!interactive) return;
+            e.stopPropagation();
+            if (payload.userId && onOpenAuthor) onOpenAuthor(payload.userId);
+          }}
+          className={`rounded-3xl overflow-hidden bg-gradient-to-br ${cardBg} border border-white/20 p-4 space-y-3 shadow-[0_20px_50px_rgba(0,0,0,0.6)] text-left ${
+            interactive ? 'cursor-pointer hover:scale-[1.015] active:scale-[0.99] transition-transform' : ''
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <img
+              src={avatar}
+              alt={displayName}
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 rounded-full object-cover border border-white/30 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                <span className="truncate">{displayName}</span>
+                <VerificationBadge tier={getUserVerificationTier(origUser)} size="xs" />
+              </div>
+              <div className="text-[10px] text-white/70 truncate">@{handle}</div>
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-fuchsia-300">
+              Vibe Archetype
+            </div>
+            <div className="text-xl font-black text-white tracking-tight leading-tight">
+              {payload.archetype}
+            </div>
+            {payload.archetypeTagline && (
+              <p className="text-[11px] text-white/75 leading-snug mt-0.5">
+                {payload.archetypeTagline}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
+              <div className="text-[9px] font-bold uppercase text-amber-300 flex items-center gap-1">
+                <Flame className="w-2.5 h-2.5" />
+                <span>Streak</span>
+              </div>
+              <div className="text-base font-black text-white font-mono-num">
+                {payload.bestStreak}d
+              </div>
+            </div>
+            <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
+              <div className="text-[9px] font-bold uppercase text-fuchsia-300 flex items-center gap-1">
+                <Sparkles className="w-2.5 h-2.5" />
+                <span>Sparks</span>
+              </div>
+              <div className="text-base font-black text-white font-mono-num">
+                {payload.sparksCount}
+              </div>
+            </div>
+            <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
+              <div className="text-[9px] font-bold uppercase text-rose-300 flex items-center gap-1">
+                <Heart className="w-2.5 h-2.5" />
+                <span>Likes</span>
+              </div>
+              <div className="text-base font-black text-white font-mono-num">
+                {payload.totalLikes}
+              </div>
+            </div>
+            <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
+              <div className="text-[9px] font-bold uppercase text-sky-300 flex items-center gap-1">
+                <Users className="w-2.5 h-2.5" />
+                <span>Circle</span>
+              </div>
+              <div className="text-base font-black text-white font-mono-num">
+                {payload.followersCount}
+              </div>
+            </div>
+          </div>
+
+          {payload.anthemTitle && (
+            <div className="rounded-xl bg-black/35 border border-white/10 px-2.5 py-2 flex items-center gap-2">
+              <Music2 className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="text-[11px] font-semibold text-white truncate">
+                {payload.anthemTitle}
+                {payload.anthemArtist ? ` · ${payload.anthemArtist}` : ''}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     );

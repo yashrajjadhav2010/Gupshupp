@@ -7,7 +7,9 @@ import {
   BlinkStory,
   BlockedUser,
   Chat,
+  ChatEventData,
   ChatFilterTab,
+  EventRsvpStatus,
   FollowRelation,
   FollowRequest,
   GameData,
@@ -200,6 +202,7 @@ interface AppContextValue {
   revealHiddenMessage: (message: Message) => Promise<void>;
   markViewOnceViewed: (message: Message) => Promise<void>;
   votePoll: (message: Message, optionId: string) => Promise<void>;
+  respondToChatEvent: (message: Message, status: EventRsvpStatus) => Promise<void>;
   updateGameMove: (message: Message, nextGameData: GameData) => Promise<void>;
   startInChatGame: (chatId: string, gameType: GameType) => Promise<void>;
   forwardMessage: (message: Message, targetChatIds: string[]) => Promise<void>;
@@ -247,6 +250,7 @@ interface AppContextValue {
       | { type: 'poll_vote'; optionId: string }
       | { type: 'slider_score'; value: number }
       | { type: 'question_reply'; text: string; anonymous?: boolean }
+      | { type: 'countdown_toggle' }
   ) => Promise<void>;
   loadBlinkComments: (blinkId: string) => Promise<void>;
   addBlinkComment: (blinkId: string, text: string) => Promise<void>;
@@ -2468,6 +2472,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [authUserId, isPreviewMode]
   );
 
+  const respondToChatEvent = useCallback(
+    async (message: Message, status: EventRsvpStatus) => {
+      if (!authUserId) return;
+      const existingEvent = message.media_meta?.event as ChatEventData | undefined;
+      if (!existingEvent) return;
+      const nextRsvps: Record<string, EventRsvpStatus> = { ...(existingEvent.rsvps || {}) };
+      if (nextRsvps[authUserId] === status) {
+        delete nextRsvps[authUserId];
+      } else {
+        nextRsvps[authUserId] = status;
+      }
+      const nextMeta = {
+        ...(message.media_meta || {}),
+        cardKind: 'event',
+        event: {
+          ...existingEvent,
+          rsvps: nextRsvps,
+        },
+      };
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, media_meta: nextMeta } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ media_meta: nextMeta }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
   const updateGameMove = useCallback(
     async (message: Message, nextGameData: GameData) => {
       setMessagesByChat((prev) => ({
@@ -3206,6 +3242,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         | { type: 'poll_vote'; optionId: string }
         | { type: 'slider_score'; value: number }
         | { type: 'question_reply'; text: string; anonymous?: boolean }
+        | { type: 'countdown_toggle' }
     ) => {
       if (!authUserId || !currentUser) return;
       const existingEntries = (blink.mentions || []) as any[];
@@ -3252,6 +3289,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return {
             ...entry,
             responses: [response, ...(entry.responses || [])].slice(0, 80),
+          } as BlinkSticker;
+        }
+
+        if (action.type === 'countdown_toggle' && entry.stickerType === 'countdown') {
+          changed = true;
+          const existingSubs = entry.subscribers || [];
+          const hasMe = existingSubs.includes(authUserId);
+          return {
+            ...entry,
+            subscribers: hasMe
+              ? existingSubs.filter((id) => id !== authUserId)
+              : [...existingSubs, authUserId],
           } as BlinkSticker;
         }
 
@@ -4008,6 +4057,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         revealHiddenMessage,
         markViewOnceViewed,
         votePoll,
+        respondToChatEvent,
         updateGameMove,
         startInChatGame,
         forwardMessage,

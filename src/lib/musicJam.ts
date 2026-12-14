@@ -1,0 +1,184 @@
+import { Chat, MusicJamSession, MusicJamTrack } from '../types';
+
+export const MUSIC_JAM_NICKNAME_KEY = '__music_jam__';
+export const YOUTUBE_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+
+export interface YouTubeLookupResult {
+  videoId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+}
+
+export const STARTER_JAM_TRACKS: YouTubeLookupResult[] = [
+  {
+    videoId: 'jfKfPfyJRdk',
+    title: 'lofi hip hop radio - beats to relax/study to',
+    channel: 'Lofi Girl',
+    thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+  },
+  {
+    videoId: '4xDzrJKXOOY',
+    title: 'synthwave radio - beats to chill/game to',
+    channel: 'Lofi Girl',
+    thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+  },
+  {
+    videoId: '5yx6BWlEVcY',
+    title: 'Chillhop Radio - jazzy & lofi hip hop beats',
+    channel: 'Chillhop Music',
+    thumbnail: 'https://i.ytimg.com/vi/5yx6BWlEVcY/hqdefault.jpg',
+  },
+  {
+    videoId: 'Na0w3Mz46GA',
+    title: 'asian lofi radio - beats to relax/study to',
+    channel: 'Lofi Girl',
+    thumbnail: 'https://i.ytimg.com/vi/Na0w3Mz46GA/hqdefault.jpg',
+  },
+];
+
+export function extractYouTubeVideoId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (YOUTUBE_VIDEO_ID_REGEX.test(trimmed)) return trimmed;
+
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const url = new URL(withProto);
+    const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+
+    if (host === 'youtu.be') {
+      const candidate = url.pathname.split('/').filter(Boolean)[0] || '';
+      return YOUTUBE_VIDEO_ID_REGEX.test(candidate) ? candidate : null;
+    }
+
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com'
+    ) {
+      const vParam = url.searchParams.get('v');
+      if (vParam && YOUTUBE_VIDEO_ID_REGEX.test(vParam)) return vParam;
+
+      const segments = url.pathname.split('/').filter(Boolean);
+      if (
+        segments.length >= 2 &&
+        (segments[0] === 'shorts' || segments[0] === 'embed' || segments[0] === 'live')
+      ) {
+        return YOUTUBE_VIDEO_ID_REGEX.test(segments[1]) ? segments[1] : null;
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export function getChatMusicJam(chat?: Pick<Chat, 'nicknames'> | null): MusicJamSession | null {
+  const raw = chat?.nicknames?.[MUSIC_JAM_NICKNAME_KEY];
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<MusicJamSession>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.active) return null;
+    const isValidTrack = (t: any): t is MusicJamTrack =>
+      Boolean(
+        t &&
+          typeof t === 'object' &&
+          typeof t.videoId === 'string' &&
+          YOUTUBE_VIDEO_ID_REGEX.test(t.videoId)
+      );
+
+    const currentTrack = isValidTrack(parsed.currentTrack) ? parsed.currentTrack : null;
+    const queue = Array.isArray(parsed.queue) ? parsed.queue.filter(isValidTrack) : [];
+
+    return {
+      active: true,
+      hostId: String(parsed.hostId || ''),
+      currentTrack,
+      queue,
+      isPlaying: Boolean(parsed.isPlaying),
+      positionSec: typeof parsed.positionSec === 'number' && Number.isFinite(parsed.positionSec)
+        ? Math.max(0, parsed.positionSec)
+        : 0,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      listeners: Array.isArray(parsed.listeners)
+        ? parsed.listeners.filter((id): id is string => typeof id === 'string')
+        : [],
+      rev: typeof parsed.rev === 'number' && Number.isFinite(parsed.rev) ? parsed.rev : undefined,
+      lastActionBy: typeof parsed.lastActionBy === 'string' ? parsed.lastActionBy : undefined,
+      lastActionText: typeof parsed.lastActionText === 'string' ? parsed.lastActionText : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function computeSyncedJamPosition(session: MusicJamSession, nowMs = Date.now()): number {
+  if (!session.isPlaying) return Math.max(0, session.positionSec || 0);
+  const updatedMs = Date.parse(session.updatedAt);
+  if (Number.isNaN(updatedMs)) return Math.max(0, session.positionSec || 0);
+  const elapsedSec = Math.max(0, (nowMs - updatedMs) / 1000);
+  return Math.max(0, (session.positionSec || 0) + elapsedSec);
+}
+
+export async function searchYouTubeTracks(
+  query: string
+): Promise<{ configured: boolean; items: YouTubeLookupResult[]; error?: string }> {
+  const clean = query.trim();
+  if (!clean) return { configured: true, items: [] };
+
+  const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}`);
+  const data = (await res.json().catch(() => ({}))) as {
+    configured?: boolean;
+    items?: YouTubeLookupResult[];
+    error?: string;
+  };
+  return {
+    configured: Boolean(data.configured),
+    items: Array.isArray(data.items) ? data.items : [],
+    error: data.error,
+  };
+}
+
+export async function lookupYouTubeTrackById(videoId: string): Promise<YouTubeLookupResult | null> {
+  if (!YOUTUBE_VIDEO_ID_REGEX.test(videoId)) return null;
+  try {
+    const res = await fetch(`/api/youtube/oembed?v=${encodeURIComponent(videoId)}`);
+    if (!res.ok) {
+      return {
+        videoId,
+        title: `YouTube Track (${videoId})`,
+        channel: 'YouTube',
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      };
+    }
+    const data = (await res.json()) as { item?: YouTubeLookupResult };
+    return (
+      data.item || {
+        videoId,
+        title: `YouTube Track (${videoId})`,
+        channel: 'YouTube',
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      }
+    );
+  } catch {
+    return {
+      videoId,
+      title: `YouTube Track (${videoId})`,
+      channel: 'YouTube',
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    };
+  }
+}
+
+export async function fetchYouTubeSearchStatus(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/youtube/status');
+    const data = (await res.json().catch(() => ({}))) as { configured?: boolean };
+    return Boolean(data.configured);
+  } catch {
+    return false;
+  }
+}

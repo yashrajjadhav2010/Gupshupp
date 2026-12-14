@@ -28,7 +28,7 @@ import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
-import { SparkPost } from '../../types';
+import { SparkPost, UserProfile } from '../../types';
 import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
 import {
@@ -92,7 +92,9 @@ export function UserProfileModal({
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
   const [profileStack, setProfileStack] = useState<string[]>([]);
-  const [followListType, setFollowListType] = useState<'followers' | 'following' | null>(null);
+  const [followListType, setFollowListType] = useState<'followers' | 'following' | 'mutual' | null>(
+    null
+  );
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
@@ -186,6 +188,14 @@ export function UserProfileModal({
 
   const followers = follows.filter((f) => f.following_id === user.id);
   const following = follows.filter((f) => f.follower_id === user.id);
+  const myFollowingIds = new Set(
+    follows.filter((f) => f.follower_id === currentUser.id).map((f) => f.following_id)
+  );
+  const mutualFollowers = isMe
+    ? []
+    : followers
+        .map((f) => usersById[f.follower_id])
+        .filter((u): u is UserProfile => Boolean(u && u.id !== currentUser.id && myFollowingIds.has(u.id)));
   const canViewPrivate = !user.is_private || iFollow || isMe;
   const isOnline = onlineUserIds.has(user.id) || user.is_online;
 
@@ -381,8 +391,10 @@ export function UserProfileModal({
                   />
                 </div>
 
-                {followsMe && (
-                  <div className="text-xs text-zinc-400">Follows you</div>
+                {followsMe && !isMe && (
+                  <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                    <span>{iFollow ? 'Mutual friends' : 'Follows you'}</span>
+                  </div>
                 )}
 
                 {user.bio && (
@@ -408,6 +420,55 @@ export function UserProfileModal({
                       </a>
                     ))}
                   </div>
+                )}
+
+                {/* Instagram-Style Mutual Followers Row */}
+                {!isMe && mutualFollowers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFollowListType('mutual')}
+                    className="pt-1.5 flex items-center gap-2 text-left group"
+                  >
+                    <div className="flex items-center -space-x-2 shrink-0">
+                      {mutualFollowers.slice(0, 3).map((mf) => (
+                        <img
+                          key={mf.id}
+                          src={mf.avatar_url || getUserAvatarFallback(mf.handle)}
+                          alt={mf.display_name}
+                          referrerPolicy="no-referrer"
+                          className="w-6 h-6 rounded-full object-cover ring-2 ring-[#11121A]"
+                        />
+                      ))}
+                    </div>
+                    <span className="text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors leading-snug">
+                      Followed by{' '}
+                      <span className="font-semibold text-zinc-200">
+                        @{mutualFollowers[0].handle}
+                      </span>
+                      {mutualFollowers.length === 2 && (
+                        <>
+                          {' '}
+                          and{' '}
+                          <span className="font-semibold text-zinc-200">
+                            @{mutualFollowers[1].handle}
+                          </span>
+                        </>
+                      )}
+                      {mutualFollowers.length > 2 && (
+                        <>
+                          ,{' '}
+                          <span className="font-semibold text-zinc-200">
+                            @{mutualFollowers[1].handle}
+                          </span>{' '}
+                          and{' '}
+                          <span className="font-semibold text-zinc-200">
+                            {mutualFollowers.length - 2}{' '}
+                            {mutualFollowers.length - 2 === 1 ? 'other' : 'others'}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </button>
                 )}
               </div>
 
@@ -601,7 +662,8 @@ export function UserProfileModal({
             <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <span className="text-sm font-bold text-white capitalize">
-                @{user.handle} · {followListType}
+                @{user.handle} ·{' '}
+                {followListType === 'mutual' ? 'Mutual Followers' : followListType}
               </span>
               <button
                 type="button"
@@ -613,45 +675,48 @@ export function UserProfileModal({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto py-3 space-y-2">
-              {(followListType === 'followers' ? followers : following).map((rel) => {
-                const targetUid =
-                  followListType === 'followers' ? rel.follower_id : rel.following_id;
-                const listed = usersById[targetUid];
-                if (!listed) return null;
-                return (
-                  <button
-                    key={rel.id}
-                    type="button"
-                    onClick={() => {
-                      setFollowListType(null);
-                      setProfileStack((prev) => [...prev, listed.id]);
-                    }}
-                    className="w-full flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#0c0e14] hover:bg-white/[0.06] border border-white/5 text-left transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={listed.avatar_url || getUserAvatarFallback(listed.handle)}
-                        alt={listed.display_name}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-full object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate flex items-center gap-1">
-                          <span className="truncate">{listed.display_name}</span>
-                          <VerificationBadge tier={getUserVerificationTier(listed)} size="xs" />
-                        </div>
-                        <div className="text-[11px] text-zinc-400 truncate">@{listed.handle}</div>
+              {(followListType === 'mutual'
+                ? mutualFollowers
+                : (followListType === 'followers' ? followers : following)
+                    .map((rel) =>
+                      usersById[
+                        followListType === 'followers' ? rel.follower_id : rel.following_id
+                      ]
+                    )
+                    .filter((u): u is UserProfile => Boolean(u))
+              ).map((listed) => (
+                <button
+                  key={listed.id}
+                  type="button"
+                  onClick={() => {
+                    setFollowListType(null);
+                    setProfileStack((prev) => [...prev, listed.id]);
+                  }}
+                  className="w-full flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#0c0e14] hover:bg-white/[0.06] border border-white/5 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={listed.avatar_url || getUserAvatarFallback(listed.handle)}
+                      alt={listed.display_name}
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-full object-cover shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                        <span className="truncate">{listed.display_name}</span>
+                        <VerificationBadge tier={getUserVerificationTier(listed)} size="xs" />
                       </div>
+                      <div className="text-[11px] text-zinc-400 truncate">@{listed.handle}</div>
                     </div>
-                    <span className="text-[11px] font-semibold text-fuchsia-400 shrink-0">
-                      View
-                    </span>
-                  </button>
-                );
-              })}
-              {(followListType === 'followers' ? followers : following).length === 0 && (
+                  </div>
+                  <span className="text-[11px] font-semibold text-fuchsia-400 shrink-0">View</span>
+                </button>
+              ))}
+              {(followListType === 'mutual'
+                ? mutualFollowers.length === 0
+                : (followListType === 'followers' ? followers : following).length === 0) && (
                 <div className="py-10 text-center text-xs text-zinc-500">
-                  No {followListType} yet.
+                  No {followListType === 'mutual' ? 'mutual followers' : followListType} yet.
                 </div>
               )}
             </div>

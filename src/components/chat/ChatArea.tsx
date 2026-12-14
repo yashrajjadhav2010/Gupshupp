@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
+  CalendarClock,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -21,6 +22,7 @@ import {
   Phone,
   Pin,
   Plus,
+  Radio,
   Search,
   Send,
   Smile,
@@ -41,17 +43,21 @@ import {
 } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { getChatStreakStatus } from '../../services/streakService';
-import { Chat, GameData, Message, PollData } from '../../types';
+import { Chat, ChatEventData, GameData, Message, PollData } from '../../types';
 import { ChatGamesModal } from '../games/ChatGamesModal';
 import { GameArenaModal } from '../games/GameArenaModal';
 import { ChannelThreadModal } from './ChannelThreadModal';
+import { CreateEventModal } from './CreateEventModal';
 import { CreatePollModal } from './CreatePollModal';
 import { DoodleModal } from './DoodleModal';
 import { EphemeralViewModal } from './EphemeralViewModal';
 import { ExpressiveDrawerTab, ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
 import { ForwardMessageModal } from './ForwardMessageModal';
+import { useChatMusicJam } from '../../hooks/useChatMusicJam';
 import { LiveThemeBackground } from './LiveThemeBackground';
 import { MessageBubble } from './MessageBubble';
+import { MusicJamBar } from './MusicJamBar';
+import { MusicJamPickerModal } from './MusicJamPickerModal';
 import { PunchBoardThreads } from './PunchBoardThreads';
 import { BurstParticle, ReactionEffects } from './ReactionEffects';
 import { ReactionWheelOverlay } from './ReactionWheelOverlay';
@@ -113,6 +119,7 @@ export function ChatArea({
     revealHiddenMessage,
     markViewOnceViewed,
     votePoll,
+    respondToChatEvent,
     updateGameMove,
     startInChatGame,
     updateChatSettings,
@@ -145,11 +152,15 @@ export function ChatArea({
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [showPollModal, setShowPollModal] = useState(false);
+  const [showEventModal, setShowEventModal] = useState(false);
   const [showDoodleModal, setShowDoodleModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showGamesModal, setShowGamesModal] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [streakToastCount, setStreakToastCount] = useState<number | null>(null);
+  const [showJamPicker, setShowJamPicker] = useState(false);
+  const [jamPickerTab, setJamPickerTab] = useState<'add' | 'queue'>('add');
+  const musicJam = useChatMusicJam(chat);
 
   // Composer modes (Spoiler / View-Once)
   const [isHiddenMode, setIsHiddenMode] = useState(false);
@@ -646,6 +657,27 @@ export function ChatArea({
           <button
             type="button"
             onClick={() => {
+              setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
+              setShowJamPicker(true);
+            }}
+            title={
+              musicJam.hasActiveJam
+                ? `Music Jam live: ${musicJam.jamSession?.currentTrack?.title || 'Listening'}`
+                : 'Start a Music Jam'
+            }
+            aria-label="Music Jam"
+            className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all ${
+              musicJam.hasActiveJam
+                ? 'bg-gradient-to-r from-violet-600/30 to-fuchsia-500/30 border border-fuchsia-400/40 text-fuchsia-200 shadow-sm shadow-fuchsia-600/20'
+                : 'text-zinc-300 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Radio className={`w-4 h-4 ${musicJam.hasActiveJam ? 'animate-pulse text-fuchsia-300' : ''}`} />
+            {musicJam.hasActiveJam && <span className="hidden md:inline">Jam</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setInChatSearchOpen((s) => !s);
               setInChatQuery('');
               setSearchMatchIndex(0);
@@ -693,6 +725,16 @@ export function ChatArea({
           </button>
         </div>
       </header>
+
+      {/* Live Synced Music Jam Player (Mini-Bar / 16:9 Video / Floating Round Orb) */}
+      <MusicJamBar
+        jam={musicJam}
+        usersById={usersById}
+        onOpenPicker={(tab) => {
+          setJamPickerTab(tab);
+          setShowJamPicker(true);
+        }}
+      />
 
       {/* In-Chat Search Bar */}
       {inChatSearchOpen && (
@@ -975,6 +1017,7 @@ export function ChatArea({
                       }
                     }}
                     onVotePoll={(m, optId) => votePoll(m, optId)}
+                    onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
                     onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
                     onOpenSpark={onOpenSpark}
                     onViewProfile={onViewProfile}
@@ -1202,12 +1245,35 @@ export function ChatArea({
               type="button"
               onClick={() => {
                 setShowToolsMenu(false);
+                setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
+                setShowJamPicker(true);
+              }}
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+            >
+              <Radio className="w-4 h-4 text-fuchsia-400" />
+              <span>Jam</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
                 setShowPollModal(true);
               }}
               className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <BarChart3 className="w-4 h-4 text-violet-400" />
               <span>Poll</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowToolsMenu(false);
+                setShowEventModal(true);
+              }}
+              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+            >
+              <CalendarClock className="w-4 h-4 text-amber-400" />
+              <span>Event</span>
             </button>
             <button
               type="button"
@@ -1501,6 +1567,25 @@ export function ChatArea({
         }}
       />
 
+      <CreateEventModal
+        isOpen={showEventModal}
+        onClose={() => setShowEventModal(false)}
+        onCreateEvent={async (event: ChatEventData) => {
+          await sendMessage({
+            chatId: chat.id,
+            text: `${event.emoji || '📅'} ${event.title}`,
+            type: 'text',
+            mediaMeta: {
+              cardKind: 'event',
+              event: {
+                ...event,
+                rsvps: { [currentUser.id]: 'going' },
+              },
+            },
+          });
+        }}
+      />
+
       <DoodleModal
         isOpen={showDoodleModal}
         onClose={() => setShowDoodleModal(false)}
@@ -1553,6 +1638,19 @@ export function ChatArea({
         onClose={() => setShowStreakModal(false)}
         currentUserId={currentUser.id}
         usersById={usersById}
+      />
+
+      <MusicJamPickerModal
+        isOpen={showJamPicker}
+        initialTab={jamPickerTab}
+        jamSession={musicJam.jamSession}
+        usersById={usersById}
+        onClose={() => setShowJamPicker(false)}
+        onPlayNow={musicJam.playTrackNow}
+        onEnqueue={musicJam.enqueueTrack}
+        onPlayFromQueue={musicJam.playFromQueue}
+        onRemoveFromQueue={musicJam.removeFromQueue}
+        onEndJam={musicJam.endJam}
       />
     </div>
   );

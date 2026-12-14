@@ -48,6 +48,7 @@ import { SaveToCollectionModal } from '../sparks/SaveToCollectionModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
 import { SettingsModal } from './SettingsModal';
+import { VibeRecapModal } from './VibeRecapModal';
 
 interface ProfileProps {
   onOpenEditProfile: () => void;
@@ -93,6 +94,7 @@ export function Profile({
   const [showSettings, setShowSettings] = useState(false);
   const [showCloseFriends, setShowCloseFriends] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
+  const [showVibeRecap, setShowVibeRecap] = useState(false);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
   const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
@@ -173,6 +175,15 @@ export function Profile({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowVibeRecap(true)}
+              title="My GupShup Vibe Recap"
+              className="min-h-[40px] px-3 rounded-xl bg-gradient-to-r from-violet-600/25 to-fuchsia-600/25 hover:from-violet-600/35 hover:to-fuchsia-600/35 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
+              <span>Recap</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
@@ -958,6 +969,7 @@ export function Profile({
         onOpenQr={() => setShowQrModal(true)}
         onOpenCloseFriends={() => setShowCloseFriends(true)}
         onOpenInsights={() => setShowInsights(true)}
+        onOpenVibeRecap={() => setShowVibeRecap(true)}
         onOpenSavedCollections={() => {
           setProfileTab('saved');
           setActiveCollectionId('all');
@@ -968,6 +980,8 @@ export function Profile({
         onOpenAuthSetup={onOpenAuthSetup}
         onSignOut={onSignOut}
       />
+
+      <VibeRecapModal isOpen={showVibeRecap} onClose={() => setShowVibeRecap(false)} />
 
       <RepostModal
         spark={repostTarget}
