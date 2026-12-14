@@ -12,28 +12,28 @@ export interface YouTubeLookupResult {
 
 export const STARTER_JAM_TRACKS: YouTubeLookupResult[] = [
   {
-    videoId: 'jfKfPfyJRdk',
-    title: 'lofi hip hop radio - beats to relax/study to',
+    videoId: 'lTRiuFIWV54',
+    title: '1 A.M Study Session [lofi hip hop]',
     channel: 'Lofi Girl',
-    thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+    thumbnail: 'https://i.ytimg.com/vi/lTRiuFIWV54/mqdefault.jpg',
+  },
+  {
+    videoId: 'n61ULEU7CO0',
+    title: 'Best of lofi hip hop [beats to relax/study to]',
+    channel: 'Lofi Girl',
+    thumbnail: 'https://i.ytimg.com/vi/n61ULEU7CO0/mqdefault.jpg',
   },
   {
     videoId: '4xDzrJKXOOY',
     title: 'synthwave radio - beats to chill/game to',
     channel: 'Lofi Girl',
-    thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+    thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/mqdefault.jpg',
   },
   {
     videoId: '5yx6BWlEVcY',
     title: 'Chillhop Radio - jazzy & lofi hip hop beats',
     channel: 'Chillhop Music',
-    thumbnail: 'https://i.ytimg.com/vi/5yx6BWlEVcY/hqdefault.jpg',
-  },
-  {
-    videoId: 'Na0w3Mz46GA',
-    title: 'asian lofi radio - beats to relax/study to',
-    channel: 'Lofi Girl',
-    thumbnail: 'https://i.ytimg.com/vi/Na0w3Mz46GA/hqdefault.jpg',
+    thumbnail: 'https://i.ytimg.com/vi/5yx6BWlEVcY/mqdefault.jpg',
   },
 ];
 
@@ -129,7 +129,17 @@ export async function searchYouTubeTracks(
   const clean = query.trim();
   if (!clean) return { configured: true, items: [] };
 
-  const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}`);
+  const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}`, {
+    cache: 'no-store',
+  });
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return {
+      configured: false,
+      items: [],
+      error: 'YouTube search backend is unavailable on this host. Paste any YouTube link above to play!',
+    };
+  }
   const data = (await res.json().catch(() => ({}))) as {
     configured?: boolean;
     items?: YouTubeLookupResult[];
@@ -175,7 +185,7 @@ export async function lookupYouTubeTrackById(videoId: string): Promise<YouTubeLo
 
 export async function fetchYouTubeSearchStatus(): Promise<boolean> {
   try {
-    const res = await fetch('/api/youtube/status');
+    const res = await fetch('/api/youtube/status', { cache: 'no-store' });
     const data = (await res.json().catch(() => ({}))) as { configured?: boolean };
     return Boolean(data.configured);
   } catch {

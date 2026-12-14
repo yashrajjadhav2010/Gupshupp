@@ -64,11 +64,13 @@ function checkRateLimit(req: Request): boolean {
 
 export function attachYouTubeRoutes(app: Express): void {
   app.get('/api/youtube/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const configured = Boolean(process.env.YOUTUBE_API_KEY?.trim());
     res.json({ configured });
   });
 
   app.get('/api/youtube/search', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const apiKey = process.env.YOUTUBE_API_KEY?.trim();
     if (!apiKey) {
       res.json({ configured: false, items: [] });
@@ -168,6 +170,7 @@ export function attachYouTubeRoutes(app: Express): void {
 
   // Zero-quota YouTube metadata lookup for pasted links (hardcoded YouTube host + strict 11-char ID check)
   app.get('/api/youtube/oembed', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const videoId = typeof req.query.v === 'string' ? req.query.v.trim() : '';
     if (!YOUTUBE_ID_REGEX.test(videoId)) {
       res.status(400).json({ error: 'Invalid YouTube video ID.' });

@@ -113,6 +113,10 @@ function loadYouTubeIframeApi(): Promise<YTGlobal> {
   return ytApiPromise;
 }
 
+export function preloadYouTubeIframeApi(): void {
+  void loadYouTubeIframeApi().catch(() => {});
+}
+
 function formatSec(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00';
   const total = Math.floor(sec);
@@ -131,7 +135,7 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
   const { pauseTrack } = useMusicPlayer();
   const { jamSession, hasActiveJam, isListening, clockOffsetMs } = jam;
 
-  const [displayMode, setDisplayMode] = useState<JamDisplayMode>('bar');
+  const [displayMode, setDisplayMode] = useState<JamDisplayMode>('video');
   const [isMuted, setIsMuted] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
@@ -244,6 +248,18 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
         loadedVideoIdRef.current = activeVideoId;
         suppressLocalSync(2200);
 
+        const applyIframePolicyAttrs = () => {
+          const iframe = playerHostRef.current?.querySelector('iframe');
+          if (iframe) {
+            iframe.setAttribute(
+              'allow',
+              'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+            );
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            iframe.setAttribute('allowfullscreen', 'true');
+          }
+        };
+
         const instance = new YT.Player(mountEl, {
           videoId: activeVideoId,
           width: '100%',
@@ -261,6 +277,7 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
           events: {
             onReady: (e) => {
               if (cancelled) return;
+              applyIframePolicyAttrs();
               playerRef.current = e.target;
               setPlayerReady(true);
               setEmbedError('');
@@ -358,6 +375,7 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
         });
 
         playerRef.current = instance;
+        applyIframePolicyAttrs();
       })
       .catch(() => {
         if (!cancelled) {
@@ -716,14 +734,15 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
               : 'flex items-center gap-2.5 px-3 sm:px-4 pt-2 pb-1.5'
         }
       >
-        {/* PERSISTENT YOUTUBE IFRAME CONTAINER — always visible, non-zero size in ALL 3 modes */}
+        {/* PERSISTENT YOUTUBE IFRAME CONTAINER — inner iframe ALWAYS stays >= 240x200px
+            so YouTube never triggers its tiny-viewport playback block in Bar or Round Orb modes! */}
         <div
           className={
             isOrb
               ? 'relative w-16 h-16 rounded-full p-[2.5px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 shadow-[0_8px_28px_-4px_rgba(192,38,211,0.65)] transition-all duration-300'
               : isVideo
-                ? 'relative w-full max-w-[540px] mx-auto aspect-video rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl transition-all duration-300'
-                : 'relative w-14 h-9 sm:w-16 sm:h-10 rounded-xl overflow-hidden bg-black border border-white/15 shrink-0 transition-all duration-300'
+                ? 'relative w-full max-w-[460px] mx-auto aspect-video rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl transition-all duration-300'
+                : 'relative w-16 h-10 rounded-xl overflow-hidden bg-black border border-white/15 shrink-0 transition-all duration-300'
           }
         >
           <div
@@ -737,10 +756,10 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
               ref={playerHostRef}
               className={
                 isOrb
-                  ? 'w-full h-full [&_iframe]:w-full [&_iframe]:h-full [&_iframe]:scale-[1.9] [&_iframe]:pointer-events-none'
+                  ? 'w-[240px] h-[200px] absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 scale-[0.38] pointer-events-none [&_iframe]:w-full [&_iframe]:h-full'
                   : isVideo
                     ? 'w-full h-full [&_iframe]:w-full [&_iframe]:h-full'
-                    : 'w-full h-full [&_iframe]:w-full [&_iframe]:h-full [&_iframe]:scale-[1.45] [&_iframe]:pointer-events-none'
+                    : 'w-[260px] h-[200px] absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 scale-[0.26] pointer-events-none [&_iframe]:w-full [&_iframe]:h-full'
               }
             />
 

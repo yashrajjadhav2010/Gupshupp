@@ -24,6 +24,7 @@ import {
 } from '../../lib/musicJam';
 import { MusicJamSession, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { preloadYouTubeIframeApi } from './MusicJamBar';
 
 interface MusicJamPickerModalProps {
   isOpen: boolean;
@@ -68,6 +69,7 @@ export function MusicJamPickerModal({
     setTab(initialTab);
     setLinkError('');
     setSearchMessage('');
+    preloadYouTubeIframeApi();
     let cancelled = false;
     fetchYouTubeSearchStatus().then((ok) => {
       if (!cancelled) setSearchConfigured(ok);
@@ -135,6 +137,10 @@ export function MusicJamPickerModal({
       setSearchResults(res.items);
       if (res.error) {
         setSearchMessage(res.error);
+      } else if (!res.configured) {
+        setSearchMessage(
+          'YouTube search key is not active yet. Add YOUTUBE_API_KEY in Secrets and refresh, or paste any YouTube link above.'
+        );
       } else if (res.items.length === 0) {
         setSearchMessage('No embeddable YouTube tracks found for that search.');
       }
