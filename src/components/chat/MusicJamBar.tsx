@@ -145,12 +145,51 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [embedError, setEmbedError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
+  const [orbPos, setOrbPos] = useState<{ x: number; y: number } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem('gupshup_jam_orb_pos_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+          return {
+            x: Math.max(20, Math.min(window.innerWidth - 76, parsed.x)),
+            y: Math.max(64, Math.min(window.innerHeight - 92, parsed.y)),
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      x: Math.max(20, window.innerWidth - 84),
+      y: Math.max(64, window.innerHeight - 168),
+    };
+  });
+  const [isOrbDragging, setIsOrbDragging] = useState(false);
 
   const playerHostRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const scrubberRef = useRef<HTMLDivElement | null>(null);
   const loadedVideoIdRef = useRef<string | null>(null);
   const lastEndedTrackIdRef = useRef<string | null>(null);
+  const orbDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  }>({
+    active: false,
+    pointerId: -1,
+    startClientX: 0,
+    startClientY: 0,
+    startX: 0,
+    startY: 0,
+    moved: false,
+  });
 
   // Sync-loop guards & native YouTube seek/play-pause detection refs
   const suppressLocalSyncUntilRef = useRef<number>(0);
@@ -178,6 +217,26 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
       Date.now() + ms
     );
   };
+
+  // Keep draggable orb clamped inside viewport on resize / rotation
+  useEffect(() => {
+    const handleResize = () => {
+      setOrbPos((prev) => {
+        if (!prev) {
+          return {
+            x: Math.max(20, window.innerWidth - 84),
+            y: Math.max(64, window.innerHeight - 168),
+          };
+        }
+        return {
+          x: Math.max(20, Math.min(window.innerWidth - 76, prev.x)),
+          y: Math.max(64, Math.min(window.innerHeight - 92, prev.y)),
+        };
+      });
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Reset invite dismissal whenever a brand-new track starts
   useEffect(() => {
@@ -715,11 +774,75 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
   const isOrb = displayMode === 'orb';
   const isVideo = displayMode === 'video';
 
+  const clampOrb = (x: number, y: number) => ({
+    x: Math.max(20, Math.min(window.innerWidth - 76, x)),
+    y: Math.max(64, Math.min(window.innerHeight - 92, y)),
+  });
+
+  const handleOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!isOrb) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const current = orbPos || clampOrb(window.innerWidth - 84, window.innerHeight - 168);
+    orbDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: current.x,
+      startY: current.y,
+      moved: false,
+    };
+  };
+
+  const handleOrbPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = orbDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startClientX;
+    const dy = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) {
+      drag.moved = true;
+      setIsOrbDragging(true);
+    }
+    if (drag.moved) {
+      setOrbPos(clampOrb(drag.startX + dx, drag.startY + dy));
+    }
+  };
+
+  const handleOrbPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = orbDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    drag.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    setIsOrbDragging(false);
+
+    if (drag.moved) {
+      const finalPos = clampOrb(
+        drag.startX + (e.clientX - drag.startClientX),
+        drag.startY + (e.clientY - drag.startClientY)
+      );
+      setOrbPos(finalPos);
+      try {
+        localStorage.setItem('gupshup_jam_orb_pos_v1', JSON.stringify(finalPos));
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+
+    // Crisp tap without dragging -> expand back to Player Bar without stopping audio
+    setDisplayMode('bar');
+  };
+
   return (
     <div
+      style={isOrb && orbPos ? { left: `${orbPos.x}px`, top: `${orbPos.y}px` } : undefined}
       className={
         isOrb
-          ? 'fixed sm:absolute bottom-24 right-4 z-40 group'
+          ? `fixed z-40 group ${orbPos ? '' : 'bottom-24 right-4'} ${isOrbDragging ? 'scale-105' : 'transition-transform duration-150'}`
           : 'relative z-20 bg-[#0d0e17]/95 backdrop-blur-xl border-b border-fuchsia-500/20 shadow-lg shadow-black/30'
       }
     >
@@ -739,7 +862,11 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
         <div
           className={
             isOrb
-              ? 'relative w-16 h-16 rounded-full p-[2.5px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 shadow-[0_8px_28px_-4px_rgba(192,38,211,0.65)] transition-all duration-300'
+              ? `relative w-16 h-16 rounded-full p-[2.5px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 ${
+                  isOrbDragging
+                    ? 'shadow-[0_12px_36px_-2px_rgba(217,70,239,0.85)]'
+                    : 'shadow-[0_8px_28px_-4px_rgba(192,38,211,0.65)] transition-all duration-300'
+                }`
               : isVideo
                 ? 'relative w-full max-w-[460px] mx-auto aspect-video rounded-2xl overflow-hidden bg-black border border-white/15 shadow-2xl transition-all duration-300'
                 : 'relative w-16 h-10 rounded-xl overflow-hidden bg-black border border-white/15 shrink-0 transition-all duration-300'
@@ -776,17 +903,20 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
               </button>
             )}
 
-            {/* Click overlay on Round Orb -> expand back to Player Bar without stopping audio */}
+            {/* Drag or Tap overlay on Round Orb -> drag to reposition, tap to expand without stopping audio */}
             {isOrb && (
               <button
                 type="button"
-                onClick={() => setDisplayMode('bar')}
-                title={`Music Jam: ${currentTrack.title} (Tap to expand)`}
-                aria-label="Expand Music Jam player"
-                className="absolute inset-0 rounded-full bg-black/30 hover:bg-black/45 flex flex-col items-center justify-center gap-0.5 transition-colors"
+                onPointerDown={handleOrbPointerDown}
+                onPointerMove={handleOrbPointerMove}
+                onPointerUp={handleOrbPointerUp}
+                onPointerCancel={handleOrbPointerUp}
+                title={`Music Jam: ${currentTrack.title} (Drag to move · Tap to expand)`}
+                aria-label="Drag to move or tap to expand Music Jam player"
+                className="absolute inset-0 rounded-full bg-black/30 hover:bg-black/45 flex flex-col items-center justify-center gap-0.5 transition-colors touch-none select-none cursor-grab active:cursor-grabbing"
               >
                 {jamSession.isPlaying && !isMuted ? (
-                  <span className="flex items-end gap-[2.5px] h-4">
+                  <span className="flex items-end gap-[2.5px] h-4 pointer-events-none">
                     <span className="w-[3px] h-3 rounded-full bg-white animate-music-eq shadow" />
                     <span
                       className="w-[3px] h-4 rounded-full bg-fuchsia-300 animate-music-eq shadow"
@@ -798,9 +928,9 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
                     />
                   </span>
                 ) : isMuted ? (
-                  <VolumeX className="w-4 h-4 text-white/90 drop-shadow" />
+                  <VolumeX className="w-4 h-4 text-white/90 drop-shadow pointer-events-none" />
                 ) : (
-                  <Play className="w-4 h-4 text-white fill-current drop-shadow" />
+                  <Play className="w-4 h-4 text-white fill-current drop-shadow pointer-events-none" />
                 )}
               </button>
             )}
@@ -811,6 +941,7 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
             <>
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   setIsMuted((m) => !m);
@@ -827,6 +958,7 @@ export function MusicJamBar({ jam, usersById, onOpenPicker }: MusicJamBarProps) 
               </button>
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   setDisplayMode('video');

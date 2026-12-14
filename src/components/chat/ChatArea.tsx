@@ -77,6 +77,7 @@ interface ChatAreaProps {
   onOpenSettings: () => void;
   onViewProfile: (userId: string) => void;
   onOpenSpark?: (sparkId: string) => void;
+  searchOpenTrigger?: number;
 }
 
 function formatDateDivider(iso: string): string {
@@ -104,6 +105,7 @@ export function ChatArea({
   onOpenSettings,
   onViewProfile,
   onOpenSpark,
+  searchOpenTrigger,
 }: ChatAreaProps) {
   const {
     currentUser,
@@ -187,6 +189,14 @@ export function ChatArea({
   const [inChatQuery, setInChatQuery] = useState('');
   const [searchStarredOnly, setSearchStarredOnly] = useState(false);
   const [searchMatchIndex, setSearchMatchIndex] = useState(0);
+
+  useEffect(() => {
+    if (searchOpenTrigger && searchOpenTrigger > 0) {
+      setInChatSearchOpen(true);
+      setInChatQuery('');
+      setSearchMatchIndex(0);
+    }
+  }, [searchOpenTrigger]);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
@@ -677,38 +687,12 @@ export function ChatArea({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setInChatSearchOpen((s) => !s);
-              setInChatQuery('');
-              setSearchMatchIndex(0);
-            }}
-            title="Search Messages"
-            aria-label="Search Messages"
-            className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl active:scale-95 transition-all ${
-              inChatSearchOpen
-                ? 'bg-white/15 text-fuchsia-400'
-                : 'text-zinc-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Search className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
             onClick={() => setShowGamesModal(true)}
             title="Mini-Games"
             aria-label="Mini-Games"
             className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
           >
             <Gamepad2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="Chat Themes & Settings"
-            aria-label="Chat Themes & Settings"
-            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-          >
-            <Palette className="w-4 h-4" />
           </button>
           <button
             type="button"

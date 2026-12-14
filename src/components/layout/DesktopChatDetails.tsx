@@ -10,6 +10,7 @@ import {
   Palette,
   Phone,
   Pin,
+  Search,
   Shield,
   Tag,
   Unlock,
@@ -34,6 +35,7 @@ interface DesktopChatDetailsProps {
   chat: Chat;
   onClose: () => void;
   onOpenSettings: () => void;
+  onOpenSearch?: () => void;
   onViewProfile: (userId: string) => void;
   onPromptSetVaultPin?: () => void;
 }
@@ -42,6 +44,7 @@ export function DesktopChatDetails({
   chat,
   onClose,
   onOpenSettings,
+  onOpenSearch,
   onViewProfile,
   onPromptSetVaultPin,
 }: DesktopChatDetailsProps) {
@@ -193,19 +196,31 @@ export function DesktopChatDetails({
         </div>
 
         {/* Quick Toggles */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenSearch?.();
+            }}
+            className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-2xl bg-[#151721] hover:bg-white/10 active:scale-95 border border-white/5 text-xs text-zinc-200 transition-all"
+          >
+            <Search className="w-4 h-4 text-sky-400" />
+            <span>Search</span>
+          </button>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-[#151721] hover:bg-white/10 active:scale-95 border border-white/5 text-xs text-zinc-200 transition-all"
+            title={`Theme: ${theme.name}`}
+            className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-2xl bg-[#151721] hover:bg-white/10 active:scale-95 border border-white/5 text-xs text-zinc-200 transition-all"
           >
             <Palette className="w-4 h-4 text-fuchsia-400" />
-            <span className="truncate max-w-full">{theme.name.split(' ')[0]}</span>
+            <span>Theme</span>
           </button>
           <button
             type="button"
             onClick={() => togglePinChat(chat.id)}
-            className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-xs active:scale-95 transition-all ${
+            className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-2xl border text-xs active:scale-95 transition-all ${
               isPinned
                 ? 'bg-violet-600/20 border-violet-500/40 text-violet-200'
                 : 'bg-[#151721] hover:bg-white/10 border-white/5 text-zinc-200'
@@ -223,7 +238,7 @@ export function DesktopChatDetails({
                 onPromptSetVaultPin?.();
               }
             }}
-            className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl border text-xs active:scale-95 transition-all ${
+            className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-2xl border text-xs active:scale-95 transition-all ${
               isLocked
                 ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
                 : 'bg-[#151721] hover:bg-white/10 border-white/5 text-zinc-200'

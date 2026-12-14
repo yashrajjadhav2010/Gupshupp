@@ -82,6 +82,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [blinkViewerInitialId, setBlinkViewerInitialId] = useState<string | null>(null);
   const [focusSparkId, setFocusSparkId] = useState<string | null>(null);
   const [showChatSettings, setShowChatSettings] = useState(false);
+  const [chatSearchTrigger, setChatSearchTrigger] = useState(0);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [viewProfileUserId, setViewProfileUserId] = useState<string | null>(null);
@@ -277,12 +278,14 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                   onOpenSettings={() => setShowChatSettings(true)}
                   onViewProfile={(uid) => setViewProfileUserId(uid)}
                   onOpenSpark={() => setActiveTab('sparks')}
+                  searchOpenTrigger={chatSearchTrigger}
                 />
                 {showChatDetails && (
                   <DesktopChatDetails
                     chat={activeChat}
                     onClose={() => setShowChatDetails(false)}
                     onOpenSettings={() => setShowChatSettings(true)}
+                    onOpenSearch={() => setChatSearchTrigger((n) => n + 1)}
                     onViewProfile={(uid) => setViewProfileUserId(uid)}
                     onPromptSetVaultPin={() => {
                       setPinPadSubtitle('Chat locked! Set a 4–6 digit PIN (or close to use default 1234).');
