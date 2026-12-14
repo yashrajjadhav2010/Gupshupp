@@ -13,6 +13,7 @@ import {
   Reply,
   SmilePlus,
   Sparkles,
+  Star,
 } from 'lucide-react';
 import { ChatTheme, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -47,9 +48,12 @@ interface MessageBubbleProps {
   theme: ChatTheme;
   usersById: Record<string, UserProfile>;
   isHighlighted?: boolean;
+  isStarred?: boolean;
+  searchHighlight?: string;
   isBroadcastChannel?: boolean;
   commentCount?: number;
   onReply: (msg: Message) => void;
+  onToggleStar?: (msg: Message) => void;
   onOpenComments?: (msg: Message) => void;
   onJumpToMessage: (messageId: string) => void;
   onOpenReactionWheel: (msg: Message) => void;
@@ -61,6 +65,29 @@ interface MessageBubbleProps {
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
   onViewProfile?: (userId: string) => void;
+}
+
+function HighlightedMessageText({ text, query }: { text: string; query?: string }) {
+  const q = (query || '').trim();
+  if (!q) return <>{text}</>;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+  return (
+    <>
+      {parts.map((part, idx) =>
+        part.toLowerCase() === q.toLowerCase() ? (
+          <mark
+            key={idx}
+            className="rounded px-0.5 bg-amber-400/35 text-amber-100 font-semibold"
+          >
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
 }
 
 function VoiceBubble({
@@ -138,9 +165,12 @@ export function MessageBubble({
   theme,
   usersById,
   isHighlighted = false,
+  isStarred = false,
+  searchHighlight = '',
   isBroadcastChannel = false,
   commentCount = 0,
   onReply,
+  onToggleStar,
   onOpenComments,
   onJumpToMessage,
   onOpenReactionWheel,
@@ -154,6 +184,8 @@ export function MessageBubble({
   onViewProfile,
 }: MessageBubbleProps) {
   const touchStartX = useRef(0);
+  const touchStartY = useRef(0);
+  const swipeLockedVertical = useRef(false);
   const lastTapRef = useRef(0);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [heartPop, setHeartPop] = useState(false);
@@ -194,6 +226,8 @@ export function MessageBubble({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
+    touchStartY.current = e.touches[0].clientY;
+    swipeLockedVertical.current = false;
     longPressTimer.current = window.setTimeout(() => {
       onOpenReactionWheel(message);
     }, 420);
@@ -205,8 +239,17 @@ export function MessageBubble({
       longPressTimer.current = null;
     }
     const dx = e.touches[0].clientX - touchStartX.current;
-    if (dx > 8 && dx < 72) {
-      setSwipeOffset(dx);
+    const dy = e.touches[0].clientY - touchStartY.current;
+    if (!swipeLockedVertical.current && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+      swipeLockedVertical.current = true;
+      setSwipeOffset(0);
+      return;
+    }
+    if (swipeLockedVertical.current || message.is_deleted) return;
+    if (dx > 8) {
+      setSwipeOffset(Math.min(72, dx * 0.88));
+    } else if (swipeOffset > 0) {
+      setSwipeOffset(0);
     }
   };
 
@@ -215,7 +258,7 @@ export function MessageBubble({
       window.clearTimeout(longPressTimer.current);
       longPressTimer.current = null;
     }
-    if (swipeOffset > 45) {
+    if (swipeOffset >= 44 && !message.is_deleted) {
       if (isBroadcastChannel && onOpenComments) {
         onOpenComments(message);
       } else {
@@ -224,7 +267,7 @@ export function MessageBubble({
       setSwipeOffset(0);
       return;
     }
-    if (swipeOffset < 6) {
+    if (swipeOffset < 6 && !swipeLockedVertical.current) {
       const now = Date.now();
       if (now - lastTapRef.current < 280) {
         triggerQuickHeart();
@@ -266,10 +309,14 @@ export function MessageBubble({
         <div
           aria-hidden="true"
           style={{
-            opacity: Math.min(1, swipeOffset / 45),
-            transform: `scale(${0.75 + Math.min(0.3, (swipeOffset / 45) * 0.3)})`,
+            opacity: Math.min(1, swipeOffset / 44),
+            transform: `scale(${swipeOffset >= 44 ? 1.12 : 0.78 + Math.min(0.28, (swipeOffset / 44) * 0.28)})`,
           }}
-          className="absolute -left-9 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-fuchsia-600/30 border border-fuchsia-400/60 text-fuchsia-200 flex items-center justify-center pointer-events-none"
+          className={`absolute -left-9 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full border flex items-center justify-center pointer-events-none transition-colors ${
+            swipeOffset >= 44
+              ? 'bg-fuchsia-600 border-fuchsia-300 text-white shadow-lg shadow-fuchsia-600/40'
+              : 'bg-fuchsia-600/25 border-fuchsia-400/50 text-fuchsia-200'
+          }`}
         >
           <Reply className="w-4 h-4" />
         </div>
@@ -319,6 +366,18 @@ export function MessageBubble({
               >
                 <SmilePlus className="w-3.5 h-3.5" />
               </button>
+              {onToggleStar && (
+                <button
+                  type="button"
+                  onClick={() => onToggleStar(message)}
+                  title={isStarred ? 'Unstar message' : 'Star message'}
+                  className={`p-1.5 rounded-full hover:bg-white/10 ${
+                    isStarred ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-400'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${isStarred ? 'fill-amber-400' : ''}`} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -534,7 +593,9 @@ export function MessageBubble({
               </div>
             ) : (
               <div>
-                <span>{message.text}</span>
+                <span>
+                  <HighlightedMessageText text={message.text} query={searchHighlight} />
+                </span>
                 {message.is_edited && (
                   <span className="ml-1.5 text-[10px] opacity-60">(edited)</span>
                 )}
@@ -562,6 +623,18 @@ export function MessageBubble({
               >
                 <SmilePlus className="w-3.5 h-3.5" />
               </button>
+              {onToggleStar && (
+                <button
+                  type="button"
+                  onClick={() => onToggleStar(message)}
+                  title={isStarred ? 'Unstar message' : 'Star message'}
+                  className={`p-1.5 rounded-full hover:bg-white/10 ${
+                    isStarred ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-400'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${isStarred ? 'fill-amber-400' : ''}`} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -672,6 +745,12 @@ export function MessageBubble({
 
         {/* Timestamp & Read Receipts */}
         <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-500 font-mono-num">
+          {isStarred && !message.is_deleted && (
+            <Star
+              className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0"
+              aria-label="Starred message"
+            />
+          )}
           <span>
             {isOfflinePending
               ? `${timeLabel} · Queued`

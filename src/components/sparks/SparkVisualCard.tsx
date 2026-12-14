@@ -1,5 +1,5 @@
-import React from 'react';
-import { BarChart3, Check, MapPin, MessageSquareText, Repeat2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { BarChart3, Check, ListTree, MapPin, MessageSquareText, Repeat2 } from 'lucide-react';
 import {
   formatSparkRelativeShort,
   formatSparkTweetTime,
@@ -33,6 +33,7 @@ export function SparkVisualCard({
   variant = 'feed',
   priority = false,
 }: SparkVisualCardProps) {
+  const [threadExpanded, setThreadExpanded] = useState(false);
   const parsed = parseSparkContent(spark.image_url);
 
   if (parsed.kind === 'photo') {
@@ -74,6 +75,8 @@ export function SparkVisualCard({
               <MentionText text={nested.text} />
             ) : nested.kind === 'poll' ? (
               nested.poll.question
+            ) : nested.kind === 'thread' ? (
+              nested.items[0]?.text || `Thread (${nested.items.length} posts)`
             ) : (
               repost.originalCaption || `@${repost.originalAuthorHandle}`
             )}
@@ -161,6 +164,21 @@ export function SparkVisualCard({
                 </div>
               ))}
             </div>
+          </div>
+        )}
+        {nested.kind === 'thread' && (
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-fuchsia-300">
+              <ListTree className="w-3.5 h-3.5" />
+              <span>Thread · {nested.items.length} posts</span>
+            </div>
+            <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap break-words">
+              <MentionText
+                text={nested.items[0]?.text || ''}
+                onMentionClick={onViewAuthor}
+                onHashtagClick={onHashtagClick}
+              />
+            </p>
           </div>
         )}
       </div>
@@ -378,6 +396,157 @@ export function SparkVisualCard({
               <strong className="text-white font-bold font-mono-num">
                 {spark.likes.length}
               </strong>{' '}
+              {spark.likes.length === 1 ? 'Like' : 'Likes'}
+            </span>
+            <span>
+              <strong className="text-white font-bold font-mono-num">
+                {spark.comments_count}
+              </strong>{' '}
+              {spark.comments_count === 1 ? 'Reply' : 'Replies'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (parsed.kind === 'thread') {
+    const { items } = parsed;
+    const relativeTime = formatSparkRelativeShort(spark.created_at);
+    const exactTime = formatSparkTweetTime(spark.created_at);
+    const visibleItems =
+      variant === 'lightbox' || threadExpanded || items.length <= 3
+        ? items
+        : items.slice(0, 3);
+
+    if (variant === 'tile') {
+      return (
+        <div className="w-full h-full bg-[#0e1018] p-2.5 sm:p-3 flex flex-col justify-between text-left relative overflow-hidden">
+          <div className="flex items-center gap-1 text-[10px] font-bold text-fuchsia-300 truncate">
+            <ListTree className="w-3 h-3 shrink-0" />
+            <span className="truncate">Thread · {items.length}</span>
+          </div>
+          <p className="text-[11px] sm:text-xs text-zinc-100 leading-snug line-clamp-4 break-words my-auto pb-3">
+            <MentionText text={items[0]?.text || 'Spark Thread'} />
+          </p>
+        </div>
+      );
+    }
+
+    const threadBody = (
+      <div className="space-y-0">
+        {visibleItems.map((item, idx) => {
+          const isLastVisible = idx === visibleItems.length - 1;
+          return (
+            <div key={item.id} className="flex items-stretch gap-3">
+              <div className="flex flex-col items-center shrink-0">
+                <div className="w-6 h-6 rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-600 text-[10px] font-extrabold font-mono-num text-white flex items-center justify-center shrink-0 shadow">
+                  {idx + 1}
+                </div>
+                {(!isLastVisible || (!threadExpanded && items.length > 3)) && (
+                  <div className="w-0.5 flex-1 my-1 rounded-full bg-gradient-to-b from-fuchsia-500/75 via-violet-500/50 to-white/15 min-h-[18px]" />
+                )}
+              </div>
+              <div className={`flex-1 min-w-0 ${isLastVisible ? 'pb-1' : 'pb-4'} space-y-2`}>
+                {item.text && (
+                  <p className="text-sm sm:text-[15px] leading-relaxed text-zinc-100 whitespace-pre-wrap break-words">
+                    <MentionText
+                      text={item.text}
+                      onMentionClick={onViewAuthor}
+                      onHashtagClick={onHashtagClick}
+                    />
+                  </p>
+                )}
+                {item.imageUrl && (
+                  <img
+                    src={optimizeCloudinaryUrl(item.imageUrl, { width: 720 })}
+                    alt={`Thread post ${idx + 1}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-52 object-cover rounded-xl border border-white/10"
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        {variant === 'feed' && items.length > 3 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setThreadExpanded((s) => !s);
+            }}
+            className="mt-1 ml-9 text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300"
+          >
+            {threadExpanded
+              ? 'Show less'
+              : `Show ${items.length - 3} more ${items.length - 3 === 1 ? 'post' : 'posts'} in thread`}
+          </button>
+        )}
+      </div>
+    );
+
+    if (variant === 'lightbox') {
+      return (
+        <div className="w-full bg-[#0b0d14] border-b border-white/[0.08] px-5 py-5 text-left space-y-4">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-fuchsia-300">
+            <ListTree className="w-3.5 h-3.5" />
+            <span>Spark Thread · {items.length} posts</span>
+          </div>
+          {threadBody}
+          {exactTime && <div className="text-xs text-zinc-500 font-mono-num">{exactTime}</div>}
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative w-full h-full bg-[#08090f] flex items-center justify-center px-4 pr-16 sm:px-6 sm:pr-20 pt-20 pb-28 md:py-16 overflow-y-auto no-scrollbar">
+        <div className="w-full max-h-full overflow-y-auto no-scrollbar rounded-2xl bg-[#0e1018] border border-white/[0.1] p-5 space-y-4 text-left shadow-xl">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (author) onViewAuthor?.(author.id);
+              }}
+              className="flex items-center gap-3 text-left min-w-0 flex-1 group"
+            >
+              <img
+                src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+                alt={author?.display_name || 'Author'}
+                referrerPolicy="no-referrer"
+                className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-sm font-bold text-white group-hover:underline truncate">
+                    {author?.display_name || 'GupShup User'}
+                  </span>
+                  <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
+                </div>
+                <div className="text-xs text-zinc-400 truncate flex items-center gap-1.5">
+                  <span className="truncate">@{author?.handle || 'user'}</span>
+                  {relativeTime && (
+                    <>
+                      <span className="text-zinc-600">·</span>
+                      <span className="font-mono-num shrink-0">{relativeTime}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </button>
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 text-[11px] font-bold text-fuchsia-300 shrink-0">
+              <ListTree className="w-3 h-3" />
+              <span>{items.length}</span>
+            </span>
+          </div>
+
+          {threadBody}
+
+          <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
+            <span>
+              <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
               {spark.likes.length === 1 ? 'Like' : 'Likes'}
             </span>
             <span>

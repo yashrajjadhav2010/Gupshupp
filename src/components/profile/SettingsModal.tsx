@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Ban,
   BarChart3,
+  Bookmark,
   ChevronRight,
   Edit3,
   Globe,
@@ -24,6 +25,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { formatBytesCompact, OfflineCacheStats } from '../../services/offlineCacheService';
+import { StarredMessagesModal } from '../chat/StarredMessagesModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
@@ -34,6 +36,7 @@ interface SettingsModalProps {
   onOpenQr: () => void;
   onOpenCloseFriends: () => void;
   onOpenInsights: () => void;
+  onOpenSavedCollections?: () => void;
   onOpenVaultSettings?: () => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
@@ -48,6 +51,7 @@ export function SettingsModal({
   onOpenQr,
   onOpenCloseFriends,
   onOpenInsights,
+  onOpenSavedCollections,
   onOpenVaultSettings,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
@@ -62,6 +66,9 @@ export function SettingsModal({
     usersById,
     blockedUsers,
     messagesByChat,
+    starredMessages,
+    savedSparkIds,
+    savedCollections,
     isOnlineNetwork,
     pendingOutboxCount,
     getOfflineCacheStats,
@@ -76,6 +83,7 @@ export function SettingsModal({
   const [clearingCache, setClearingCache] = useState(false);
   const [confirmClearCache, setConfirmClearCache] = useState(false);
   const [showBlockedList, setShowBlockedList] = useState(false);
+  const [showStarredMessages, setShowStarredMessages] = useState(false);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
 
   useEffect(() => {
@@ -90,7 +98,7 @@ export function SettingsModal({
   }, [isOpen, getOfflineCacheStats, messagesByChat]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || showStarredMessages) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -99,7 +107,7 @@ export function SettingsModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, showStarredMessages]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -226,6 +234,62 @@ export function SettingsModal({
                   />
                 </button>
               </div>
+            </div>
+          </section>
+
+          {/* Section 1.5: Saved & Starred */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Saved &amp; starred
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowStarredMessages(true)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
+                    <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Starred Messages</div>
+                    <div className="text-xs text-zinc-400">
+                      {starredMessages.length > 0
+                        ? `${starredMessages.length} starred ${starredMessages.length === 1 ? 'message' : 'messages'} · Jump back anytime`
+                        : 'Save important messages from any chat'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              {onOpenSavedCollections && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSavedCollections();
+                  }}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 flex items-center justify-center shrink-0">
+                      <Bookmark className="w-4 h-4 text-fuchsia-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">
+                        Saved Sparks &amp; Collections
+                      </div>
+                      <div className="text-xs text-zinc-400">
+                        {savedSparkIds.length} saved · {savedCollections.length}{' '}
+                        {savedCollections.length === 1 ? 'collection' : 'collections'}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                </button>
+              )}
             </div>
           </section>
 
@@ -622,6 +686,15 @@ export function SettingsModal({
           </footer>
         </div>
       </div>
+
+      <StarredMessagesModal
+        isOpen={showStarredMessages}
+        onClose={() => setShowStarredMessages(false)}
+        onJumped={() => {
+          setShowStarredMessages(false);
+          onClose();
+        }}
+      />
     </div>
   );
 }

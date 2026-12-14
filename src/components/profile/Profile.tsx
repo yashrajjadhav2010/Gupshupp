@@ -6,8 +6,10 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  FolderPlus,
   Grid3X3,
   Heart,
+  Layers,
   Lock,
   MapPin,
   Menu,
@@ -20,6 +22,7 @@ import {
   Share2,
   Sparkles,
   Star,
+  Trash2,
   UserMinus,
   X,
 } from 'lucide-react';
@@ -41,6 +44,7 @@ import {
 import { MentionText } from '../common/MentionAutocomplete';
 import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
+import { SaveToCollectionModal } from '../sparks/SaveToCollectionModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
 import { SettingsModal } from './SettingsModal';
@@ -56,8 +60,6 @@ interface ProfileProps {
   onSignOut?: () => void;
   onOpenAuthSetup?: () => void;
 }
-
-const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
 
 export function Profile({
   onOpenEditProfile,
@@ -78,6 +80,10 @@ export function Profile({
     toggleSparkLike,
     voteSparkPoll,
     unfollowUser,
+    savedSparkIds,
+    savedCollections,
+    createSparkCollection,
+    deleteSparkCollection,
   } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
@@ -89,8 +95,12 @@ export function Profile({
   const [showInsights, setShowInsights] = useState(false);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
+  const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [profileTab, setProfileTab] = useState<'sparks' | 'saved'>('sparks');
+  const [activeCollectionId, setActiveCollectionId] = useState<string>('all');
+  const [showNewCollectionForm, setShowNewCollectionForm] = useState(false);
+  const [newCollectionName, setNewCollectionName] = useState('');
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
@@ -99,26 +109,30 @@ export function Profile({
     ? sparks.find((s) => s.id === commentSpark.id) || commentSpark
     : null;
 
-  const [savedIds, setSavedIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(SAVED_SPARKS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
-
   const savedSparks = useMemo(
-    () => sparks.filter((s) => savedIds.includes(s.id)),
-    [savedIds, sparks]
+    () => sparks.filter((s) => savedSparkIds.includes(s.id)),
+    [savedSparkIds, sparks]
   );
+
+  const activeCollection = useMemo(
+    () =>
+      activeCollectionId === 'all'
+        ? null
+        : savedCollections.find((c) => c.id === activeCollectionId) || null,
+    [activeCollectionId, savedCollections]
+  );
+
+  const filteredSavedSparks = useMemo(() => {
+    if (!activeCollection) return savedSparks;
+    return sparks.filter((s) => activeCollection.sparkIds.includes(s.id));
+  }, [activeCollection, savedSparks, sparks]);
 
   if (!currentUser) return null;
 
   const followers = follows.filter((f) => f.following_id === currentUser.id);
   const following = follows.filter((f) => f.follower_id === currentUser.id);
   const mySparks = sparks.filter((s) => s.author_id === currentUser.id);
-  const displayedSparks = profileTab === 'sparks' ? mySparks : savedSparks;
+  const displayedSparks = profileTab === 'sparks' ? mySparks : filteredSavedSparks;
 
   const songPlaying =
     Boolean(currentUser.profile_song) &&
@@ -133,16 +147,16 @@ export function Profile({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const toggleSaveSpark = (sparkId: string) => {
-    setSavedIds((prev) => {
-      const next = prev.includes(sparkId) ? prev.filter((id) => id !== sparkId) : [...prev, sparkId];
-      try {
-        localStorage.setItem(SAVED_SPARKS_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage error
-      }
-      return next;
-    });
+  const handleCreateCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newCollectionName.trim();
+    if (!clean) return;
+    const created = await createSparkCollection(clean);
+    setNewCollectionName('');
+    setShowNewCollectionForm(false);
+    if (created) {
+      setActiveCollectionId(created.id);
+    }
   };
 
   return (
@@ -399,12 +413,115 @@ export function Profile({
             </button>
           </div>
 
+          {/* Private Saved Collections Folder Bar */}
+          {profileTab === 'saved' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveCollectionId('all')}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap transition-colors shrink-0 ${
+                    !activeCollection
+                      ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                      : 'bg-[#11121A] border-white/10 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  All Saved ({savedSparks.length})
+                </button>
+
+                {savedCollections.map((col) => {
+                  const isActive = activeCollection?.id === col.id;
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => setActiveCollectionId(col.id)}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border whitespace-nowrap inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+                        isActive
+                          ? 'bg-fuchsia-500/20 border-fuchsia-400/55 text-fuchsia-200'
+                          : 'bg-[#11121A] border-white/10 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5 text-fuchsia-400" />
+                      <span>{col.name}</span>
+                      <span className="font-mono-num opacity-75">({col.sparkIds.length})</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setShowNewCollectionForm((v) => !v)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed border-white/20 bg-white/[0.03] hover:bg-white/[0.08] text-zinc-200 whitespace-nowrap inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 text-fuchsia-400" />
+                  <span>New Collection</span>
+                </button>
+              </div>
+
+              {showNewCollectionForm && (
+                <form onSubmit={handleCreateCollection} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newCollectionName}
+                    onChange={(e) => setNewCollectionName(e.target.value.slice(0, 32))}
+                    placeholder="Collection name (e.g. Weekend Vibes, Quotes)..."
+                    autoFocus
+                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#11121A] border border-white/15 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newCollectionName.trim()}
+                    className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-xs font-bold text-white shrink-0"
+                  >
+                    Create
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewCollectionForm(false);
+                      setNewCollectionName('');
+                    }}
+                    className="min-h-[40px] px-3 rounded-xl bg-white/10 text-xs font-semibold text-zinc-300 shrink-0"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+
+              {activeCollection && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#11121A] border border-white/10">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <span className="text-xs font-semibold text-zinc-200 truncate">
+                      Private collection · {activeCollection.name}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const targetId = activeCollection.id;
+                      setActiveCollectionId('all');
+                      await deleteSparkCollection(targetId);
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete folder</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {displayedSparks.length === 0 ? (
             <div className="rounded-3xl bg-[#11121A] border border-white/10 p-10 text-center space-y-3">
               <Sparkles className="w-6 h-6 text-fuchsia-400 mx-auto" />
               <p className="text-xs text-zinc-400">
                 {profileTab === 'sparks'
                   ? 'You haven’t shared any Spark posts yet.'
+                  : activeCollection
+                  ? `No Sparks in "${activeCollection.name}" yet. Tap the bookmark on any Spark to organize it here.`
                   : 'You haven’t saved any Sparks yet.'}
               </p>
               {profileTab === 'sparks' && (
@@ -565,13 +682,13 @@ export function Profile({
                   </div>
                   <button
                     type="button"
-                    onClick={() => toggleSaveSpark(activeSelectedSpark.id)}
-                    aria-label="Toggle save Spark"
-                    className="p-2 rounded-xl bg-white/[0.05] text-zinc-200"
+                    onClick={() => setCollectionModalSpark(activeSelectedSpark)}
+                    aria-label="Organize saved Spark"
+                    className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 transition-colors"
                   >
                     <Bookmark
                       className={`w-4 h-4 ${
-                        savedIds.includes(activeSelectedSpark.id)
+                        savedSparkIds.includes(activeSelectedSpark.id)
                           ? 'fill-amber-400 text-amber-400'
                           : ''
                       }`}
@@ -841,6 +958,10 @@ export function Profile({
         onOpenQr={() => setShowQrModal(true)}
         onOpenCloseFriends={() => setShowCloseFriends(true)}
         onOpenInsights={() => setShowInsights(true)}
+        onOpenSavedCollections={() => {
+          setProfileTab('saved');
+          setActiveCollectionId('all');
+        }}
         onOpenVaultSettings={onOpenVaultSettings}
         canOpenAdminPanel={canOpenAdminPanel}
         onOpenAdminPanel={onOpenAdminPanel}
@@ -851,6 +972,11 @@ export function Profile({
       <RepostModal
         spark={repostTarget}
         onClose={() => setRepostTarget(null)}
+      />
+
+      <SaveToCollectionModal
+        spark={collectionModalSpark}
+        onClose={() => setCollectionModalSpark(null)}
       />
     </div>
   );

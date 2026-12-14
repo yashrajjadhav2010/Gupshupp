@@ -40,6 +40,25 @@ export interface BlinkHighlight {
   createdAt: string;
 }
 
+export interface StarredMessageEntry {
+  messageId: string;
+  chatId: string;
+  senderId: string;
+  text: string;
+  type: MessageType;
+  mediaUrl?: string | null;
+  musicTitle?: string | null;
+  createdAt: string;
+  starredAt: string;
+}
+
+export interface SparkCollection {
+  id: string;
+  name: string;
+  sparkIds: string[];
+  createdAt: string;
+}
+
 export interface VaultSettings {
   hideLockedChats: boolean;
   autoLockMinutes: 0 | 1 | 5 | 15 | -1; // -1 = never
@@ -48,6 +67,9 @@ export interface VaultSettings {
   biometricCredentialId?: string;
   closeFriendsIds?: string[];
   blinkHighlights?: BlinkHighlight[];
+  starredMessages?: StarredMessageEntry[];
+  savedSparkIds?: string[];
+  savedCollections?: SparkCollection[];
 }
 
 export interface UserProfile {

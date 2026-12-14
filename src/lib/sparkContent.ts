@@ -2,8 +2,14 @@ import { PollData, SparkPost } from '../types';
 
 export const SPARK_PAYLOAD_PREFIX = 'gupshup:spark:v1:';
 
-export type SparkPostKind = 'photo' | 'text' | 'poll';
+export type SparkPostKind = 'photo' | 'text' | 'poll' | 'thread';
 export type SparkFontStyle = 'sans' | 'serif' | 'mono' | 'bold';
+
+export interface SparkThreadItem {
+  id: string;
+  text: string;
+  imageUrl?: string | null;
+}
 
 export interface SparkTheme {
   id: string;
@@ -97,6 +103,11 @@ export type ParsedSparkContent =
       quoteText: string;
       themeId: string;
       repost: RepostedSparkSnapshot;
+    }
+  | {
+      kind: 'thread';
+      items: SparkThreadItem[];
+      themeId: string;
     };
 
 export function getSparkTheme(themeId?: string): SparkTheme {
@@ -150,6 +161,24 @@ export function encodeSparkRepostPayload(payload: {
     quoteText: (payload.quoteText || '').trim(),
     themeId: payload.themeId || 'obsidian-slate',
     repost: payload.repost,
+  })}`;
+}
+
+export function encodeSparkThreadPayload(payload: {
+  items: SparkThreadItem[];
+  themeId?: string;
+}): string {
+  const cleaned = payload.items
+    .map((item, idx) => ({
+      id: item.id || `t_${Date.now()}_${idx}`,
+      text: item.text.trim(),
+      imageUrl: item.imageUrl || null,
+    }))
+    .filter((item) => item.text.length > 0 || Boolean(item.imageUrl));
+  return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
+    kind: 'thread',
+    themeId: payload.themeId || 'obsidian-slate',
+    items: cleaned,
   })}`;
 }
 
@@ -212,6 +241,22 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         },
       };
     }
+    if (raw?.kind === 'thread' && Array.isArray(raw.items) && raw.items.length > 0) {
+      const items: SparkThreadItem[] = raw.items
+        .map((item: any, idx: number) => ({
+          id: String(item?.id || `t_${idx}`),
+          text: String(item?.text || ''),
+          imageUrl: typeof item?.imageUrl === 'string' && item.imageUrl ? item.imageUrl : null,
+        }))
+        .filter((item: SparkThreadItem) => item.text.trim().length > 0 || Boolean(item.imageUrl));
+      if (items.length > 0) {
+        return {
+          kind: 'thread',
+          items,
+          themeId: typeof raw.themeId === 'string' ? raw.themeId : 'obsidian-slate',
+        };
+      }
+    }
   } catch {
     // Fall back safely to photo
   }
@@ -250,11 +295,16 @@ export function getSparkSummaryText(spark: Pick<SparkPost, 'image_url' | 'captio
   if (parsed.kind === 'text') {
     return parsed.text || spark.caption || 'Check out this Spark!';
   }
+  if (parsed.kind === 'thread') {
+    const first = parsed.items[0]?.text || 'Spark Thread';
+    return `${first}${parsed.items.length > 1 ? ` (1/${parsed.items.length})` : ''}`;
+  }
   if (parsed.kind === 'repost') {
     if (parsed.quoteText) return parsed.quoteText;
     const nested = parseSparkContent(parsed.repost.originalImageUrl);
     if (nested.kind === 'text') return nested.text;
     if (nested.kind === 'poll') return nested.poll.question;
+    if (nested.kind === 'thread') return nested.items[0]?.text || 'Reposted thread';
     return parsed.repost.originalCaption || `Reposted @${parsed.repost.originalAuthorHandle}`;
   }
   return spark.caption || 'Check out this Spark!';

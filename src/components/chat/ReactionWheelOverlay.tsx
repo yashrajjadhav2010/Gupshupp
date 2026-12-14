@@ -9,6 +9,7 @@ import {
   Reply,
   RotateCcw,
   Sparkles,
+  Star,
   Tag,
   Trash2,
   X,
@@ -53,6 +54,8 @@ interface ReactionWheelOverlayProps {
   onCopy: () => void;
   onPin: () => void;
   onForward: () => void;
+  isStarred?: boolean;
+  onToggleStar?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }
@@ -69,6 +72,8 @@ export function ReactionWheelOverlay({
   onCopy,
   onPin,
   onForward,
+  isStarred = false,
+  onToggleStar,
   onEdit,
   onDelete,
 }: ReactionWheelOverlayProps) {
@@ -302,6 +307,23 @@ export function ReactionWheelOverlay({
             <Forward className="w-4 h-4 text-sky-400" />
             <span>Forward</span>
           </button>
+          {onToggleStar && !message.is_deleted && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleStar();
+                onClose();
+              }}
+              className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/5 active:bg-white/10 flex items-center gap-3"
+            >
+              <Star
+                className={`w-4 h-4 ${
+                  isStarred ? 'text-amber-400 fill-amber-400' : 'text-amber-400'
+                }`}
+              />
+              <span>{isStarred ? 'Unstar Message' : 'Star Message'}</span>
+            </button>
+          )}
           {canPin && (
             <button
               type="button"

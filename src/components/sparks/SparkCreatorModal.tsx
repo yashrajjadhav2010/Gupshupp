@@ -4,6 +4,7 @@ import {
   BarChart3,
   Flame,
   ImagePlus,
+  ListTree,
   Loader2,
   MapPin,
   MessageSquareText,
@@ -17,9 +18,11 @@ import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mention
 import {
   encodeSparkPollPayload,
   encodeSparkTextPayload,
+  encodeSparkThreadPayload,
   getSparkTheme,
   SPARK_THEMES,
   SparkPostKind,
+  SparkThreadItem,
 } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
@@ -34,9 +37,10 @@ interface SparkCreatorModalProps {
   initialHashtag?: string | null;
 }
 
-type MentionableField = 'text' | 'caption' | 'pollQuestion';
+type MentionableField = 'text' | 'caption' | 'pollQuestion' | `thread_${number}`;
 
 const MAX_TEXT_POST_CHARS = 500;
+const MAX_THREAD_POST_CHARS = 360;
 const MAX_CAPTION_CHARS = 220;
 const MAX_POLL_QUESTION_CHARS = 160;
 
@@ -51,6 +55,13 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
 
   // Twitter-style text post state
   const [textContent, setTextContent] = useState('');
+
+  // Multi-post Thread state (Twitter/X style)
+  const [threadItems, setThreadItems] = useState<SparkThreadItem[]>([
+    { id: 'tp_1', text: '', imageUrl: null },
+    { id: 'tp_2', text: '', imageUrl: null },
+  ]);
+  const [uploadingThreadIdx, setUploadingThreadIdx] = useState<number | null>(null);
 
   // Poll post state
   const [pollQuestion, setPollQuestion] = useState('');
@@ -71,6 +82,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   const captionRef = useRef<HTMLTextAreaElement | null>(null);
   const pollQuestionRef = useRef<HTMLInputElement | null>(null);
+  const threadRefs = useRef<Record<number, HTMLTextAreaElement | null>>({});
 
   useEffect(() => {
     if (!isOpen || !initialHashtag) return;
@@ -86,26 +98,37 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
 
   const activeTheme = getSparkTheme(themeId);
   const cleanedPollOptions = pollOptions.map((o) => o.trim()).filter(Boolean);
+  const validThreadItems = threadItems.filter(
+    (item) => item.text.trim().length > 0 || Boolean(item.imageUrl)
+  );
   const charsRemaining = MAX_TEXT_POST_CHARS - textContent.length;
 
-  const activeFieldValue =
-    activeField === 'text'
-      ? textContent
-      : activeField === 'caption'
-      ? caption
-      : activeField === 'pollQuestion'
-      ? pollQuestion
-      : '';
+  const getFieldValue = (field: MentionableField | null): string => {
+    if (!field) return '';
+    if (field === 'text') return textContent;
+    if (field === 'caption') return caption;
+    if (field === 'pollQuestion') return pollQuestion;
+    if (field.startsWith('thread_')) {
+      const idx = Number(field.slice(7));
+      return threadItems[idx]?.text || '';
+    }
+    return '';
+  };
+
+  const activeFieldValue = getFieldValue(activeField);
 
   const activeMention = activeField ? getActiveMentionQuery(activeFieldValue, cursorPos) : null;
 
   const handleSelectMention = (user: UserProfile) => {
     if (!activeField || !activeMention) return;
+    const isThreadField = activeField.startsWith('thread_');
     const maxLen =
       activeField === 'text'
         ? MAX_TEXT_POST_CHARS
         : activeField === 'caption'
         ? MAX_CAPTION_CHARS
+        : isThreadField
+        ? MAX_THREAD_POST_CHARS
         : MAX_POLL_QUESTION_CHARS;
 
     const { nextText, nextCursor } = applyMentionSuggestion(
@@ -118,7 +141,13 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
 
     if (activeField === 'text') setTextContent(nextText);
     else if (activeField === 'caption') setCaption(nextText);
-    else setPollQuestion(nextText);
+    else if (activeField === 'pollQuestion') setPollQuestion(nextText);
+    else if (isThreadField) {
+      const idx = Number(activeField.slice(7));
+      setThreadItems((prev) =>
+        prev.map((item, i) => (i === idx ? { ...item, text: nextText } : item))
+      );
+    }
 
     setCursorPos(nextCursor);
     requestAnimationFrame(() => {
@@ -127,7 +156,9 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
           ? textRef.current
           : activeField === 'caption'
           ? captionRef.current
-          : pollQuestionRef.current;
+          : activeField === 'pollQuestion'
+          ? pollQuestionRef.current
+          : threadRefs.current[Number(activeField.slice(7))];
       if (el) {
         el.focus();
         el.setSelectionRange(nextCursor, nextCursor);
@@ -136,13 +167,15 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
   };
 
   const handleTriggerMention = (field: MentionableField) => {
-    const currentVal =
-      field === 'text' ? textContent : field === 'caption' ? caption : pollQuestion;
+    const isThreadField = field.startsWith('thread_');
+    const currentVal = getFieldValue(field);
     const maxLen =
       field === 'text'
         ? MAX_TEXT_POST_CHARS
         : field === 'caption'
         ? MAX_CAPTION_CHARS
+        : isThreadField
+        ? MAX_THREAD_POST_CHARS
         : MAX_POLL_QUESTION_CHARS;
 
     const el =
@@ -150,7 +183,9 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
         ? textRef.current
         : field === 'caption'
         ? captionRef.current
-        : pollQuestionRef.current;
+        : field === 'pollQuestion'
+        ? pollQuestionRef.current
+        : threadRefs.current[Number(field.slice(7))];
 
     const insertPos =
       activeField === field && typeof el?.selectionStart === 'number'
@@ -165,7 +200,13 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
 
     if (field === 'text') setTextContent(nextVal);
     else if (field === 'caption') setCaption(nextVal);
-    else setPollQuestion(nextVal);
+    else if (field === 'pollQuestion') setPollQuestion(nextVal);
+    else if (isThreadField) {
+      const idx = Number(field.slice(7));
+      setThreadItems((prev) =>
+        prev.map((item, i) => (i === idx ? { ...item, text: nextVal } : item))
+      );
+    }
 
     setActiveField(field);
     setCursorPos(nextCursor);
@@ -178,12 +219,31 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
     });
   };
 
+  const handleThreadPhotoSelect = async (idx: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingThreadIdx(idx);
+    setUploadError('');
+    try {
+      const url = await uploadImageToCloudinary(file);
+      setThreadItems((prev) =>
+        prev.map((item, i) => (i === idx ? { ...item, imageUrl: url } : item))
+      );
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to upload photo');
+    } finally {
+      setUploadingThreadIdx(null);
+    }
+  };
+
   const canSubmit =
     !submitting &&
     (postKind === 'photo'
       ? Boolean(imageUrl)
       : postKind === 'text'
       ? textContent.trim().length > 0
+      : postKind === 'thread'
+      ? validThreadItems.length >= 2
       : pollQuestion.trim().length > 0 && cleanedPollOptions.length >= 2);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -205,6 +265,10 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
     setImageUrl('');
     setUploadError('');
     setTextContent('');
+    setThreadItems([
+      { id: 'tp_1', text: '', imageUrl: null },
+      { id: 'tp_2', text: '', imageUrl: null },
+    ]);
     setPollQuestion('');
     setPollOptions(['', '']);
     setAllowMultiple(false);
@@ -229,6 +293,11 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
           themeId: 'obsidian-slate',
           fontStyle: 'sans',
         });
+      } else if (postKind === 'thread') {
+        encodedMediaUrl = encodeSparkThreadPayload({
+          items: validThreadItems,
+          themeId: 'obsidian-slate',
+        });
       } else if (postKind === 'poll') {
         encodedMediaUrl = encodeSparkPollPayload({
           themeId,
@@ -246,7 +315,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
 
       await createSpark({
         imageUrl: encodedMediaUrl,
-        caption: postKind === 'text' ? '' : caption,
+        caption: postKind === 'text' || postKind === 'thread' ? '' : caption,
         location,
         musicTrack,
       });
@@ -263,6 +332,8 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
       ? 'Publish Photo Spark'
       : postKind === 'text'
       ? 'Post'
+      : postKind === 'thread'
+      ? `Publish Thread (${validThreadItems.length} posts)`
       : 'Publish Poll';
 
   return (
@@ -292,11 +363,12 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
         </div>
 
         {/* Creator Post Mode Switcher */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#0a0c12] border border-white/10">
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#0a0c12] border border-white/10">
           {(
             [
               { id: 'photo' as SparkPostKind, label: 'Photo', icon: ImagePlus },
               { id: 'text' as SparkPostKind, label: 'Text', icon: MessageSquareText },
+              { id: 'thread' as SparkPostKind, label: 'Thread', icon: ListTree },
               { id: 'poll' as SparkPostKind, label: 'Poll', icon: BarChart3 },
             ] as const
           ).map((tab) => {
@@ -310,7 +382,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                   setPostKind(tab.id);
                   setActiveField(null);
                 }}
-                className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                className={`min-h-[40px] px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
                   active
                     ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md'
                     : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
@@ -438,6 +510,167 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                 excludeUserId={currentUser?.id}
                 placement="below"
               />
+            )}
+          </div>
+        )}
+
+        {/* Mode 3: Multi-Post Thread (Twitter/X Style) */}
+        {postKind === 'thread' && (
+          <div className="space-y-2">
+            <div className="rounded-2xl bg-[#0a0c12] border border-white/[0.1] p-3.5 space-y-3">
+              {threadItems.map((item, idx) => {
+                const fieldKey: MentionableField = `thread_${idx}`;
+                const isLast = idx === threadItems.length - 1;
+                return (
+                  <div key={item.id} className="flex items-stretch gap-3">
+                    {/* Avatar + Connected Thread Spine */}
+                    <div className="flex flex-col items-center shrink-0">
+                      <img
+                        src={
+                          currentUser?.avatar_url ||
+                          getUserAvatarFallback(currentUser?.handle || 'user')
+                        }
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
+                      />
+                      {!isLast && (
+                        <div className="w-0.5 flex-1 my-1 rounded-full bg-gradient-to-b from-fuchsia-500/70 via-violet-500/50 to-white/15 min-h-[24px]" />
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0 pb-2 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-fuchsia-300 font-mono-num">
+                          Post {idx + 1}/{threadItems.length}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <label className="cursor-pointer p-1 rounded-lg bg-white/[0.05] hover:bg-white/10 text-zinc-300">
+                            {uploadingThreadIdx === idx ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-fuchsia-400" />
+                            ) : (
+                              <ImagePlus className="w-3.5 h-3.5 text-fuchsia-300" />
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => void handleThreadPhotoSelect(idx, e)}
+                              className="hidden"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerMention(fieldKey)}
+                            className="p-1 rounded-lg bg-white/[0.05] hover:bg-sky-500/20 text-sky-300"
+                            title="Mention someone"
+                          >
+                            <AtSign className="w-3.5 h-3.5" />
+                          </button>
+                          {threadItems.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setThreadItems((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Remove thread post ${idx + 1}`}
+                              className="p-1 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <textarea
+                        ref={(el) => {
+                          threadRefs.current[idx] = el;
+                        }}
+                        rows={2}
+                        value={item.text}
+                        onFocus={(e) => {
+                          setActiveField(fieldKey);
+                          setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value.slice(0, MAX_THREAD_POST_CHARS);
+                          setThreadItems((prev) =>
+                            prev.map((p, i) => (i === idx ? { ...p, text: val } : p))
+                          );
+                          setActiveField(fieldKey);
+                          setCursorPos(e.target.selectionStart ?? val.length);
+                        }}
+                        onClick={(e) => {
+                          setActiveField(fieldKey);
+                          setCursorPos(e.currentTarget.selectionStart ?? item.text.length);
+                        }}
+                        onKeyUp={(e) => {
+                          setCursorPos(e.currentTarget.selectionStart ?? item.text.length);
+                        }}
+                        placeholder={
+                          idx === 0
+                            ? 'Start your thread... (@ to mention, #hashtag)'
+                            : 'Add the next thought in your thread...'
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 focus:border-fuchsia-500/60 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none leading-relaxed"
+                      />
+
+                      {item.imageUrl && (
+                        <div className="relative inline-block">
+                          <img
+                            src={item.imageUrl}
+                            alt={`Thread ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="max-h-32 rounded-xl object-cover border border-white/15"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setThreadItems((prev) =>
+                                prev.map((p, i) => (i === idx ? { ...p, imageUrl: null } : p))
+                              )
+                            }
+                            aria-label="Remove attached photo"
+                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {threadItems.length < 8 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setThreadItems((prev) => [
+                      ...prev,
+                      { id: `tp_${Date.now()}_${prev.length}`, text: '', imageUrl: null },
+                    ])
+                  }
+                  className="w-full min-h-[38px] py-2 rounded-xl border border-dashed border-fuchsia-400/35 hover:border-fuchsia-400/65 bg-fuchsia-500/[0.06] text-xs font-bold text-fuchsia-300 flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add another post ({threadItems.length}/8)</span>
+                </button>
+              )}
+            </div>
+
+            {activeField?.startsWith('thread_') && activeMention && (
+              <MentionSuggestionList
+                query={activeMention.query}
+                onSelect={handleSelectMention}
+                excludeUserId={currentUser?.id}
+                placement="below"
+              />
+            )}
+
+            {uploadError && (
+              <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
+                {uploadError}
+              </div>
             )}
           </div>
         )}
@@ -577,8 +810,8 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
           </div>
         )}
 
-        {/* Caption for Photo & Poll (Text post already uses main tweet box) */}
-        {postKind !== 'text' && (
+        {/* Caption for Photo & Poll (Text & Thread posts already use their main composers) */}
+        {postKind !== 'text' && postKind !== 'thread' && (
           <div className="space-y-1.5">
             <div className="rounded-2xl bg-[#0c0e14] border border-white/10 focus-within:border-violet-500 transition-colors overflow-hidden">
               <textarea

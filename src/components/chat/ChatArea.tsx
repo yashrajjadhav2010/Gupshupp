@@ -25,6 +25,7 @@ import {
   Send,
   Smile,
   Sparkles,
+  Star,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -126,6 +127,10 @@ export function ChatArea({
     blockedUsers,
     lastStreakCelebration,
     clearStreakCelebration,
+    isMessageStarred,
+    toggleStarMessage,
+    pendingJumpMessage,
+    clearPendingJumpMessage,
   } = useApp();
   const { startCall, activeCall } = useCall();
 
@@ -169,6 +174,7 @@ export function ChatArea({
   // In-chat message search
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
   const [inChatQuery, setInChatQuery] = useState('');
+  const [searchStarredOnly, setSearchStarredOnly] = useState(false);
   const [searchMatchIndex, setSearchMatchIndex] = useState(0);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -227,9 +233,22 @@ export function ChatArea({
     markChatRead(chat.id);
     setInChatSearchOpen(false);
     setInChatQuery('');
+    setSearchStarredOnly(false);
     setSearchMatchIndex(0);
     setThreadPostId(null);
   }, [chat.id]);
+
+  // Jump straight to a starred/target message when opened from Settings → Starred Messages
+  useEffect(() => {
+    if (!pendingJumpMessage || pendingJumpMessage.chatId !== chat.id) return;
+    const exists = mainMessages.some((m) => m.id === pendingJumpMessage.messageId);
+    if (!exists) return;
+    const timer = window.setTimeout(() => {
+      handleJumpToMessage(pendingJumpMessage.messageId);
+      clearPendingJumpMessage();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [pendingJumpMessage, chat.id, mainMessages, clearPendingJumpMessage]);
 
   useEffect(() => {
     markChatRead(chat.id);
@@ -287,15 +306,21 @@ export function ChatArea({
 
   const searchMatches = useMemo(() => {
     const q = inChatQuery.trim().toLowerCase();
-    if (!q) return [];
-    return mainMessages.filter(
-      (m) =>
-        !m.is_deleted &&
-        ((m.text || '').toLowerCase().includes(q) ||
-          (m.music_track?.title || '').toLowerCase().includes(q) ||
-          (m.music_track?.artist || '').toLowerCase().includes(q))
-    );
-  }, [inChatQuery, mainMessages]);
+    if (!q && !searchStarredOnly) return [];
+    return mainMessages.filter((m) => {
+      if (m.is_deleted) return false;
+      if (searchStarredOnly && !isMessageStarred(m.id)) return false;
+      if (!q) return true;
+      const senderName = (usersById[m.sender_id]?.display_name || '').toLowerCase();
+      return (
+        (m.text || '').toLowerCase().includes(q) ||
+        (m.music_track?.title || '').toLowerCase().includes(q) ||
+        (m.music_track?.artist || '').toLowerCase().includes(q) ||
+        (m.poll_data?.question || '').toLowerCase().includes(q) ||
+        senderName.includes(q)
+      );
+    });
+  }, [inChatQuery, searchStarredOnly, mainMessages, isMessageStarred, usersById]);
 
   if (!currentUser) return null;
 
@@ -671,31 +696,59 @@ export function ChatArea({
 
       {/* In-Chat Search Bar */}
       {inChatSearchOpen && (
-        <div className="relative z-10 px-4 py-2.5 bg-[#0e1018]/95 backdrop-blur-md border-b border-white/10 flex items-center gap-2">
-          <Search className="w-4 h-4 text-zinc-400 shrink-0" />
-          <input
-            type="text"
-            value={inChatQuery}
-            onChange={(e) => {
-              const val = e.target.value;
-              setInChatQuery(val);
+        <div className="relative z-10 px-3 sm:px-4 py-2.5 bg-[#0e1018]/95 backdrop-blur-md border-b border-white/10 flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+            <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+            <input
+              type="text"
+              value={inChatQuery}
+              onChange={(e) => {
+                const val = e.target.value;
+                setInChatQuery(val);
+                setSearchMatchIndex(0);
+                const q = val.trim().toLowerCase();
+                if (q) {
+                  const first = mainMessages.find(
+                    (m) =>
+                      !m.is_deleted &&
+                      (!searchStarredOnly || isMessageStarred(m.id)) &&
+                      ((m.text || '').toLowerCase().includes(q) ||
+                        (m.music_track?.title || '').toLowerCase().includes(q) ||
+                        (m.poll_data?.question || '').toLowerCase().includes(q))
+                  );
+                  if (first) handleJumpToMessage(first.id);
+                }
+              }}
+              placeholder="Search messages, polls, or songs (works offline)..."
+              autoFocus
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const nextStarred = !searchStarredOnly;
+              setSearchStarredOnly(nextStarred);
               setSearchMatchIndex(0);
-              const q = val.trim().toLowerCase();
-              if (q) {
-                const first = messages.find(
-                  (m) =>
-                    !m.is_deleted &&
-                    ((m.text || '').toLowerCase().includes(q) ||
-                      (m.music_track?.title || '').toLowerCase().includes(q))
+              if (nextStarred) {
+                const firstStarred = mainMessages.find(
+                  (m) => !m.is_deleted && isMessageStarred(m.id)
                 );
-                if (first) handleJumpToMessage(first.id);
+                if (firstStarred) handleJumpToMessage(firstStarred.id);
               }
             }}
-            placeholder="Search messages or songs in this chat..."
-            autoFocus
-            className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none"
-          />
-          {inChatQuery.trim() && (
+            className={`min-h-[32px] px-2.5 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 border transition-colors shrink-0 ${
+              searchStarredOnly
+                ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                : 'bg-white/[0.05] border-white/10 text-zinc-300 hover:bg-white/10'
+            }`}
+          >
+            <Star className={`w-3 h-3 ${searchStarredOnly ? 'fill-amber-400 text-amber-400' : ''}`} />
+            <span>Starred</span>
+          </button>
+
+          {(inChatQuery.trim() || searchStarredOnly) && (
             <div className="flex items-center gap-1 shrink-0">
               <span className="text-[11px] font-mono-num text-zinc-400 mr-1">
                 {searchMatches.length === 0
@@ -736,9 +789,10 @@ export function ChatArea({
             onClick={() => {
               setInChatSearchOpen(false);
               setInChatQuery('');
+              setSearchStarredOnly(false);
             }}
             aria-label="Close search"
-            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -895,6 +949,8 @@ export function ChatArea({
                     theme={theme}
                     usersById={usersById}
                     isHighlighted={highlightedMsgId === msg.id}
+                    isStarred={isMessageStarred(msg.id)}
+                    searchHighlight={inChatSearchOpen ? inChatQuery : ''}
                     isBroadcastChannel={isBroadcastMode}
                     commentCount={(commentsByPostId[msg.id] || []).length}
                     onReply={(m) => {
@@ -905,6 +961,7 @@ export function ChatArea({
                       setEditingMsg(null);
                       setReplyTo(m);
                     }}
+                    onToggleStar={(m) => void toggleStarMessage(m)}
                     onOpenComments={(m) => setThreadPostId(m.id)}
                     onJumpToMessage={handleJumpToMessage}
                     onOpenReactionWheel={(m) => setReactionTarget(m)}
@@ -1402,6 +1459,8 @@ export function ChatArea({
           }
         }}
         onForward={() => reactionTarget && setForwardTarget(reactionTarget)}
+        isStarred={reactionTarget ? isMessageStarred(reactionTarget.id) : false}
+        onToggleStar={() => reactionTarget && void toggleStarMessage(reactionTarget)}
         onEdit={() => {
           if (reactionTarget) {
             setEditingMsg(reactionTarget);

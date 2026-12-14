@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, ExternalLink, Flame, MapPin, Repeat2 } from 'lucide-react';
+import { BarChart3, ExternalLink, Flame, Layers, MapPin, Repeat2 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { BlinkResharePayload } from '../../lib/blinkExtras';
 import { getSparkFontClass, getSparkTheme } from '../../lib/sparkContent';
@@ -211,6 +211,28 @@ export function BlinkReshareCard({
                 {payload.caption}
               </p>
             )}
+          </div>
+        )}
+
+        {payload.sparkKind === 'thread' && (
+          <div className="bg-[#0e1019] text-left">
+            {payload.imageUrl && (
+              <img
+                src={optimizeCloudinaryUrl(payload.imageUrl, { width: 720 })}
+                alt={payload.textBody || 'Spark thread'}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-44 object-cover"
+              />
+            )}
+            <div className="px-4 py-4 space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-300">
+                <Layers className="w-3.5 h-3.5" />
+                <span>Thread · {payload.threadCount || 2} posts</span>
+              </div>
+              <p className="text-sm text-white leading-relaxed line-clamp-4">
+                {payload.textBody || payload.caption || 'Spark thread'}
+              </p>
+            </div>
           </div>
         )}
 

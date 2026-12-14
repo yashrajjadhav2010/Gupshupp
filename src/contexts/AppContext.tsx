@@ -19,8 +19,10 @@ import {
   NotificationItem,
   PollData,
   ReplyPreview,
+  SparkCollection,
   SparkComment,
   SparkPost,
+  StarredMessageEntry,
   UserNote,
   UserProfile,
   VaultSettings,
@@ -60,7 +62,13 @@ import {
   toggleSparkPollVote,
 } from '../lib/sparkContent';
 import { resolveMentionedUsers } from '../lib/mentions';
-import { encodeBlinkMoodTag, getBlinkCoverImageUrl } from '../lib/blinkExtras';
+import {
+  BlinkSticker,
+  encodeBlinkMoodTag,
+  getBlinkCoverImageUrl,
+  getBlinkMentionChips,
+  isBlinkStickerEntry,
+} from '../lib/blinkExtras';
 import { encodeSparkCommentBody, parseSparkCommentBody } from '../lib/commentMeta';
 import {
   ChatSyncMeta,
@@ -232,6 +240,14 @@ interface AppContextValue {
   }) => Promise<BlinkStory | null>;
   markBlinkViewed: (blink: BlinkStory) => Promise<void>;
   toggleBlinkLike: (blink: BlinkStory) => Promise<void>;
+  interactWithBlinkSticker: (
+    blink: BlinkStory,
+    stickerId: string,
+    action:
+      | { type: 'poll_vote'; optionId: string }
+      | { type: 'slider_score'; value: number }
+      | { type: 'question_reply'; text: string; anonymous?: boolean }
+  ) => Promise<void>;
   loadBlinkComments: (blinkId: string) => Promise<void>;
   addBlinkComment: (blinkId: string, text: string) => Promise<void>;
   toggleCloseFriend: (userId: string) => Promise<void>;
@@ -241,6 +257,18 @@ interface AppContextValue {
   ) => Promise<void>;
   removeHighlightItem: (highlightId: string, itemId: string) => Promise<void>;
   deleteHighlight: (highlightId: string) => Promise<void>;
+  starredMessages: StarredMessageEntry[];
+  isMessageStarred: (messageId: string) => boolean;
+  toggleStarMessage: (message: Message) => Promise<void>;
+  pendingJumpMessage: { chatId: string; messageId: string } | null;
+  jumpToChatMessage: (chatId: string, messageId: string) => void;
+  clearPendingJumpMessage: () => void;
+  savedSparkIds: string[];
+  savedCollections: SparkCollection[];
+  toggleSaveSpark: (sparkId: string) => Promise<boolean>;
+  createSparkCollection: (name: string, initialSparkId?: string) => Promise<SparkCollection | null>;
+  deleteSparkCollection: (collectionId: string) => Promise<void>;
+  toggleSparkInCollection: (collectionId: string, sparkId: string) => Promise<void>;
   publishNote: (payload: {
     text: string;
     themeId: string;
@@ -3091,7 +3119,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const blink = data as BlinkStory;
       setBlinks((prev) => [...prev, blink]);
       const notifiedBlinkIds = new Set<string>();
-      for (const m of payload.mentions || []) {
+      for (const m of getBlinkMentionChips(payload.mentions)) {
         if (m.userId && m.userId !== authUserId) {
           notifiedBlinkIds.add(m.userId);
         }
@@ -3168,6 +3196,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [authUserId, isPreviewMode]
+  );
+
+  const interactWithBlinkSticker = useCallback(
+    async (
+      blink: BlinkStory,
+      stickerId: string,
+      action:
+        | { type: 'poll_vote'; optionId: string }
+        | { type: 'slider_score'; value: number }
+        | { type: 'question_reply'; text: string; anonymous?: boolean }
+    ) => {
+      if (!authUserId || !currentUser) return;
+      const existingEntries = (blink.mentions || []) as any[];
+      let changed = false;
+
+      const nextEntries = existingEntries.map((entry) => {
+        if (!isBlinkStickerEntry(entry) || entry.stickerId !== stickerId) return entry;
+
+        if (action.type === 'poll_vote' && entry.stickerType === 'poll') {
+          changed = true;
+          const nextOptions = entry.options.map((opt) => {
+            const withoutMe = (opt.votes || []).filter((id) => id !== authUserId);
+            if (opt.id === action.optionId) {
+              return { ...opt, votes: [...withoutMe, authUserId] };
+            }
+            return { ...opt, votes: withoutMe };
+          });
+          return { ...entry, options: nextOptions } as BlinkSticker;
+        }
+
+        if (action.type === 'slider_score' && entry.stickerType === 'slider') {
+          changed = true;
+          const clamped = Math.max(0, Math.min(100, Math.round(action.value)));
+          return {
+            ...entry,
+            scores: { ...(entry.scores || {}), [authUserId]: clamped },
+          } as BlinkSticker;
+        }
+
+        if (action.type === 'question_reply' && entry.stickerType === 'question') {
+          const clean = action.text.trim().slice(0, 180);
+          if (!clean) return entry;
+          changed = true;
+          const response = {
+            id: `bq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            userId: authUserId,
+            handle: currentUser.handle,
+            displayName: currentUser.display_name,
+            avatarUrl: currentUser.avatar_url || '',
+            text: clean,
+            anonymous: Boolean(action.anonymous),
+            createdAt: new Date().toISOString(),
+          };
+          return {
+            ...entry,
+            responses: [response, ...(entry.responses || [])].slice(0, 80),
+          } as BlinkSticker;
+        }
+
+        return entry;
+      });
+
+      if (!changed) return;
+
+      setBlinks((prev) =>
+        prev.map((b) => (b.id === blink.id ? { ...b, mentions: nextEntries } : b))
+      );
+
+      if (!isPreviewMode) {
+        await supabase.from('blinks').update({ mentions: nextEntries }).eq('id', blink.id);
+      }
+    },
+    [authUserId, currentUser, isPreviewMode]
   );
 
   const loadBlinkComments = useCallback(
@@ -3353,6 +3454,172 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [currentUser, updateVaultSettings]
+  );
+
+  const [pendingJumpMessage, setPendingJumpMessage] = useState<{
+    chatId: string;
+    messageId: string;
+  } | null>(null);
+
+  const jumpToChatMessage = useCallback((chatId: string, messageId: string) => {
+    setActiveTab('chats');
+    setActiveChatId(chatId);
+    setPendingJumpMessage({ chatId, messageId });
+  }, []);
+
+  const clearPendingJumpMessage = useCallback(() => {
+    setPendingJumpMessage(null);
+  }, []);
+
+  const starredMessages = useMemo(
+    () => currentUser?.vault_settings?.starredMessages || [],
+    [currentUser?.vault_settings?.starredMessages]
+  );
+
+  const isMessageStarred = useCallback(
+    (messageId: string) => starredMessages.some((m) => m.messageId === messageId),
+    [starredMessages]
+  );
+
+  const toggleStarMessage = useCallback(
+    async (message: Message) => {
+      if (!currentUser || message.is_deleted) return;
+      const existing = currentUser.vault_settings?.starredMessages || [];
+      const already = existing.some((m) => m.messageId === message.id);
+      const next: StarredMessageEntry[] = already
+        ? existing.filter((m) => m.messageId !== message.id)
+        : [
+            {
+              messageId: message.id,
+              chatId: message.chat_id,
+              senderId: message.sender_id,
+              text:
+                message.text ||
+                (message.music_track
+                  ? `${message.music_track.title} — ${message.music_track.artist}`
+                  : message.poll_data?.question || `[${message.type}]`),
+              type: message.type,
+              mediaUrl: message.media_url || null,
+              musicTitle: message.music_track?.title || null,
+              createdAt: message.created_at,
+              starredAt: new Date().toISOString(),
+            },
+            ...existing,
+          ].slice(0, 200);
+      await updateVaultSettings({ starredMessages: next });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  // Saved Sparks & Private Collections (auto-migrates legacy localStorage saved IDs)
+  const legacySavedIds = useMemo<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('gupshup_saved_sparks_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  }, [currentUser?.id]);
+
+  const savedSparkIds = useMemo<string[]>(() => {
+    const fromVault = currentUser?.vault_settings?.savedSparkIds;
+    if (Array.isArray(fromVault)) return fromVault;
+    return legacySavedIds;
+  }, [currentUser?.vault_settings?.savedSparkIds, legacySavedIds]);
+
+  const savedCollections = useMemo<SparkCollection[]>(
+    () => currentUser?.vault_settings?.savedCollections || [],
+    [currentUser?.vault_settings?.savedCollections]
+  );
+
+  const persistSavedSparks = useCallback(
+    async (nextIds: string[], nextCollections?: SparkCollection[]) => {
+      try {
+        localStorage.setItem('gupshup_saved_sparks_v1', JSON.stringify(nextIds));
+      } catch {
+        // Ignore storage error
+      }
+      await updateVaultSettings({
+        savedSparkIds: nextIds,
+        ...(nextCollections !== undefined ? { savedCollections: nextCollections } : {}),
+      });
+    },
+    [updateVaultSettings]
+  );
+
+  const toggleSaveSpark = useCallback(
+    async (sparkId: string): Promise<boolean> => {
+      if (!currentUser) return false;
+      const already = savedSparkIds.includes(sparkId);
+      if (already) {
+        const nextIds = savedSparkIds.filter((id) => id !== sparkId);
+        const nextCollections = savedCollections.map((c) => ({
+          ...c,
+          sparkIds: c.sparkIds.filter((id) => id !== sparkId),
+        }));
+        await persistSavedSparks(nextIds, nextCollections);
+        return false;
+      }
+      const nextIds = [sparkId, ...savedSparkIds];
+      await persistSavedSparks(nextIds);
+      return true;
+    },
+    [currentUser, persistSavedSparks, savedCollections, savedSparkIds]
+  );
+
+  const createSparkCollection = useCallback(
+    async (name: string, initialSparkId?: string): Promise<SparkCollection | null> => {
+      if (!currentUser) return null;
+      const cleanName = name.trim().slice(0, 32);
+      if (!cleanName) return null;
+      const created: SparkCollection = {
+        id: `col_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        sparkIds: initialSparkId ? [initialSparkId] : [],
+        createdAt: new Date().toISOString(),
+      };
+      const nextIds =
+        initialSparkId && !savedSparkIds.includes(initialSparkId)
+          ? [initialSparkId, ...savedSparkIds]
+          : savedSparkIds;
+      const nextCollections = [created, ...savedCollections];
+      await persistSavedSparks(nextIds, nextCollections);
+      return created;
+    },
+    [currentUser, persistSavedSparks, savedCollections, savedSparkIds]
+  );
+
+  const deleteSparkCollection = useCallback(
+    async (collectionId: string) => {
+      if (!currentUser) return;
+      const nextCollections = savedCollections.filter((c) => c.id !== collectionId);
+      await persistSavedSparks(savedSparkIds, nextCollections);
+    },
+    [currentUser, persistSavedSparks, savedCollections, savedSparkIds]
+  );
+
+  const toggleSparkInCollection = useCallback(
+    async (collectionId: string, sparkId: string) => {
+      if (!currentUser) return;
+      let addedToCollection = false;
+      const nextCollections = savedCollections.map((c) => {
+        if (c.id !== collectionId) return c;
+        const has = c.sparkIds.includes(sparkId);
+        if (!has) addedToCollection = true;
+        return {
+          ...c,
+          sparkIds: has ? c.sparkIds.filter((id) => id !== sparkId) : [sparkId, ...c.sparkIds],
+        };
+      });
+      const nextIds =
+        addedToCollection && !savedSparkIds.includes(sparkId)
+          ? [sparkId, ...savedSparkIds]
+          : savedSparkIds;
+      await persistSavedSparks(nextIds, nextCollections);
+    },
+    [currentUser, persistSavedSparks, savedCollections, savedSparkIds]
   );
 
   const unlockAllChats = useCallback(async () => {
@@ -3759,12 +4026,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createBlink,
         markBlinkViewed,
         toggleBlinkLike,
+        interactWithBlinkSticker,
         loadBlinkComments,
         addBlinkComment,
         toggleCloseFriend,
         saveBlinkToHighlight,
         removeHighlightItem,
         deleteHighlight,
+        starredMessages,
+        isMessageStarred,
+        toggleStarMessage,
+        pendingJumpMessage,
+        jumpToChatMessage,
+        clearPendingJumpMessage,
+        savedSparkIds,
+        savedCollections,
+        toggleSaveSpark,
+        createSparkCollection,
+        deleteSparkCollection,
+        toggleSparkInCollection,
         publishNote,
         clearNote,
         markAllNotificationsRead,

@@ -38,18 +38,23 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
     try {
       const parsed = parseSparkContent(spark.image_url);
       const summaryText = getSparkSummaryText(spark);
+      const threadCoverUrl =
+        parsed.kind === 'thread'
+          ? parsed.items.find((item) => item.imageUrl)?.imageUrl || null
+          : null;
       for (const cid of selectedIds) {
         await sendMessage({
           chatId: cid,
           text: summaryText,
           type: 'spark_share',
-          mediaUrl: parsed.kind === 'photo' ? parsed.imageUrl : null,
+          mediaUrl: parsed.kind === 'photo' ? parsed.imageUrl : threadCoverUrl,
           mediaMeta: {
             sparkId: spark.id,
             authorId: spark.author_id,
             sparkKind: parsed.kind,
             sparkThemeId: parsed.kind === 'photo' ? undefined : parsed.themeId,
             pollOptionsCount: parsed.kind === 'poll' ? parsed.poll.options.length : undefined,
+            threadCount: parsed.kind === 'thread' ? parsed.items.length : undefined,
           },
         });
       }

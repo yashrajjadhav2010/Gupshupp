@@ -21,6 +21,54 @@ export interface BlinkRepostPayload {
   originalCreatedAt: string;
 }
 
+export interface BlinkPollStickerOption {
+  id: string;
+  text: string;
+  votes: string[];
+}
+
+export interface BlinkQuestionResponse {
+  id: string;
+  userId: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string;
+  text: string;
+  anonymous: boolean;
+  createdAt: string;
+}
+
+export type BlinkSticker =
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'poll';
+      x: number;
+      y: number;
+      question: string;
+      options: BlinkPollStickerOption[];
+    }
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'question';
+      x: number;
+      y: number;
+      prompt: string;
+      responses: BlinkQuestionResponse[];
+    }
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'slider';
+      x: number;
+      y: number;
+      prompt: string;
+      emoji: string;
+      /** Map of userId -> 0..100 slider score */
+      scores: Record<string, number>;
+    };
+
 export interface SparkReshareBlinkPayload {
   kind: 'spark_reshare';
   sparkId: string;
@@ -28,12 +76,13 @@ export interface SparkReshareBlinkPayload {
   authorHandle: string;
   authorName: string;
   authorAvatar: string;
-  sparkKind: 'photo' | 'text' | 'poll' | 'repost';
+  sparkKind: 'photo' | 'text' | 'poll' | 'repost' | 'thread';
   imageUrl?: string | null;
   caption?: string;
   textBody?: string;
   pollQuestion?: string;
   pollOptions?: string[];
+  threadCount?: number;
   themeId?: string;
   fontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
   location?: string | null;
@@ -41,6 +90,28 @@ export interface SparkReshareBlinkPayload {
 }
 
 export type BlinkResharePayload = BlinkRepostPayload | SparkReshareBlinkPayload;
+
+export function isBlinkStickerEntry(entry: any): entry is BlinkSticker {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      entry.kind === 'sticker' &&
+      typeof entry.stickerId === 'string' &&
+      (entry.stickerType === 'poll' ||
+        entry.stickerType === 'question' ||
+        entry.stickerType === 'slider')
+  );
+}
+
+export function getBlinkStickers(mentions?: Array<any> | null): BlinkSticker[] {
+  if (!Array.isArray(mentions)) return [];
+  return mentions.filter(isBlinkStickerEntry);
+}
+
+export function getBlinkMentionChips(mentions?: Array<any> | null) {
+  if (!Array.isArray(mentions)) return [];
+  return mentions.filter((m) => !isBlinkStickerEntry(m) && typeof m?.userId === 'string');
+}
 
 export function encodeBlinkMoodTag(moodTag: string | undefined, closeFriendsOnly: boolean): string {
   const clean = (moodTag || '').replace(CLOSE_FRIENDS_MOOD_PREFIX, '').trim();
@@ -95,7 +166,10 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
     }
     if (raw?.kind === 'spark_reshare' && typeof raw.sparkId === 'string') {
       const sparkKind =
-        raw.sparkKind === 'text' || raw.sparkKind === 'poll' || raw.sparkKind === 'repost'
+        raw.sparkKind === 'text' ||
+        raw.sparkKind === 'poll' ||
+        raw.sparkKind === 'repost' ||
+        raw.sparkKind === 'thread'
           ? raw.sparkKind
           : 'photo';
       return {
@@ -111,6 +185,7 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         textBody: typeof raw.textBody === 'string' ? raw.textBody : '',
         pollQuestion: typeof raw.pollQuestion === 'string' ? raw.pollQuestion : '',
         pollOptions: Array.isArray(raw.pollOptions) ? raw.pollOptions.map(String) : [],
+        threadCount: typeof raw.threadCount === 'number' ? raw.threadCount : undefined,
         themeId: typeof raw.themeId === 'string' ? raw.themeId : undefined,
         fontStyle:
           raw.fontStyle === 'serif' ||
@@ -153,7 +228,7 @@ export function isUserMentionedInBlink(
   if (blink.author_id === user.id) return false;
   const normalizedHandle = (user.handle || '').toLowerCase();
   if (
-    (blink.mentions || []).some(
+    getBlinkMentionChips(blink.mentions).some(
       (m) =>
         m.userId === user.id ||
         (normalizedHandle && (m.handle || '').toLowerCase() === normalizedHandle)
@@ -291,6 +366,17 @@ export function buildSparkResharePayload(
       sparkKind: 'poll',
       pollQuestion: parsed.poll.question,
       pollOptions: parsed.poll.options.slice(0, 4).map((o) => o.text),
+      themeId: parsed.themeId,
+    };
+  }
+
+  if (parsed.kind === 'thread') {
+    return {
+      ...base,
+      sparkKind: 'thread',
+      textBody: parsed.items[0]?.text || 'Spark Thread',
+      threadCount: parsed.items.length,
+      imageUrl: parsed.items.find((i) => i.imageUrl)?.imageUrl || null,
       themeId: parsed.themeId,
     };
   }

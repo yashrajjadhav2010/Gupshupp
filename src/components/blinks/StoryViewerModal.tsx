@@ -19,6 +19,8 @@ import {
   blinkToHighlightItem,
   canViewerSeeBlink,
   getBlinkDisplayMood,
+  getBlinkMentionChips,
+  getBlinkStickers,
   isCloseFriendsBlink,
   isUserMentionedInBlink,
   parseBlinkResharePayload,
@@ -30,6 +32,7 @@ import { BlinkStory } from '../../types';
 import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { BlinkReshareCard } from './BlinkReshareCard';
+import { BlinkStickerOverlay } from './BlinkStickerOverlay';
 import { ReshareToBlinkModal } from './ReshareToBlinkModal';
 
 interface StoryViewerModalProps {
@@ -56,6 +59,7 @@ export function StoryViewerModal({
     blinkCommentsByBlink,
     markBlinkViewed,
     toggleBlinkLike,
+    interactWithBlinkSticker,
     loadBlinkComments,
     loadAuthorBlinks,
     addBlinkComment,
@@ -513,7 +517,7 @@ export function StoryViewerModal({
         )}
 
         {/* Clickable Mentions Overlay */}
-        {(currentStory.mentions || []).map((m) => (
+        {getBlinkMentionChips(currentStory.mentions).map((m) => (
           <button
             key={m.userId}
             type="button"
@@ -533,6 +537,30 @@ export function StoryViewerModal({
             @{m.handle}
           </button>
         ))}
+
+        {/* Interactive Poll / Question Box / Emoji Slider Stickers */}
+        <BlinkStickerOverlay
+          blink={currentStory}
+          stickers={getBlinkStickers(currentStory.mentions)}
+          currentUserId={currentUser.id}
+          isOwner={isOwner}
+          onPauseChange={(shouldPause) => setPaused(shouldPause)}
+          onInteract={(stickerId, action) =>
+            interactWithBlinkSticker(currentStory, stickerId, action)
+          }
+          onReplyToResponder={async (responderId, quoteText) => {
+            const res = await openOrCreateDirectChat(responderId);
+            if (res.chatId) {
+              await sendMessage({
+                chatId: res.chatId,
+                text: quoteText,
+                type: 'story_reply',
+                mediaMeta: { quote: 'Blink Question Box' },
+              });
+            }
+            onClose();
+          }}
+        />
 
         {/* Footer Actions & Quick Reply */}
         <div className="relative z-20 p-4 space-y-3">

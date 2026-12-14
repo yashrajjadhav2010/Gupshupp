@@ -4,6 +4,7 @@ import {
   Bookmark,
   Flame,
   Heart,
+  Layers,
   MapPin,
   MessageCircle,
   Music2,
@@ -23,6 +24,7 @@ import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { CommentsSheet } from './CommentsSheet';
 import { RepostModal } from './RepostModal';
+import { SaveToCollectionModal } from './SaveToCollectionModal';
 import { SharePostModal } from './SharePostModal';
 import { SparkVisualCard } from './SparkVisualCard';
 import { MentionText } from '../common/MentionAutocomplete';
@@ -36,8 +38,6 @@ interface SparkFeedProps {
   onClearFocusSpark?: () => void;
 }
 
-const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
-
 export function SparkFeed({
   onOpenCreateSpark,
   onViewProfile,
@@ -45,16 +45,29 @@ export function SparkFeed({
   focusSparkId,
   onClearFocusSpark,
 }: SparkFeedProps) {
-  const { currentUser, usersById, sparks, toggleSparkLike, voteSparkPoll } = useApp();
+  const {
+    currentUser,
+    usersById,
+    sparks,
+    toggleSparkLike,
+    voteSparkPoll,
+    savedSparkIds,
+    savedCollections,
+    toggleSaveSpark,
+  } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
   const [repostTargetSpark, setRepostTargetSpark] = useState<SparkPost | null>(null);
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
+  const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
+  const [saveToastSpark, setSaveToastSpark] = useState<SparkPost | null>(null);
   const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all');
+  const [selectedCollectionId, setSelectedCollectionId] = useState<string>('all');
   const [burstSparkId, setBurstSparkId] = useState<string | null>(null);
   const [isFeedMuted, setIsFeedMuted] = useState(false);
   const [manuallyPausedSparkId, setManuallyPausedSparkId] = useState<string | null>(null);
   const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+  const saveToastTimerRef = useRef<number | null>(null);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
 
   const { repostCountById, myRepostedIds } = useMemo(() => {
@@ -72,29 +85,36 @@ export function SparkFeed({
     return { repostCountById: counts, myRepostedIds: mine };
   }, [currentUser, sparks]);
 
-  const [savedIds, setSavedIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(SAVED_SPARKS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
+  useEffect(() => {
+    if (
+      selectedCollectionId !== 'all' &&
+      !savedCollections.some((c) => c.id === selectedCollectionId)
+    ) {
+      setSelectedCollectionId('all');
     }
-  });
+  }, [savedCollections, selectedCollectionId]);
 
-  const visibleSparks =
-    feedFilter === 'saved' ? sparks.filter((s) => savedIds.includes(s.id)) : sparks;
+  const visibleSparks = useMemo(() => {
+    if (feedFilter !== 'saved') return sparks;
+    if (selectedCollectionId === 'all') {
+      return sparks.filter((s) => savedSparkIds.includes(s.id));
+    }
+    const col = savedCollections.find((c) => c.id === selectedCollectionId);
+    if (!col) return sparks.filter((s) => savedSparkIds.includes(s.id));
+    return sparks.filter((s) => col.sparkIds.includes(s.id));
+  }, [feedFilter, savedCollections, savedSparkIds, selectedCollectionId, sparks]);
 
   const [activeSparkId, setActiveSparkId] = useState<string | null>(
     () => visibleSparks[0]?.id ?? null
   );
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SAVED_SPARKS_KEY, JSON.stringify(savedIds));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [savedIds]);
+    return () => {
+      if (saveToastTimerRef.current) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Scroll to a specific Spark when navigated from a reshared Blink card
   useEffect(() => {
@@ -158,7 +178,7 @@ export function SparkFeed({
     cards.forEach((el) => observer.observe(el));
 
     return () => observer.disconnect();
-  }, [visibleSparks.length, feedFilter]);
+  }, [visibleSparks.length, feedFilter, selectedCollectionId]);
 
   // Auto-play the active Spark's attached music track
   const activeSpark = visibleSparks.find((s) => s.id === activeSparkId) || null;
@@ -218,10 +238,21 @@ export function SparkFeed({
 
   if (!currentUser) return null;
 
-  const toggleSave = (sparkId: string) => {
-    setSavedIds((prev) =>
-      prev.includes(sparkId) ? prev.filter((id) => id !== sparkId) : [...prev, sparkId]
-    );
+  const handleBookmarkClick = (spark: SparkPost) => {
+    const alreadySaved = savedSparkIds.includes(spark.id);
+    if (alreadySaved) {
+      setSaveToastSpark(null);
+      setCollectionModalSpark(spark);
+      return;
+    }
+    void toggleSaveSpark(spark.id);
+    setSaveToastSpark(spark);
+    if (saveToastTimerRef.current) {
+      window.clearTimeout(saveToastTimerRef.current);
+    }
+    saveToastTimerRef.current = window.setTimeout(() => {
+      setSaveToastSpark((cur) => (cur?.id === spark.id ? null : cur));
+    }, 4000);
   };
 
   const triggerHeartBurst = (spark: SparkPost) => {
@@ -248,64 +279,99 @@ export function SparkFeed({
   return (
     <div className="relative flex-1 h-full bg-[#05030A] overflow-hidden flex flex-col">
       {/* Top Floating Bar */}
-      <div className="absolute top-0 left-0 right-0 z-20 px-3 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Flame className="w-5 h-5 text-fuchsia-400" />
-            <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
-              Sparks
-            </h2>
+      <div className="absolute top-0 left-0 right-0 z-20 px-3 sm:px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex flex-col gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent pointer-events-none">
+        <div className="flex items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Flame className="w-5 h-5 text-fuchsia-400" />
+              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+                Sparks
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setFeedFilter('all')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
+                  feedFilter === 'all' ? 'bg-white/15 text-white' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                For You
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedFilter('saved')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
+                  feedFilter === 'saved'
+                    ? 'bg-white/15 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Saved ({savedSparkIds.length})
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 shrink-0">
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setFeedFilter('all')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
-                feedFilter === 'all' ? 'bg-white/15 text-white' : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              onClick={handleToggleFeedMute}
+              title={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
+              aria-label={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 text-white hover:bg-black/75 active:scale-95 transition-all"
             >
-              For You
+              {isFeedMuted ? (
+                <VolumeX className="w-4 h-4 text-zinc-400" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-fuchsia-400" />
+              )}
             </button>
+
             <button
               type="button"
-              onClick={() => setFeedFilter('saved')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
-                feedFilter === 'saved'
-                  ? 'bg-white/15 text-white'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
+              onClick={onOpenCreateSpark}
+              className="min-h-[38px] px-3 sm:px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20 active:scale-95 transition-transform whitespace-nowrap"
             >
-              Saved ({savedIds.length})
+              <Plus className="w-4 h-4" />
+              <span className="hidden xs:inline sm:inline">New Spark</span>
+              <span className="xs:hidden sm:hidden">Post</span>
             </button>
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={handleToggleFeedMute}
-            title={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
-            aria-label={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
-            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 text-white hover:bg-black/75 active:scale-95 transition-all"
-          >
-            {isFeedMuted ? (
-              <VolumeX className="w-4 h-4 text-zinc-400" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-fuchsia-400" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenCreateSpark}
-            className="min-h-[38px] px-3 sm:px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg ring-1 ring-inset ring-white/20 active:scale-95 transition-transform whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span className="hidden xs:inline sm:inline">New Spark</span>
-            <span className="xs:hidden sm:hidden">Post</span>
-          </button>
-        </div>
+        {/* Private Saved Collection Filter Row */}
+        {feedFilter === 'saved' && savedCollections.length > 0 && (
+          <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedCollectionId('all')}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap transition-colors shrink-0 ${
+                selectedCollectionId === 'all'
+                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                  : 'bg-black/55 border-white/10 text-zinc-300 hover:text-white'
+              }`}
+            >
+              All Saved ({savedSparkIds.length})
+            </button>
+            {savedCollections.map((col) => (
+              <button
+                key={col.id}
+                type="button"
+                onClick={() => setSelectedCollectionId(col.id)}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border whitespace-nowrap inline-flex items-center gap-1.5 transition-colors shrink-0 ${
+                  selectedCollectionId === col.id
+                    ? 'bg-fuchsia-500/25 border-fuchsia-400/60 text-fuchsia-200'
+                    : 'bg-black/55 border-white/10 text-zinc-300 hover:text-white'
+                }`}
+              >
+                <Layers className="w-3 h-3 text-fuchsia-300" />
+                <span>{col.name}</span>
+                <span className="font-mono-num opacity-75">({col.sparkIds.length})</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {visibleSparks.length === 0 ? (
@@ -353,11 +419,14 @@ export function SparkFeed({
           {visibleSparks.map((spark, index) => {
             const author = usersById[spark.author_id];
             const liked = spark.likes.includes(currentUser.id);
-            const isSaved = savedIds.includes(spark.id);
+            const isSaved = savedSparkIds.includes(spark.id);
             const trackPlaying =
               spark.music_track && isPlaying && currentTrack?.id === spark.music_track.id;
             const parsedContent = parseSparkContent(spark.image_url);
-            const isCardLayout = parsedContent.kind === 'text' || parsedContent.kind === 'repost';
+            const isCardLayout =
+              parsedContent.kind === 'text' ||
+              parsedContent.kind === 'repost' ||
+              parsedContent.kind === 'thread';
             const cardTheme =
               parsedContent.kind === 'photo' ? null : getSparkTheme(parsedContent.themeId);
             const repostCount = repostCountById[spark.id] || 0;
@@ -499,7 +568,7 @@ export function SparkFeed({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        toggleSave(spark.id);
+                        handleBookmarkClick(spark);
                       }}
                       className="flex flex-col items-center gap-1 text-white"
                     >
@@ -628,6 +697,26 @@ export function SparkFeed({
         </div>
       )}
 
+      {saveToastSpark && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-40 w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-amber-400/35 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bookmark className="w-4 h-4 text-amber-400 fill-amber-400 shrink-0" />
+            <span className="text-xs font-semibold text-white truncate">Saved to All Saved</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const target = saveToastSpark;
+              setSaveToastSpark(null);
+              setCollectionModalSpark(target);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[11px] font-bold shrink-0"
+          >
+            Save to Collection
+          </button>
+        </div>
+      )}
+
       <CommentsSheet
         spark={commentsSpark}
         onClose={() => setCommentsSpark(null)}
@@ -636,6 +725,10 @@ export function SparkFeed({
       />
       <RepostModal spark={repostTargetSpark} onClose={() => setRepostTargetSpark(null)} />
       <SharePostModal spark={shareSpark} onClose={() => setShareSpark(null)} />
+      <SaveToCollectionModal
+        spark={collectionModalSpark}
+        onClose={() => setCollectionModalSpark(null)}
+      />
     </div>
   );
 }

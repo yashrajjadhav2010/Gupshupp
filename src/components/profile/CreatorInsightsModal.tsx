@@ -6,6 +6,7 @@ import {
   Flame,
   Heart,
   Image as ImageIcon,
+  Layers,
   MessageCircle,
   MessageSquareText,
   Plus,
@@ -17,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { getSparkSummaryText, parseSparkContent } from '../../lib/sparkContent';
+import { getSparkSummaryText, parseSparkContent, ParsedSparkContent } from '../../lib/sparkContent';
 import { SparkPost } from '../../types';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -32,7 +33,7 @@ type TimeframeKey = '7d' | '30d' | 'all';
 
 interface SparkMetricsRow {
   spark: SparkPost;
-  kind: 'photo' | 'text' | 'poll' | 'repost';
+  kind: ParsedSparkContent['kind'];
   label: string;
   likes: number;
   comments: number;
@@ -91,7 +92,7 @@ export function CreatorInsightsModal({
         blinkLikesTotal: 0,
         highlightSlidesTotal: 0,
         formatStats: [] as {
-          kind: 'photo' | 'text' | 'poll' | 'repost';
+          kind: ParsedSparkContent['kind'];
           label: string;
           count: number;
           avgEngagement: number;
@@ -164,9 +165,10 @@ export function CreatorInsightsModal({
     );
 
     // Content format mix
-    const formatMeta: { kind: 'photo' | 'text' | 'poll' | 'repost'; label: string }[] = [
+    const formatMeta: { kind: ParsedSparkContent['kind']; label: string }[] = [
       { kind: 'photo', label: 'Photo Sparks' },
       { kind: 'text', label: 'Text Posts' },
+      { kind: 'thread', label: 'Spark Threads' },
       { kind: 'poll', label: 'Creator Polls' },
       { kind: 'repost', label: 'Reposts & Quotes' },
     ];
@@ -530,6 +532,8 @@ export function CreatorInsightsModal({
                           ? ImageIcon
                           : item.kind === 'text'
                           ? MessageSquareText
+                          : item.kind === 'thread'
+                          ? Layers
                           : item.kind === 'poll'
                           ? Vote
                           : Repeat2;
