@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, Check, MapPin, MessageSquareText } from 'lucide-react';
+import { BarChart3, Check, MapPin, MessageSquareText, Repeat2 } from 'lucide-react';
 import {
   formatSparkRelativeShort,
   formatSparkTweetTime,
@@ -16,6 +16,7 @@ interface SparkVisualCardProps {
   spark: SparkPost;
   author?: UserProfile | null;
   onViewAuthor?: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
   currentUserId?: string;
   onVotePoll?: (spark: SparkPost, optionId: string) => void;
   variant?: 'feed' | 'lightbox' | 'tile';
@@ -26,6 +27,7 @@ export function SparkVisualCard({
   spark,
   author,
   onViewAuthor,
+  onHashtagClick,
   currentUserId,
   onVotePoll,
   variant = 'feed',
@@ -49,6 +51,212 @@ export function SparkVisualCard({
             : 'w-full h-full object-cover'
         }
       />
+    );
+  }
+
+  if (parsed.kind === 'repost') {
+    const { repost, quoteText } = parsed;
+    const nested = parseSparkContent(repost.originalImageUrl);
+    const relativeTime = formatSparkRelativeShort(spark.created_at);
+    const exactTime = formatSparkTweetTime(spark.created_at);
+
+    if (variant === 'tile') {
+      return (
+        <div className="w-full h-full bg-[#0e1018] p-2.5 sm:p-3 flex flex-col justify-between text-left relative overflow-hidden">
+          <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-400 truncate">
+            <Repeat2 className="w-3 h-3 shrink-0" />
+            <span className="truncate">{quoteText ? 'Quote' : 'Repost'}</span>
+          </div>
+          <p className="text-[11px] sm:text-xs text-zinc-100 leading-snug line-clamp-3 break-words my-auto pb-2">
+            {quoteText ? (
+              <MentionText text={quoteText} />
+            ) : nested.kind === 'text' ? (
+              <MentionText text={nested.text} />
+            ) : nested.kind === 'poll' ? (
+              nested.poll.question
+            ) : (
+              repost.originalCaption || `@${repost.originalAuthorHandle}`
+            )}
+          </p>
+        </div>
+      );
+    }
+
+    const innerCard = (
+      <div className="rounded-xl bg-[#090b12] border border-white/[0.1] p-3.5 space-y-2.5">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (repost.originalAuthorId) onViewAuthor?.(repost.originalAuthorId);
+          }}
+          className="flex items-center gap-2 text-left min-w-0 group"
+        >
+          <img
+            src={repost.originalAuthorAvatar || getUserAvatarFallback(repost.originalAuthorHandle)}
+            alt={repost.originalAuthorName}
+            referrerPolicy="no-referrer"
+            className="w-6 h-6 rounded-full object-cover border border-white/15 shrink-0"
+          />
+          <span className="text-xs font-bold text-white group-hover:underline truncate">
+            {repost.originalAuthorName}
+          </span>
+          <span className="text-[11px] text-zinc-400 truncate">
+            @{repost.originalAuthorHandle}
+          </span>
+        </button>
+
+        {nested.kind === 'photo' && (
+          <div className="space-y-2">
+            <img
+              src={optimizeCloudinaryUrl(nested.imageUrl, { width: 720 })}
+              alt={repost.originalCaption || 'Quoted photo'}
+              referrerPolicy="no-referrer"
+              className="w-full max-h-56 object-cover rounded-lg border border-white/10"
+            />
+            {repost.originalCaption && (
+              <p className="text-xs text-zinc-300 leading-relaxed break-words">
+                <MentionText
+                  text={repost.originalCaption}
+                  onMentionClick={onViewAuthor}
+                  onHashtagClick={onHashtagClick}
+                />
+              </p>
+            )}
+          </div>
+        )}
+
+        {nested.kind === 'text' && (
+          <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap break-words">
+            <MentionText
+              text={nested.text}
+              onMentionClick={onViewAuthor}
+              onHashtagClick={onHashtagClick}
+            />
+          </p>
+        )}
+
+        {nested.kind === 'poll' && (
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-white flex items-center gap-1.5">
+              <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+              <span>
+                <MentionText
+                  text={nested.poll.question}
+                  onMentionClick={onViewAuthor}
+                  onHashtagClick={onHashtagClick}
+                />
+              </span>
+            </div>
+            <div className="space-y-1">
+              {nested.poll.options.slice(0, 4).map((opt) => (
+                <div
+                  key={opt.id}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-200 flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{opt.text}</span>
+                  <span className="text-[11px] font-mono-num text-zinc-400 shrink-0">
+                    {opt.votes.length}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+
+    if (variant === 'lightbox') {
+      return (
+        <div className="w-full bg-[#0b0d14] border-b border-white/[0.08] px-5 py-5 text-left space-y-3.5">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+            <Repeat2 className="w-3.5 h-3.5" />
+            <span>{quoteText ? 'Quoted Spark' : 'Reposted Spark'}</span>
+          </div>
+          {quoteText && (
+            <p className="text-base text-zinc-100 leading-relaxed whitespace-pre-wrap break-words">
+              <MentionText
+                text={quoteText}
+                onMentionClick={onViewAuthor}
+                onHashtagClick={onHashtagClick}
+              />
+            </p>
+          )}
+          {innerCard}
+          {exactTime && <div className="text-xs text-zinc-500 font-mono-num">{exactTime}</div>}
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative w-full h-full bg-[#08090f] flex items-center justify-center px-4 pr-16 sm:px-6 sm:pr-20 pt-20 pb-28 md:py-16 overflow-y-auto no-scrollbar">
+        <div className="w-full rounded-2xl bg-[#0e1018] border border-white/[0.1] p-5 space-y-3.5 text-left shadow-xl">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
+            <Repeat2 className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {author?.display_name || 'Someone'} {quoteText ? 'quoted' : 'reposted'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (author) onViewAuthor?.(author.id);
+            }}
+            className="flex items-center gap-3 text-left min-w-0 w-full group"
+          >
+            <img
+              src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+              alt={author?.display_name || 'Author'}
+              referrerPolicy="no-referrer"
+              className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="text-sm font-bold text-white group-hover:underline truncate">
+                  {author?.display_name || 'GupShup User'}
+                </span>
+                <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
+              </div>
+              <div className="text-xs text-zinc-400 truncate flex items-center gap-1.5">
+                <span className="truncate">@{author?.handle || 'user'}</span>
+                {relativeTime && (
+                  <>
+                    <span className="text-zinc-600">·</span>
+                    <span className="font-mono-num shrink-0">{relativeTime}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </button>
+
+          {quoteText && (
+            <p className="text-[16px] leading-relaxed text-zinc-100 whitespace-pre-wrap break-words">
+              <MentionText
+                text={quoteText}
+                onMentionClick={onViewAuthor}
+                onHashtagClick={onHashtagClick}
+              />
+            </p>
+          )}
+
+          {innerCard}
+
+          <div className="pt-2 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
+            <span>
+              <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
+              {spark.likes.length === 1 ? 'Like' : 'Likes'}
+            </span>
+            <span>
+              <strong className="text-white font-bold font-mono-num">
+                {spark.comments_count}
+              </strong>{' '}
+              {spark.comments_count === 1 ? 'Reply' : 'Replies'}
+            </span>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -81,7 +289,11 @@ export function SparkVisualCard({
               len > 220 ? 'text-[15px] leading-relaxed' : 'text-lg leading-snug'
             } text-zinc-100 font-normal whitespace-pre-wrap break-words`}
           >
-            <MentionText text={parsed.text} onMentionClick={onViewAuthor} />
+            <MentionText
+              text={parsed.text}
+              onMentionClick={onViewAuthor}
+              onHashtagClick={onHashtagClick}
+            />
           </p>
           {exactTime && (
             <div className="text-xs text-zinc-500 font-mono-num">{exactTime}</div>
@@ -139,7 +351,11 @@ export function SparkVisualCard({
           <p
             className={`${bodySizeClass} text-zinc-100 font-normal whitespace-pre-wrap break-words`}
           >
-            <MentionText text={parsed.text} onMentionClick={onViewAuthor} />
+            <MentionText
+              text={parsed.text}
+              onMentionClick={onViewAuthor}
+              onHashtagClick={onHashtagClick}
+            />
           </p>
 
           {/* Optional Location & Timestamp Meta */}
@@ -231,16 +447,17 @@ export function SparkVisualCard({
         className="relative z-20 w-full max-w-[340px] rounded-3xl bg-black/40 backdrop-blur-xl border border-white/15 p-5 space-y-4 shadow-2xl"
       >
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-white/90">
-            <BarChart3 className="w-3 h-3" />
+          <div className="text-[11px] font-bold text-white/75 flex items-center gap-1.5">
+            <BarChart3 className="w-3.5 h-3.5" />
             <span>Creator Poll</span>
           </div>
           <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug break-words">
             <MentionText
               text={poll.question}
               onMentionClick={onViewAuthor}
+              onHashtagClick={onHashtagClick}
               mentionClassName="text-fuchsia-200 hover:underline font-extrabold"
-              hashtagClassName="text-sky-300 font-bold"
+              hashtagClassName="text-sky-300 hover:underline font-bold"
             />
           </h3>
         </div>

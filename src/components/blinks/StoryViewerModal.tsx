@@ -1,7 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, Heart, Loader2, MessageCircle, Music2, Send, X } from 'lucide-react';
+import {
+  Bookmark,
+  Check,
+  Eye,
+  Heart,
+  Loader2,
+  MessageCircle,
+  Music2,
+  Plus,
+  Send,
+  Star,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import {
+  blinkToHighlightItem,
+  canViewerSeeBlink,
+  getBlinkDisplayMood,
+  isCloseFriendsBlink,
+} from '../../lib/blinkExtras';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
@@ -12,9 +30,15 @@ interface StoryViewerModalProps {
   authorId: string | null;
   onClose: () => void;
   onViewProfile?: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
 }
 
-export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryViewerModalProps) {
+export function StoryViewerModal({
+  authorId,
+  onClose,
+  onViewProfile,
+  onHashtagClick,
+}: StoryViewerModalProps) {
   const {
     currentUser,
     usersById,
@@ -25,6 +49,7 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
     loadBlinkComments,
     loadAuthorBlinks,
     addBlinkComment,
+    saveBlinkToHighlight,
     openOrCreateDirectChat,
     sendMessage,
   } = useApp();
@@ -36,10 +61,17 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
   const [replyCursor, setReplyCursor] = useState(0);
   const [showViewers, setShowViewers] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [showHighlightPicker, setShowHighlightPicker] = useState(false);
+  const [newHighlightName, setNewHighlightName] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
   const replyInputRef = useRef<HTMLInputElement | null>(null);
 
+  const author = authorId ? usersById[authorId] : null;
   const authorStories = blinks.filter(
-    (b) => b.author_id === authorId && new Date(b.expires_at) > new Date()
+    (b) =>
+      b.author_id === authorId &&
+      new Date(b.expires_at) > new Date() &&
+      canViewerSeeBlink(b, currentUser?.id, author)
   );
   const currentStory = authorStories[index] || authorStories[0];
 
@@ -47,6 +79,7 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
     setIndex(0);
     setShowViewers(false);
     setShowComments(false);
+    setShowHighlightPicker(false);
     if (authorId) {
       loadAuthorBlinks(authorId);
     }
@@ -66,7 +99,16 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
 
   // Auto-advance timer
   useEffect(() => {
-    if (!authorId || !currentStory || paused || showViewers || showComments) return;
+    if (
+      !authorId ||
+      !currentStory ||
+      paused ||
+      showViewers ||
+      showComments ||
+      showHighlightPicker
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       if (index < authorStories.length - 1) {
         setIndex((i) => i + 1);
@@ -75,12 +117,23 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
       }
     }, 6500);
     return () => window.clearTimeout(timer);
-  }, [authorId, currentStory?.id, index, authorStories.length, paused, showViewers, showComments]);
+  }, [
+    authorId,
+    currentStory?.id,
+    index,
+    authorStories.length,
+    paused,
+    showViewers,
+    showComments,
+    showHighlightPicker,
+  ]);
 
   if (!authorId || !currentStory || !currentUser) return null;
 
-  const author = usersById[authorId];
   const isOwner = authorId === currentUser.id;
+  const isCloseFriends = isCloseFriendsBlink(currentStory);
+  const displayMood = getBlinkDisplayMood(currentStory);
+  const myHighlights = currentUser.vault_settings?.blinkHighlights || [];
   const liked = currentStory.likes?.includes(currentUser.id);
   const comments = blinkCommentsByBlink[currentStory.id] || [];
 
@@ -185,12 +238,19 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
                   <span>{author?.display_name}</span>
                   <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
                 </div>
-                <div className="text-[11px] text-white/75">
-                  {new Date(currentStory.created_at).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                  {currentStory.mood_tag ? ` · ${currentStory.mood_tag}` : ''}
+                <div className="text-[11px] text-white/75 flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    {new Date(currentStory.created_at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                  {displayMood ? <span>· {displayMood}</span> : null}
+                  {isCloseFriends && (
+                    <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                      · <Star className="w-3 h-3 fill-emerald-400 text-emerald-400" /> Close Friends
+                    </span>
+                  )}
                 </div>
               </div>
             </button>
@@ -243,8 +303,16 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
                       }
                     : undefined
                 }
+                onHashtagClick={
+                  onHashtagClick
+                    ? (tag) => {
+                        onClose();
+                        onHashtagClick(tag);
+                      }
+                    : undefined
+                }
                 mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
-                hashtagClassName="text-sky-200"
+                hashtagClassName="text-sky-200 hover:underline"
               />
             </p>
           </div>
@@ -330,6 +398,70 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
             </div>
           )}
 
+          {showHighlightPicker && isOwner && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="rounded-2xl bg-[#11121A]/95 border border-white/15 p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white">Add to Profile Highlight</span>
+                {savedNotice && (
+                  <span className="text-[11px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                    <Check className="w-3 h-3" />
+                    {savedNotice}
+                  </span>
+                )}
+              </div>
+              {myHighlights.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {myHighlights.map((hl) => (
+                    <button
+                      key={hl.id}
+                      type="button"
+                      onClick={async () => {
+                        await saveBlinkToHighlight(blinkToHighlightItem(currentStory), {
+                          highlightId: hl.id,
+                        });
+                        setSavedNotice(`Added to ${hl.title}`);
+                        window.setTimeout(() => setSavedNotice(''), 2000);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-fuchsia-500/25 border border-white/10 text-xs font-semibold text-white whitespace-nowrap shrink-0"
+                    >
+                      {hl.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newHighlightName}
+                  onChange={(e) => setNewHighlightName(e.target.value.slice(0, 24))}
+                  placeholder="New Highlight name..."
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                />
+                <button
+                  type="button"
+                  disabled={!newHighlightName.trim()}
+                  onClick={async () => {
+                    if (!newHighlightName.trim()) return;
+                    const label = newHighlightName.trim();
+                    await saveBlinkToHighlight(blinkToHighlightItem(currentStory), {
+                      newTitle: label,
+                    });
+                    setNewHighlightName('');
+                    setSavedNotice(`Saved "${label}"`);
+                    window.setTimeout(() => setSavedNotice(''), 2000);
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {(() => {
             const activeReplyMention = getActiveMentionQuery(replyText, replyCursor);
             return (
@@ -400,14 +532,36 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
             </button>
 
             {isOwner && (
-              <button
-                type="button"
-                onClick={() => setShowViewers((s) => !s)}
-                className="px-3 py-2 rounded-full bg-black/45 text-white text-xs font-bold flex items-center gap-1"
-              >
-                <Eye className="w-4 h-4" />
-                <span className="font-mono-num">{currentStory.viewers_data?.length || 0}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHighlightPicker((s) => !s);
+                    setShowViewers(false);
+                    setShowComments(false);
+                  }}
+                  title="Save to Profile Highlight"
+                  aria-label="Save to Profile Highlight"
+                  className={`p-2.5 rounded-full text-white transition-colors ${
+                    showHighlightPicker
+                      ? 'bg-fuchsia-600'
+                      : 'bg-black/45 hover:bg-black/65'
+                  }`}
+                >
+                  <Bookmark className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowViewers((s) => !s);
+                    setShowHighlightPicker(false);
+                  }}
+                  className="px-3 py-2 rounded-full bg-black/45 text-white text-xs font-bold flex items-center gap-1"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span className="font-mono-num">{currentStory.viewers_data?.length || 0}</span>
+                </button>
+              </>
             )}
           </div>
         </div>

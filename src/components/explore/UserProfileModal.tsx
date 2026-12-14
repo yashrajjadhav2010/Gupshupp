@@ -14,6 +14,7 @@ import {
   Pause,
   Phone,
   Play,
+  Repeat2,
   Share2,
   Sparkles,
   UserCheck,
@@ -23,10 +24,12 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
+import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
 import {
   getUserVerificationTier,
@@ -34,6 +37,8 @@ import {
   VerificationBadge,
 } from '../common/VerificationBadge';
 import { MentionText } from '../common/MentionAutocomplete';
+import { CommentsSheet } from '../sparks/CommentsSheet';
+import { RepostModal } from '../sparks/RepostModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import {
   encodeSparkPollPayload,
@@ -45,6 +50,7 @@ interface UserProfileModalProps {
   userId: string | null;
   onClose: () => void;
   onOpenBlink?: (authorId: string) => void;
+  onHashtagClick?: (tag: string) => void;
 }
 
 function formatPresenceLabel(isOnline: boolean, lastSeen?: string): string {
@@ -59,7 +65,12 @@ function formatPresenceLabel(isOnline: boolean, lastSeen?: string): string {
   return `Active ${days}d ago`;
 }
 
-export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileModalProps) {
+export function UserProfileModal({
+  userId,
+  onClose,
+  onOpenBlink,
+  onHashtagClick,
+}: UserProfileModalProps) {
   const {
     isPreviewMode,
     currentUser,
@@ -83,6 +94,8 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
   const [profileStack, setProfileStack] = useState<string[]>([]);
   const [followListType, setFollowListType] = useState<'followers' | 'following' | null>(null);
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
+  const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
+  const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
   const [fetchedSparks, setFetchedSparks] = useState<SparkPost[]>([]);
   const [copiedProfileLink, setCopiedProfileLink] = useState(false);
 
@@ -90,6 +103,8 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
     setProfileStack(userId ? [userId] : []);
     setFollowListType(null);
     setSelectedSpark(null);
+    setCommentSpark(null);
+    setRepostTarget(null);
   }, [userId]);
 
   const activeUserId = profileStack[profileStack.length - 1] || null;
@@ -175,7 +190,11 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
   const isOnline = onlineUserIds.has(user.id) || user.is_online;
 
   const nowIso = new Date().toISOString();
-  const hasActiveBlink = blinks.some((b) => b.author_id === user.id && b.expires_at > nowIso);
+  const visibleUserBlinks = blinks.filter(
+    (b) => b.author_id === user.id && b.expires_at > nowIso && canViewerSeeBlink(b, currentUser.id, user)
+  );
+  const hasActiveBlink = visibleUserBlinks.length > 0;
+  const hasCloseFriendsBlink = visibleUserBlinks.some((b) => isCloseFriendsBlink(b));
   const hasActiveNote = Boolean(user.active_note && user.active_note.expiresAt > nowIso);
 
   const handleCopyProfileLink = () => {
@@ -286,10 +305,18 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
               }}
               className={`relative shrink-0 rounded-full ${
                 hasActiveBlink
-                  ? 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
+                  ? hasCloseFriendsBlink
+                    ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300 cursor-pointer active:scale-95 transition-transform'
+                    : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
                   : 'cursor-default'
               }`}
-              title={hasActiveBlink ? 'View active Blink story' : undefined}
+              title={
+                hasActiveBlink
+                  ? hasCloseFriendsBlink
+                    ? 'View Close Friends Blink'
+                    : 'View active Blink story'
+                  : undefined
+              }
             >
               <img
                 src={optimizeCloudinaryUrl(
@@ -389,6 +416,14 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                   <MentionText
                     text={user.active_note.text}
                     onMentionClick={(uid) => setProfileStack((prev) => [...prev, uid])}
+                    onHashtagClick={
+                      onHashtagClick
+                        ? (tag) => {
+                            onClose();
+                            onHashtagClick(tag);
+                          }
+                        : undefined
+                    }
                   />
                 </p>
               </div>
@@ -469,6 +504,23 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                 </button>
               )}
             </div>
+          )}
+
+          {/* Blink Highlights */}
+          {canViewPrivate && (
+            <HighlightsBar
+              profileUser={user}
+              isOwnProfile={isMe}
+              onViewProfile={(uid) => setProfileStack((prev) => [...prev, uid])}
+              onHashtagClick={
+                onHashtagClick
+                  ? (tag) => {
+                      onClose();
+                      onHashtagClick(tag);
+                    }
+                  : undefined
+              }
+            />
           )}
 
           {/* Instagram-Style 3-Column Sparks Grid */}
@@ -632,10 +684,20 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
             <div className="flex-1 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
               <SparkVisualCard
                 spark={activeSelectedSpark}
+                author={user}
                 onViewAuthor={(uid) => {
                   setSelectedSpark(null);
                   setProfileStack((prev) => [...prev, uid]);
                 }}
+                onHashtagClick={
+                  onHashtagClick
+                    ? (tag) => {
+                        setSelectedSpark(null);
+                        onClose();
+                        onHashtagClick(tag);
+                      }
+                    : undefined
+                }
                 currentUserId={currentUser.id}
                 onVotePoll={handleVoteProfilePoll}
                 variant="lightbox"
@@ -656,10 +718,22 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                     />
                     <span className="font-mono-num">{activeSelectedSpark.likes.length}</span>
                   </button>
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
+                  <button
+                    type="button"
+                    onClick={() => setCommentSpark(activeSelectedSpark)}
+                    className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-white transition-colors"
+                  >
                     <MessageCircle className="w-5 h-5" />
                     <span className="font-mono-num">{activeSelectedSpark.comments_count}</span>
-                  </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRepostTarget(activeSelectedSpark)}
+                    className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300 transition-colors"
+                    aria-label="Repost Spark"
+                  >
+                    <Repeat2 className="w-5 h-5" />
+                  </button>
                 </div>
 
                 {activeSelectedSpark.caption && (
@@ -670,6 +744,15 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                         setSelectedSpark(null);
                         setProfileStack((prev) => [...prev, uid]);
                       }}
+                      onHashtagClick={
+                        onHashtagClick
+                          ? (tag) => {
+                              setSelectedSpark(null);
+                              onClose();
+                              onHashtagClick(tag);
+                            }
+                          : undefined
+                      }
                     />
                   </p>
                 )}
@@ -708,6 +791,32 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
           </div>
         </div>
       )}
+      <CommentsSheet
+        spark={
+          commentSpark ? userSparks.find((s) => s.id === commentSpark.id) || commentSpark : null
+        }
+        onClose={() => setCommentSpark(null)}
+        onViewProfile={(uid) => {
+          setCommentSpark(null);
+          setSelectedSpark(null);
+          setProfileStack((prev) => [...prev, uid]);
+        }}
+        onHashtagClick={
+          onHashtagClick
+            ? (tag) => {
+                setCommentSpark(null);
+                setSelectedSpark(null);
+                onClose();
+                onHashtagClick(tag);
+              }
+            : undefined
+        }
+      />
+
+      <RepostModal
+        spark={repostTarget}
+        onClose={() => setRepostTarget(null)}
+      />
     </div>
   );
 }

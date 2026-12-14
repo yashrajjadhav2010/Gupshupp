@@ -13,6 +13,7 @@ import { CreateGroupModal } from './components/chat/CreateGroupModal';
 import { MessageRequestsInbox } from './components/chat/MessageRequestsInbox';
 import { NewChatModal } from './components/chat/NewChatModal';
 import { Explore } from './components/explore/Explore';
+import { HashtagFeedModal } from './components/explore/HashtagFeedModal';
 import { UserProfileModal } from './components/explore/UserProfileModal';
 import { BottomNav } from './components/layout/BottomNav';
 import { DesktopChatDetails } from './components/layout/DesktopChatDetails';
@@ -81,6 +82,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [viewProfileUserId, setViewProfileUserId] = useState<string | null>(null);
+  const [activeHashtag, setActiveHashtag] = useState<string | null>(null);
+  const [sparkPrefillTag, setSparkPrefillTag] = useState<string | null>(null);
 
   // Secret Vault Modals
   const [pinPadMode, setPinPadMode] = useState<'unlock' | 'set_pin' | null>(null);
@@ -170,9 +173,13 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         else if (showNewChat) setShowNewChat(false);
         else if (showNewGroup) setShowNewGroup(false);
         else if (showRequests) setShowRequests(false);
-        else if (showCreateSpark) setShowCreateSpark(false);
+        else if (showCreateSpark) {
+          setShowCreateSpark(false);
+          setSparkPrefillTag(null);
+        }
         else if (showBlinkCreator) setShowBlinkCreator(false);
         else if (blinkViewerAuthorId) setBlinkViewerAuthorId(null);
+        else if (activeHashtag) setActiveHashtag(null);
         else if (viewProfileUserId) setViewProfileUserId(null);
         else if (showLockedChats) setShowLockedChats(false);
         else if (showVaultSettings) setShowVaultSettings(false);
@@ -185,6 +192,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeChatId,
+    activeHashtag,
     blinkViewerAuthorId,
     pinPadMode,
     setActiveChatId,
@@ -294,11 +302,15 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           <SparkFeed
             onOpenCreateSpark={() => setShowCreateSpark(true)}
             onViewProfile={(uid) => setViewProfileUserId(uid)}
+            onHashtagClick={(tag) => setActiveHashtag(tag)}
           />
         )}
 
         {activeTab === 'explore' && (
-          <Explore onViewProfile={(uid) => setViewProfileUserId(uid)} />
+          <Explore
+            onViewProfile={(uid) => setViewProfileUserId(uid)}
+            onHashtagClick={(tag) => setActiveHashtag(tag)}
+          />
         )}
 
         {activeTab === 'profile' && (
@@ -308,6 +320,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
             onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
             onOpenCreateSpark={() => setShowCreateSpark(true)}
             onViewProfile={(uid) => setViewProfileUserId(uid)}
+            onHashtagClick={(tag) => setActiveHashtag(tag)}
             onSignOut={onSignOut}
             onOpenAuthSetup={onOpenAuthSetup}
           />
@@ -331,7 +344,11 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       />
       <SparkCreatorModal
         isOpen={showCreateSpark}
-        onClose={() => setShowCreateSpark(false)}
+        initialHashtag={sparkPrefillTag}
+        onClose={() => {
+          setShowCreateSpark(false);
+          setSparkPrefillTag(null);
+        }}
       />
       <StoryCreatorModal
         isOpen={showBlinkCreator}
@@ -341,6 +358,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         authorId={blinkViewerAuthorId}
         onClose={() => setBlinkViewerAuthorId(null)}
         onViewProfile={(uid) => setViewProfileUserId(uid)}
+        onHashtagClick={(tag) => setActiveHashtag(tag)}
       />
       <ChatSettingsModal
         chat={activeChat}
@@ -383,6 +401,18 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         userId={viewProfileUserId}
         onClose={() => setViewProfileUserId(null)}
         onOpenBlink={(authorId) => setBlinkViewerAuthorId(authorId)}
+        onHashtagClick={(tag) => setActiveHashtag(tag)}
+      />
+      <HashtagFeedModal
+        tag={activeHashtag}
+        onClose={() => setActiveHashtag(null)}
+        onViewProfile={(uid) => setViewProfileUserId(uid)}
+        onSelectTag={(nextTag) => setActiveHashtag(nextTag)}
+        onPostWithTag={(tag) => {
+          setActiveHashtag(null);
+          setSparkPrefillTag(tag);
+          setShowCreateSpark(true);
+        }}
       />
 
       {/* Secret Vault Modals */}

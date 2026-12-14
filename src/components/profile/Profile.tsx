@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Bookmark,
   Check,
   Copy,
@@ -16,10 +17,12 @@ import {
   Pause,
   Play,
   QrCode,
+  Repeat2,
   RotateCcw,
   Share2,
   ShieldCheck,
   Sparkles,
+  Star,
   UserMinus,
   Wand2,
   X,
@@ -29,6 +32,8 @@ import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
+import { CloseFriendsModal } from '../blinks/CloseFriendsModal';
+import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
 import {
   getUserVerificationTier,
@@ -38,8 +43,11 @@ import {
   VerificationBadge,
 } from '../common/VerificationBadge';
 import { MentionText } from '../common/MentionAutocomplete';
+import { CommentsSheet } from '../sparks/CommentsSheet';
+import { RepostModal } from '../sparks/RepostModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { CreatorInsightsModal } from './CreatorInsightsModal';
 
 interface ProfileProps {
   onOpenEditProfile: () => void;
@@ -47,6 +55,7 @@ interface ProfileProps {
   onOpenAdminPanel?: () => void;
   onOpenCreateSpark: () => void;
   onViewProfile?: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
   onSignOut?: () => void;
   onOpenAuthSetup?: () => void;
 }
@@ -59,6 +68,7 @@ export function Profile({
   onOpenAdminPanel,
   onOpenCreateSpark,
   onViewProfile,
+  onHashtagClick,
   onSignOut,
   onOpenAuthSetup,
 }: ProfileProps) {
@@ -79,11 +89,18 @@ export function Profile({
   const [followModalType, setFollowModalType] = useState<'followers' | 'following' | null>(null);
   const [confirmUnfollowId, setConfirmUnfollowId] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showCloseFriends, setShowCloseFriends] = useState(false);
+  const [showInsights, setShowInsights] = useState(false);
+  const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
+  const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [profileTab, setProfileTab] = useState<'sparks' | 'saved'>('sparks');
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
+    : null;
+  const activeCommentSpark = commentSpark
+    ? sparks.find((s) => s.id === commentSpark.id) || commentSpark
     : null;
 
   const [savedIds, setSavedIds] = useState<string[]>(() => {
@@ -337,9 +354,38 @@ export function Profile({
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Share Profile</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setShowInsights(true)}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400" />
+                <span>Creator Insights</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCloseFriends(true)}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              >
+                <Star className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
+                <span>
+                  Close Friends
+                  {(currentUser.vault_settings?.closeFriendsIds?.length || 0) > 0
+                    ? ` (${currentUser.vault_settings?.closeFriendsIds?.length})`
+                    : ''}
+                </span>
+              </button>
             </div>
           </div>
         </div>
+
+        {/* Blink Highlights */}
+        <HighlightsBar
+          profileUser={currentUser}
+          isOwnProfile={true}
+          onViewProfile={onViewProfile}
+          onHashtagClick={onHashtagClick}
+        />
 
         <PWAInstallButton variant="card" />
 
@@ -546,11 +592,20 @@ export function Profile({
             <div className="flex-1 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
               <SparkVisualCard
                 spark={activeSelectedSpark}
+                author={usersById[activeSelectedSpark.author_id] || currentUser}
                 onViewAuthor={
                   onViewProfile
                     ? (uid) => {
                         setSelectedSpark(null);
                         onViewProfile(uid);
+                      }
+                    : undefined
+                }
+                onHashtagClick={
+                  onHashtagClick
+                    ? (tag) => {
+                        setSelectedSpark(null);
+                        onHashtagClick(tag);
                       }
                     : undefined
                 }
@@ -575,10 +630,22 @@ export function Profile({
                       />
                       <span className="font-mono-num">{activeSelectedSpark.likes.length}</span>
                     </button>
-                    <span className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
+                    <button
+                      type="button"
+                      onClick={() => setCommentSpark(activeSelectedSpark)}
+                      className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-white transition-colors"
+                    >
                       <MessageCircle className="w-5 h-5" />
                       <span className="font-mono-num">{activeSelectedSpark.comments_count}</span>
-                    </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRepostTarget(activeSelectedSpark)}
+                      className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300 transition-colors"
+                      aria-label="Repost Spark"
+                    >
+                      <Repeat2 className="w-5 h-5" />
+                    </button>
                   </div>
                   <button
                     type="button"
@@ -605,6 +672,14 @@ export function Profile({
                           ? (uid) => {
                               setSelectedSpark(null);
                               onViewProfile(uid);
+                            }
+                          : undefined
+                      }
+                      onHashtagClick={
+                        onHashtagClick
+                          ? (tag) => {
+                              setSelectedSpark(null);
+                              onHashtagClick(tag);
                             }
                           : undefined
                       }
@@ -808,6 +883,45 @@ export function Profile({
           </div>
         </div>
       )}
+      <CloseFriendsModal
+        isOpen={showCloseFriends}
+        onClose={() => setShowCloseFriends(false)}
+      />
+
+      <CreatorInsightsModal
+        isOpen={showInsights}
+        onClose={() => setShowInsights(false)}
+        onOpenCreateSpark={onOpenCreateSpark}
+        onSelectSpark={(s) => setSelectedSpark(s)}
+      />
+
+      <CommentsSheet
+        spark={activeCommentSpark}
+        onClose={() => setCommentSpark(null)}
+        onViewProfile={
+          onViewProfile
+            ? (uid) => {
+                setCommentSpark(null);
+                setSelectedSpark(null);
+                onViewProfile(uid);
+              }
+            : undefined
+        }
+        onHashtagClick={
+          onHashtagClick
+            ? (tag) => {
+                setCommentSpark(null);
+                setSelectedSpark(null);
+                onHashtagClick(tag);
+              }
+            : undefined
+        }
+      />
+
+      <RepostModal
+        spark={repostTarget}
+        onClose={() => setRepostTarget(null)}
+      />
     </div>
   );
 }

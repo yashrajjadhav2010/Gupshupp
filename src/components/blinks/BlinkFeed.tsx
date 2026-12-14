@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { Loader2, Plus } from 'lucide-react';
+import { Loader2, Plus, Star } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { BlinkStory } from '../../types';
@@ -51,7 +52,12 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
 
   if (!currentUser) return null;
 
-  const activeBlinks = blinks.filter((b) => new Date(b.expires_at) > new Date());
+  const now = new Date();
+  const activeBlinks = blinks.filter(
+    (b) =>
+      new Date(b.expires_at) > now &&
+      canViewerSeeBlink(b, currentUser.id, usersById[b.author_id])
+  );
 
   // Group blinks by author_id
   const byAuthor = new Map<string, BlinkStory[]>();
@@ -62,6 +68,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
   }
 
   const myBlinks = byAuthor.get(currentUser.id) || [];
+  const myHasCloseFriends = myBlinks.some((b) => isCloseFriendsBlink(b));
   const otherAuthors = Array.from(byAuthor.keys()).filter((id) => id !== currentUser.id);
 
   return (
@@ -80,7 +87,9 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
               }
               className={`w-[60px] h-[60px] sm:w-14 sm:h-14 rounded-full p-[2.5px] transition-transform duration-200 active:scale-95 group-hover:scale-105 ${
                 myBlinks.length > 0
-                  ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400'
+                  ? myHasCloseFriends
+                    ? 'bg-gradient-to-tr from-emerald-400 via-green-500 to-teal-400'
+                    : 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400'
                   : 'bg-white/10'
               }`}
             >
@@ -115,6 +124,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
           const hasUnseen = stories.some(
             (s) => !s.viewers_data?.some((v) => v.userId === currentUser.id)
           );
+          const hasCloseFriendsStory = stories.some((s) => isCloseFriendsBlink(s));
           const isOnline = onlineUserIds.has(authorId) || author?.is_online;
 
           return (
@@ -127,8 +137,12 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
               <div className="relative">
                 <div
                   className={`w-[60px] h-[60px] sm:w-14 sm:h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
-                    hasUnseen
+                    hasCloseFriendsStory && hasUnseen
+                      ? 'bg-gradient-to-tr from-emerald-400 via-green-500 to-teal-400 shadow-md shadow-emerald-900/40'
+                      : hasUnseen
                       ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-pink-500 shadow-md shadow-fuchsia-900/30'
+                      : hasCloseFriendsStory
+                      ? 'bg-emerald-700/70'
                       : 'bg-zinc-700'
                   }`}
                 >
@@ -143,8 +157,17 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
                     className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
                   />
                 </div>
-                {isOnline && (
-                  <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b]" />
+                {hasCloseFriendsStory ? (
+                  <span
+                    title="Close Friends Blink"
+                    className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-500 border-2 border-[#09090b] flex items-center justify-center"
+                  >
+                    <Star className="w-2.5 h-2.5 text-zinc-950 fill-zinc-950" />
+                  </span>
+                ) : (
+                  isOnline && (
+                    <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b]" />
+                  )
                 )}
               </div>
               <span className="text-[11px] text-zinc-300 max-w-[70px] truncate inline-flex items-center gap-0.5">

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AtSign, Camera, Loader2, Music2, Search, Sparkles, Type, X } from 'lucide-react';
+import { AtSign, Camera, Globe, Loader2, Music2, Search, Sparkles, Star, Type, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { BLINK_GRADIENTS } from '../../lib/constants';
 import {
@@ -13,6 +13,7 @@ import { BlinkMention, MusicTrack, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
 import { MentionSuggestionList } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { CloseFriendsModal } from './CloseFriendsModal';
 
 interface StoryCreatorModalProps {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const [textCursorPos, setTextCursorPos] = useState(0);
   const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(null);
   const [showMusicModal, setShowMusicModal] = useState(false);
+  const [closeFriendsOnly, setCloseFriendsOnly] = useState(false);
+  const [showCloseFriendsModal, setShowCloseFriendsModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const previewRef = useRef<HTMLDivElement | null>(null);
@@ -46,6 +49,8 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const draggingIdxRef = useRef<number | null>(null);
 
   if (!isOpen || !currentUser) return null;
+
+  const closeFriendsCount = currentUser.vault_settings?.closeFriendsIds?.length || 0;
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -119,6 +124,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         gradientStyle,
         fontStyle,
         moodTag,
+        closeFriendsOnly,
         mentions,
         musicTrack,
       });
@@ -126,6 +132,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
       setImageUrl('');
       setMentions([]);
       setMoodTag('');
+      setCloseFriendsOnly(false);
       setMusicTrack(null);
       onClose();
     } finally {
@@ -432,14 +439,65 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
           </div>
         )}
 
+        {/* Audience Selector: Everyone vs Close Friends */}
+        <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-2.5 space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCloseFriendsOnly(false)}
+              className={`min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                !closeFriendsOnly
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Everyone</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCloseFriendsOnly(true)}
+              className={`min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                closeFriendsOnly
+                  ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5 fill-current" />
+              <span>Close Friends ({closeFriendsCount})</span>
+            </button>
+          </div>
+          {closeFriendsOnly && (
+            <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+              <span className="text-zinc-400">
+                {closeFriendsCount > 0
+                  ? 'Only your Close Friends circle will see this green-ring Blink.'
+                  : 'Add at least 1 friend to your Close Friends list.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCloseFriendsModal(true)}
+                className="text-emerald-400 hover:text-emerald-300 font-bold whitespace-nowrap shrink-0"
+              >
+                Edit list
+              </button>
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           disabled={submitting || (mediaType === 'image' ? !imageUrl : !textContent.trim())}
           onClick={handlePublish}
-          className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2"
+          className={`w-full min-h-[46px] py-3 rounded-2xl disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+            closeFriendsOnly
+              ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
+              : 'bg-gradient-to-r from-violet-600 to-fuchsia-600'
+          }`}
         >
           {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>Share Blink (24h)</span>
+          {closeFriendsOnly && <Star className="w-3.5 h-3.5 fill-current" />}
+          <span>{closeFriendsOnly ? 'Share to Close Friends (24h)' : 'Share Blink (24h)'}</span>
         </button>
       </div>
 
@@ -448,6 +506,11 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         onClose={() => setShowMusicModal(false)}
         onSelect={(track) => setMusicTrack(track)}
         selectedTrackId={musicTrack?.id}
+      />
+
+      <CloseFriendsModal
+        isOpen={showCloseFriendsModal}
+        onClose={() => setShowCloseFriendsModal(false)}
       />
     </div>
   );

@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   Clock,
+  Hash,
   Lock,
   MessageCircle,
   Search,
+  TrendingUp,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { INTEREST_OPTIONS } from '../../lib/constants';
+import { computeTrendingHashtags, normalizeHashtag } from '../../lib/hashtags';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import { NotesFeed } from '../notes/NotesFeed';
@@ -17,12 +20,14 @@ import { getUserVerificationTier, VerificationBadge } from '../common/Verificati
 
 interface ExploreProps {
   onViewProfile: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
 }
 
-export function Explore({ onViewProfile }: ExploreProps) {
+export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
   const {
     currentUser,
     users,
+    sparks,
     follows,
     followRequests,
     blockedUsers,
@@ -44,6 +49,26 @@ export function Explore({ onViewProfile }: ExploreProps) {
         .map((b) => b.blocked_id)
     );
   }, [blockedUsers, currentUser]);
+
+  const trendingHashtags = useMemo(
+    () => computeTrendingHashtags(sparks, users, 8),
+    [sparks, users]
+  );
+
+  const filteredTrending = useMemo(() => {
+    const q = normalizeHashtag(query);
+    if (!q) return trendingHashtags;
+    return trendingHashtags.filter(
+      (item) => item.tag.includes(q) || item.displayTag.toLowerCase().includes(q)
+    );
+  }, [query, trendingHashtags]);
+
+  const directHashtagSearch = useMemo(() => {
+    const trimmed = query.trim();
+    if (!trimmed.startsWith('#')) return null;
+    const norm = normalizeHashtag(trimmed);
+    return norm.length >= 1 ? trimmed.replace(/^#/, '').trim() : null;
+  }, [query]);
 
   const filteredUsers = useMemo(() => {
     if (!currentUser) return [];
@@ -77,7 +102,7 @@ export function Explore({ onViewProfile }: ExploreProps) {
           <div>
             <h1 className="text-2xl font-extrabold text-white tracking-tight">Explore</h1>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Discover people, 24h Notes, and shared interests across GupShup.
+              Discover trending #topics, 24h Notes, and people across GupShup.
             </p>
           </div>
 
@@ -87,14 +112,79 @@ export function Explore({ onViewProfile }: ExploreProps) {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search people by name, @handle, or interest..."
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && directHashtagSearch && onHashtagClick) {
+                  e.preventDefault();
+                  onHashtagClick(directHashtagSearch);
+                }
+              }}
+              placeholder="Search people, @handle, #hashtag, or interest..."
               className="w-full pl-11 pr-4 py-3 rounded-2xl bg-[#11121A] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
             />
           </div>
+
+          {directHashtagSearch && onHashtagClick && (
+            <button
+              type="button"
+              onClick={() => onHashtagClick(directHashtagSearch)}
+              className="w-full px-4 py-3 rounded-2xl bg-[#11121A] hover:bg-white/[0.06] border border-fuchsia-500/30 flex items-center justify-between gap-3 text-left transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Hash className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                <span className="text-sm font-bold text-white truncate">
+                  Browse #{directHashtagSearch}
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-fuchsia-400 shrink-0">Open topic</span>
+            </button>
+          )}
         </div>
 
         {/* 24h Notes Feed */}
         <NotesFeed onSelectNoteUser={(u) => setSelectedNoteUser(u)} />
+
+        {/* Trending #Hashtags */}
+        {filteredTrending.length > 0 && onHashtagClick && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-fuchsia-400" />
+                <h2 className="text-sm font-extrabold text-white tracking-tight">
+                  Trending Now
+                </h2>
+              </div>
+              <span className="text-[11px] text-zinc-500">Live from Sparks &amp; Notes</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {filteredTrending.map((item, idx) => {
+                const totalMentions = item.postsCount + item.notesCount;
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    onClick={() => onHashtagClick(item.displayTag)}
+                    className="group rounded-2xl bg-[#11121A] hover:bg-[#161824] border border-white/10 hover:border-fuchsia-500/35 px-4 py-3 text-left transition-colors flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-mono-num text-zinc-500">
+                        {String(idx + 1).padStart(2, '0')} · Trending
+                      </div>
+                      <div className="text-sm font-extrabold text-white group-hover:text-fuchsia-300 truncate transition-colors">
+                        #{item.displayTag}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 font-mono-num">
+                        {totalMentions} {totalMentions === 1 ? 'post' : 'posts'} ·{' '}
+                        {item.totalEngagement} engagements
+                      </div>
+                    </div>
+                    <Hash className="w-4 h-4 text-zinc-600 group-hover:text-fuchsia-400 shrink-0 mt-1 transition-colors" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Category Filter Chips */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -244,6 +334,7 @@ export function Explore({ onViewProfile }: ExploreProps) {
         user={selectedNoteUser}
         onClose={() => setSelectedNoteUser(null)}
         onViewProfile={onViewProfile}
+        onHashtagClick={onHashtagClick}
       />
     </div>
   );

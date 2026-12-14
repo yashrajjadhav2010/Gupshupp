@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import {
   AppTab,
   BlinkComment,
+  BlinkHighlight,
+  BlinkHighlightItem,
   BlinkStory,
   BlockedUser,
   Chat,
@@ -53,10 +55,13 @@ import {
 } from '../components/common/VerificationBadge';
 import {
   encodeSparkPollPayload,
+  encodeSparkRepostPayload,
   parseSparkContent,
   toggleSparkPollVote,
 } from '../lib/sparkContent';
 import { resolveMentionedUsers } from '../lib/mentions';
+import { encodeBlinkMoodTag } from '../lib/blinkExtras';
+import { encodeSparkCommentBody, parseSparkCommentBody } from '../lib/commentMeta';
 
 interface SendMessageInput {
   chatId: string;
@@ -184,10 +189,12 @@ interface AppContextValue {
     location?: string;
     musicTrack?: MusicTrack | null;
   }) => Promise<SparkPost | null>;
+  repostSpark: (originalSpark: SparkPost, quoteText?: string) => Promise<SparkPost | null>;
   toggleSparkLike: (spark: SparkPost) => Promise<void>;
   voteSparkPoll: (spark: SparkPost, optionId: string) => Promise<void>;
   loadSparkComments: (sparkId: string) => Promise<void>;
-  addSparkComment: (sparkId: string, text: string) => Promise<void>;
+  addSparkComment: (sparkId: string, text: string, parentId?: string | null) => Promise<void>;
+  toggleSparkCommentLike: (sparkId: string, comment: SparkComment) => Promise<void>;
   createBlink: (payload: {
     mediaType: 'image' | 'text';
     imageUrl?: string;
@@ -195,6 +202,7 @@ interface AppContextValue {
     gradientStyle?: string;
     fontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
     moodTag?: string;
+    closeFriendsOnly?: boolean;
     mentions?: BlinkStory['mentions'];
     musicTrack?: MusicTrack | null;
   }) => Promise<BlinkStory | null>;
@@ -202,6 +210,13 @@ interface AppContextValue {
   toggleBlinkLike: (blink: BlinkStory) => Promise<void>;
   loadBlinkComments: (blinkId: string) => Promise<void>;
   addBlinkComment: (blinkId: string, text: string) => Promise<void>;
+  toggleCloseFriend: (userId: string) => Promise<void>;
+  saveBlinkToHighlight: (
+    item: BlinkHighlightItem,
+    target: { highlightId?: string; newTitle?: string }
+  ) => Promise<void>;
+  removeHighlightItem: (highlightId: string, itemId: string) => Promise<void>;
+  deleteHighlight: (highlightId: string) => Promise<void>;
   publishNote: (payload: {
     text: string;
     themeId: string;
@@ -822,12 +837,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'spark_comments' },
+        { event: '*', schema: 'public', table: 'spark_comments' },
         (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as { id: string; spark_id?: string };
+            setSparkCommentsBySpark((prev) => {
+              const next = { ...prev };
+              for (const sid of Object.keys(next)) {
+                next[sid] = next[sid].filter((x) => x.id !== oldRow.id);
+              }
+              return next;
+            });
+            return;
+          }
           const c = payload.new as SparkComment;
           setSparkCommentsBySpark((prev) => {
             const list = prev[c.spark_id] || [];
-            if (list.some((x) => x.id === c.id)) return prev;
+            if (list.some((x) => x.id === c.id)) {
+              return { ...prev, [c.spark_id]: list.map((x) => (x.id === c.id ? c : x)) };
+            }
             return { ...prev, [c.spark_id]: [...list, c] };
           });
         }
@@ -2315,6 +2343,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? `${parsedSpark.text} ${spark.caption}`
           : parsedSpark.kind === 'poll'
           ? `${parsedSpark.poll.question} ${spark.caption}`
+          : parsedSpark.kind === 'repost'
+          ? `${parsedSpark.quoteText} ${spark.caption}`
           : spark.caption;
       const mentioned = resolveMentionedUsers(mentionSourceText, users, authUserId);
       for (const target of mentioned) {
@@ -2329,6 +2359,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return spark;
     },
     [authUserId, isPreviewMode, users]
+  );
+
+  const repostSpark = useCallback(
+    async (originalSpark: SparkPost, quoteText = '') => {
+      if (!authUserId) return null;
+      const parsed = parseSparkContent(originalSpark.image_url);
+      const baseAuthor = usersById[originalSpark.author_id];
+      const snapshot =
+        parsed.kind === 'repost' && !parsed.quoteText
+          ? parsed.repost
+          : {
+              originalSparkId: originalSpark.id,
+              originalAuthorId: originalSpark.author_id,
+              originalAuthorHandle: baseAuthor?.handle || 'user',
+              originalAuthorName: baseAuthor?.display_name || 'GupShup User',
+              originalAuthorAvatar: baseAuthor?.avatar_url || '',
+              originalCreatedAt: originalSpark.created_at,
+              originalImageUrl: originalSpark.image_url,
+              originalCaption: originalSpark.caption || '',
+            };
+
+      const encoded = encodeSparkRepostPayload({
+        quoteText: quoteText.trim(),
+        repost: snapshot,
+      });
+
+      const created = await createSpark({
+        imageUrl: encoded,
+        caption: '',
+        location: '',
+        musicTrack: null,
+      });
+
+      if (created && !isPreviewMode && snapshot.originalAuthorId && snapshot.originalAuthorId !== authUserId) {
+        await supabase.from('notifications').insert({
+          recipient_id: snapshot.originalAuthorId,
+          actor_id: authUserId,
+          type: 'spark_comment',
+          entity_id: created.id,
+          message: quoteText.trim()
+            ? `quoted your Spark: "${quoteText.trim().slice(0, 36)}"`
+            : 'reposted your Spark',
+        });
+      }
+      return created;
+    },
+    [authUserId, createSpark, isPreviewMode, usersById]
   );
 
   const toggleSparkLike = useCallback(
@@ -2400,14 +2477,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addSparkComment = useCallback(
-    async (sparkId: string, text: string) => {
+    async (sparkId: string, text: string, parentId?: string | null) => {
       if (!authUserId || !text.trim()) return;
+      const cleanText = text.trim();
+      const storedText = encodeSparkCommentBody({
+        text: cleanText,
+        parentId: parentId || null,
+        likes: [],
+      });
+
       if (isPreviewMode) {
         const comment: SparkComment = {
           id: `sc_${Date.now()}`,
           spark_id: sparkId,
           author_id: authUserId,
-          text: text.trim(),
+          text: storedText,
           created_at: new Date().toISOString(),
         };
         setSparkCommentsBySpark((prev) => ({
@@ -2424,12 +2508,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const { data } = await supabase
         .from('spark_comments')
-        .insert({ spark_id: sparkId, author_id: authUserId, text: text.trim() })
+        .insert({ spark_id: sparkId, author_id: authUserId, text: storedText })
         .select()
         .single();
       if (data) {
+        const createdComment = data as SparkComment;
+        setSparkCommentsBySpark((prev) => {
+          const list = prev[sparkId] || [];
+          if (list.some((x) => x.id === createdComment.id)) return prev;
+          return { ...prev, [sparkId]: [...list, createdComment] };
+        });
         const spark = sparks.find((s) => s.id === sparkId);
         const nextCount = (spark?.comments_count || 0) + 1;
+        setSparks((prev) =>
+          prev.map((s) => (s.id === sparkId ? { ...s, comments_count: nextCount } : s))
+        );
         await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
         const notifiedIds = new Set<string>();
         if (spark && spark.author_id !== authUserId) {
@@ -2439,10 +2532,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             actor_id: authUserId,
             type: 'spark_comment',
             entity_id: sparkId,
-            message: `commented: "${text.trim().slice(0, 40)}"`,
+            message: `${parentId ? 'replied' : 'commented'}: "${cleanText.slice(0, 40)}"`,
           });
         }
-        const mentioned = resolveMentionedUsers(text, users, authUserId);
+        const mentioned = resolveMentionedUsers(cleanText, users, authUserId);
         for (const target of mentioned) {
           if (notifiedIds.has(target.id)) continue;
           notifiedIds.add(target.id);
@@ -2451,12 +2544,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             actor_id: authUserId,
             type: 'spark_comment',
             entity_id: sparkId,
-            message: `mentioned you in a comment: "${text.trim().slice(0, 36)}"`,
+            message: `mentioned you in a comment: "${cleanText.slice(0, 36)}"`,
           });
         }
       }
     },
     [authUserId, isPreviewMode, sparks, users]
+  );
+
+  const toggleSparkCommentLike = useCallback(
+    async (sparkId: string, comment: SparkComment) => {
+      if (!authUserId) return;
+      const parsed = parseSparkCommentBody(comment.text);
+      const alreadyLiked = parsed.likes.includes(authUserId);
+      const nextLikes = alreadyLiked
+        ? parsed.likes.filter((id) => id !== authUserId)
+        : [...parsed.likes, authUserId];
+      const nextStoredText = encodeSparkCommentBody({
+        text: parsed.text,
+        parentId: parsed.parentId,
+        likes: nextLikes,
+      });
+
+      setSparkCommentsBySpark((prev) => ({
+        ...prev,
+        [sparkId]: (prev[sparkId] || []).map((c) =>
+          c.id === comment.id ? { ...c, text: nextStoredText } : c
+        ),
+      }));
+
+      if (!isPreviewMode) {
+        await supabase
+          .from('spark_comments')
+          .update({ text: nextStoredText })
+          .eq('id', comment.id);
+        if (!alreadyLiked && comment.author_id !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: comment.author_id,
+            actor_id: authUserId,
+            type: 'spark_like',
+            entity_id: sparkId,
+            message: `liked your comment: "${parsed.text.slice(0, 32)}"`,
+          });
+        }
+      }
+    },
+    [authUserId, isPreviewMode]
   );
 
   const createBlink = useCallback(
@@ -2467,11 +2600,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       gradientStyle?: string;
       fontStyle?: 'sans' | 'serif' | 'mono' | 'bold';
       moodTag?: string;
+      closeFriendsOnly?: boolean;
       mentions?: BlinkStory['mentions'];
       musicTrack?: MusicTrack | null;
     }) => {
       if (!authUserId) return null;
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const encodedMood = encodeBlinkMoodTag(payload.moodTag, Boolean(payload.closeFriendsOnly));
+
       if (isPreviewMode) {
         const blink: BlinkStory = {
           id: `blink_${Date.now()}`,
@@ -2481,7 +2617,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           text_content: payload.textContent || '',
           gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
           font_style: payload.fontStyle || 'sans',
-          mood_tag: payload.moodTag || '',
+          mood_tag: encodedMood,
           mentions: payload.mentions || [],
           music_track: payload.musicTrack || null,
           likes: [],
@@ -2502,7 +2638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           text_content: payload.textContent || '',
           gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
           font_style: payload.fontStyle || 'sans',
-          mood_tag: payload.moodTag || '',
+          mood_tag: encodedMood,
           mentions: payload.mentions || [],
           music_track: payload.musicTrack || null,
           expires_at: expiresAt,
@@ -2528,7 +2664,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           actor_id: authUserId,
           type: 'blink_mention',
           entity_id: blink.id,
-          message: 'mentioned you in a Blink',
+          message: payload.closeFriendsOnly
+            ? 'mentioned you in a Close Friends Blink'
+            : 'mentioned you in a Blink',
         });
       }
       return blink;
@@ -2680,6 +2818,86 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [currentUser, updateCurrentUser]
+  );
+
+  const toggleCloseFriend = useCallback(
+    async (userId: string) => {
+      if (!currentUser || !userId || userId === currentUser.id) return;
+      const existing = currentUser.vault_settings?.closeFriendsIds || [];
+      const next = existing.includes(userId)
+        ? existing.filter((id) => id !== userId)
+        : [...existing, userId];
+      await updateVaultSettings({ closeFriendsIds: next });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const saveBlinkToHighlight = useCallback(
+    async (
+      item: BlinkHighlightItem,
+      target: { highlightId?: string; newTitle?: string }
+    ) => {
+      if (!currentUser) return;
+      const existing = currentUser.vault_settings?.blinkHighlights || [];
+      let next: BlinkHighlight[];
+      if (target.highlightId) {
+        next = existing.map((h) => {
+          if (h.id !== target.highlightId) return h;
+          const alreadyHas = h.items.some((i) => i.id === item.id);
+          const nextItems = alreadyHas ? h.items : [...h.items, item];
+          return {
+            ...h,
+            coverUrl: h.coverUrl || item.image_url || null,
+            coverGradient: h.coverGradient || item.gradient_style,
+            items: nextItems,
+          };
+        });
+      } else {
+        const title = (target.newTitle || 'Highlight').trim().slice(0, 24) || 'Highlight';
+        const created: BlinkHighlight = {
+          id: `hl_${Date.now()}`,
+          title,
+          coverUrl: item.image_url || null,
+          coverGradient: item.gradient_style || 'from-violet-600 via-fuchsia-600 to-pink-500',
+          items: [item],
+          createdAt: new Date().toISOString(),
+        };
+        next = [created, ...existing];
+      }
+      await updateVaultSettings({ blinkHighlights: next });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const removeHighlightItem = useCallback(
+    async (highlightId: string, itemId: string) => {
+      if (!currentUser) return;
+      const existing = currentUser.vault_settings?.blinkHighlights || [];
+      const next = existing
+        .map((h) => {
+          if (h.id !== highlightId) return h;
+          const remaining = h.items.filter((i) => i.id !== itemId);
+          return {
+            ...h,
+            coverUrl: remaining.find((i) => i.image_url)?.image_url || null,
+            items: remaining,
+          };
+        })
+        .filter((h) => h.items.length > 0);
+      await updateVaultSettings({ blinkHighlights: next });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const deleteHighlight = useCallback(
+    async (highlightId: string) => {
+      if (!currentUser) return;
+      const existing = currentUser.vault_settings?.blinkHighlights || [];
+      await updateVaultSettings({
+        blinkHighlights: existing.filter((h) => h.id !== highlightId),
+      });
+    },
+    [currentUser, updateVaultSettings]
   );
 
   const unlockAllChats = useCallback(async () => {
@@ -2888,15 +3106,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         respondFollowRequest,
         toggleBlockUser,
         createSpark,
+        repostSpark,
         toggleSparkLike,
         voteSparkPoll,
         loadSparkComments,
         addSparkComment,
+        toggleSparkCommentLike,
         createBlink,
         markBlinkViewed,
         toggleBlinkLike,
         loadBlinkComments,
         addBlinkComment,
+        toggleCloseFriend,
+        saveBlinkToHighlight,
+        removeHighlightItem,
+        deleteHighlight,
         publishNote,
         clearNote,
         markAllNotificationsRead,

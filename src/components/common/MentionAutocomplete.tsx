@@ -72,6 +72,7 @@ export function MentionSuggestionList({
 interface MentionTextProps {
   text: string;
   onMentionClick?: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
   mentionClassName?: string;
   hashtagClassName?: string;
 }
@@ -79,8 +80,9 @@ interface MentionTextProps {
 export function MentionText({
   text,
   onMentionClick,
+  onHashtagClick,
   mentionClassName = 'text-sky-400 hover:underline font-semibold',
-  hashtagClassName = 'text-sky-400 font-medium',
+  hashtagClassName = 'text-sky-400 hover:underline font-medium',
 }: MentionTextProps) {
   const { users } = useApp();
   const parts = text.split(/(#[A-Za-z0-9_]+|@[A-Za-z0-9_.]+)/g);
@@ -89,6 +91,22 @@ export function MentionText({
     <>
       {parts.map((part, idx) => {
         if (/^#[A-Za-z0-9_]+$/.test(part)) {
+          if (onHashtagClick) {
+            const cleanTag = part.slice(1);
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onHashtagClick(cleanTag);
+                }}
+                className={`inline cursor-pointer align-baseline ${hashtagClassName}`}
+              >
+                {part}
+              </button>
+            );
+          }
           return (
             <span key={idx} className={hashtagClassName}>
               {part}

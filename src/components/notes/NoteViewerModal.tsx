@@ -14,9 +14,15 @@ interface NoteViewerModalProps {
   user: UserProfile | null;
   onClose: () => void;
   onViewProfile?: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
 }
 
-export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModalProps) {
+export function NoteViewerModal({
+  user,
+  onClose,
+  onViewProfile,
+  onHashtagClick,
+}: NoteViewerModalProps) {
   const { currentUser, openOrCreateDirectChat, sendMessage } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [replyText, setReplyText] = useState('');
@@ -113,7 +119,16 @@ export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModa
                   }
                 : undefined
             }
+            onHashtagClick={
+              onHashtagClick
+                ? (tag) => {
+                    onClose();
+                    onHashtagClick(tag);
+                  }
+                : undefined
+            }
             mentionClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
+            hashtagClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
           />
         </p>
 

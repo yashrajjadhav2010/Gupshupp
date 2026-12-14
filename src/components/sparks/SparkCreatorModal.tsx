@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AtSign,
   BarChart3,
@@ -31,6 +31,7 @@ import { getUserVerificationTier, VerificationBadge } from '../common/Verificati
 interface SparkCreatorModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialHashtag?: string | null;
 }
 
 type MentionableField = 'text' | 'caption' | 'pollQuestion';
@@ -39,7 +40,7 @@ const MAX_TEXT_POST_CHARS = 500;
 const MAX_CAPTION_CHARS = 220;
 const MAX_POLL_QUESTION_CHARS = 160;
 
-export function SparkCreatorModal({ isOpen, onClose }: SparkCreatorModalProps) {
+export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCreatorModalProps) {
   const { currentUser, createSpark, setActiveTab } = useApp();
   const [postKind, setPostKind] = useState<SparkPostKind>('photo');
 
@@ -70,6 +71,16 @@ export function SparkCreatorModal({ isOpen, onClose }: SparkCreatorModalProps) {
   const textRef = useRef<HTMLTextAreaElement | null>(null);
   const captionRef = useRef<HTMLTextAreaElement | null>(null);
   const pollQuestionRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !initialHashtag) return;
+    const clean = initialHashtag.replace(/^#/, '').trim();
+    if (!clean) return;
+    const tagToken = `#${clean} `;
+    setPostKind('text');
+    setTextContent((prev) => (prev.trim() ? prev : tagToken));
+    setCaption((prev) => (prev.trim() ? prev : tagToken));
+  }, [initialHashtag, isOpen]);
 
   if (!isOpen) return null;
 

@@ -19,12 +19,35 @@ export interface UserNote {
   expiresAt: string;
 }
 
+export interface BlinkHighlightItem {
+  id: string;
+  media_type: 'image' | 'text';
+  image_url?: string | null;
+  text_content?: string | null;
+  gradient_style?: string;
+  font_style?: 'sans' | 'serif' | 'mono' | 'bold';
+  mood_tag?: string;
+  music_track?: MusicTrack | null;
+  created_at: string;
+}
+
+export interface BlinkHighlight {
+  id: string;
+  title: string;
+  coverUrl?: string | null;
+  coverGradient?: string;
+  items: BlinkHighlightItem[];
+  createdAt: string;
+}
+
 export interface VaultSettings {
   hideLockedChats: boolean;
   autoLockMinutes: 0 | 1 | 5 | 15 | -1; // -1 = never
   maskNotifications: boolean;
   biometricsEnabled: boolean;
   biometricCredentialId?: string;
+  closeFriendsIds?: string[];
+  blinkHighlights?: BlinkHighlight[];
 }
 
 export interface UserProfile {

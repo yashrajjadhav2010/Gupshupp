@@ -65,6 +65,17 @@ export const SPARK_THEMES: SparkTheme[] = [
   },
 ];
 
+export interface RepostedSparkSnapshot {
+  originalSparkId: string;
+  originalAuthorId: string;
+  originalAuthorHandle: string;
+  originalAuthorName: string;
+  originalAuthorAvatar: string;
+  originalCreatedAt: string;
+  originalImageUrl: string;
+  originalCaption: string;
+}
+
 export type ParsedSparkContent =
   | {
       kind: 'photo';
@@ -80,6 +91,12 @@ export type ParsedSparkContent =
       kind: 'poll';
       poll: PollData;
       themeId: string;
+    }
+  | {
+      kind: 'repost';
+      quoteText: string;
+      themeId: string;
+      repost: RepostedSparkSnapshot;
     };
 
 export function getSparkTheme(themeId?: string): SparkTheme {
@@ -120,6 +137,19 @@ export function encodeSparkPollPayload(payload: {
     kind: 'poll',
     poll: payload.poll,
     themeId: payload.themeId,
+  })}`;
+}
+
+export function encodeSparkRepostPayload(payload: {
+  quoteText?: string;
+  repost: RepostedSparkSnapshot;
+  themeId?: string;
+}): string {
+  return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
+    kind: 'repost',
+    quoteText: (payload.quoteText || '').trim(),
+    themeId: payload.themeId || 'obsidian-slate',
+    repost: payload.repost,
   })}`;
 }
 
@@ -164,6 +194,24 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         themeId: typeof raw.themeId === 'string' ? raw.themeId : SPARK_THEMES[0].id,
       };
     }
+    if (raw?.kind === 'repost' && raw.repost && typeof raw.repost.originalSparkId === 'string') {
+      const r = raw.repost;
+      return {
+        kind: 'repost',
+        quoteText: typeof raw.quoteText === 'string' ? raw.quoteText : '',
+        themeId: typeof raw.themeId === 'string' ? raw.themeId : 'obsidian-slate',
+        repost: {
+          originalSparkId: String(r.originalSparkId),
+          originalAuthorId: String(r.originalAuthorId || ''),
+          originalAuthorHandle: String(r.originalAuthorHandle || 'user'),
+          originalAuthorName: String(r.originalAuthorName || 'GupShup User'),
+          originalAuthorAvatar: String(r.originalAuthorAvatar || ''),
+          originalCreatedAt: String(r.originalCreatedAt || ''),
+          originalImageUrl: String(r.originalImageUrl || ''),
+          originalCaption: String(r.originalCaption || ''),
+        },
+      };
+    }
   } catch {
     // Fall back safely to photo
   }
@@ -201,6 +249,13 @@ export function getSparkSummaryText(spark: Pick<SparkPost, 'image_url' | 'captio
   }
   if (parsed.kind === 'text') {
     return parsed.text || spark.caption || 'Check out this Spark!';
+  }
+  if (parsed.kind === 'repost') {
+    if (parsed.quoteText) return parsed.quoteText;
+    const nested = parseSparkContent(parsed.repost.originalImageUrl);
+    if (nested.kind === 'text') return nested.text;
+    if (nested.kind === 'poll') return nested.poll.question;
+    return parsed.repost.originalCaption || `Reposted @${parsed.repost.originalAuthorHandle}`;
   }
   return spark.caption || 'Check out this Spark!';
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Bookmark,
@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat2,
   Send,
   Volume2,
   VolumeX,
@@ -21,6 +22,7 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { CommentsSheet } from './CommentsSheet';
+import { RepostModal } from './RepostModal';
 import { SharePostModal } from './SharePostModal';
 import { SparkVisualCard } from './SparkVisualCard';
 import { MentionText } from '../common/MentionAutocomplete';
@@ -29,14 +31,16 @@ import { getUserVerificationTier, VerificationBadge } from '../common/Verificati
 interface SparkFeedProps {
   onOpenCreateSpark: () => void;
   onViewProfile: (userId: string) => void;
+  onHashtagClick?: (tag: string) => void;
 }
 
 const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
 
-export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) {
+export function SparkFeed({ onOpenCreateSpark, onViewProfile, onHashtagClick }: SparkFeedProps) {
   const { currentUser, usersById, sparks, toggleSparkLike, voteSparkPoll } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
+  const [repostTargetSpark, setRepostTargetSpark] = useState<SparkPost | null>(null);
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
   const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all');
   const [burstSparkId, setBurstSparkId] = useState<string | null>(null);
@@ -44,6 +48,21 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
   const [manuallyPausedSparkId, setManuallyPausedSparkId] = useState<string | null>(null);
   const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const { repostCountById, myRepostedIds } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const mine = new Set<string>();
+    for (const s of sparks) {
+      const p = parseSparkContent(s.image_url);
+      if (p.kind === 'repost' && p.repost.originalSparkId) {
+        counts[p.repost.originalSparkId] = (counts[p.repost.originalSparkId] || 0) + 1;
+        if (currentUser && s.author_id === currentUser.id) {
+          mine.add(p.repost.originalSparkId);
+        }
+      }
+    }
+    return { repostCountById: counts, myRepostedIds: mine };
+  }, [currentUser, sparks]);
 
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
@@ -313,8 +332,11 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
             const trackPlaying =
               spark.music_track && isPlaying && currentTrack?.id === spark.music_track.id;
             const parsedContent = parseSparkContent(spark.image_url);
+            const isCardLayout = parsedContent.kind === 'text' || parsedContent.kind === 'repost';
             const cardTheme =
               parsedContent.kind === 'photo' ? null : getSparkTheme(parsedContent.themeId);
+            const repostCount = repostCountById[spark.id] || 0;
+            const hasReposted = myRepostedIds.has(spark.id);
 
             return (
               <article
@@ -332,7 +354,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                     referrerPolicy="no-referrer"
                     className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 blur-3xl opacity-35"
                   />
-                ) : parsedContent.kind === 'text' ? (
+                ) : isCardLayout ? (
                   <div
                     aria-hidden="true"
                     className="hidden md:block absolute inset-0 w-full h-full bg-[#05060b]"
@@ -366,13 +388,14 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                     spark={spark}
                     author={author}
                     onViewAuthor={onViewProfile}
+                    onHashtagClick={onHashtagClick}
                     currentUserId={currentUser.id}
                     onVotePoll={(targetSpark, optId) => void voteSparkPoll(targetSpark, optId)}
                     variant="feed"
                     priority={index === 0}
                   />
 
-                  {parsedContent.kind !== 'text' && (
+                  {!isCardLayout && (
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/40" />
                   )}
 
@@ -433,6 +456,24 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setRepostTargetSpark(spark);
+                      }}
+                      className="flex flex-col items-center gap-1 text-white"
+                    >
+                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                        <Repeat2
+                          className={`w-5 h-5 ${hasReposted ? 'text-emerald-400' : 'text-white'}`}
+                        />
+                      </span>
+                      <span className="text-xs font-bold font-mono-num">
+                        {repostCount > 0 ? repostCount : 'Repost'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
                         toggleSave(spark.id);
                       }}
                       className="flex flex-col items-center gap-1 text-white"
@@ -464,10 +505,10 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                     </button>
                   </div>
 
-                  {/* Bottom Metadata (Photo & Poll keep full overlay; Text Posts keep only Music chip since author/location sit inside the tweet card) */}
-                  {(parsedContent.kind !== 'text' || spark.music_track) && (
+                  {/* Bottom Metadata (Photo & Poll keep full overlay; Text/Repost Posts keep only Music chip) */}
+                  {(!isCardLayout || spark.music_track) && (
                     <div className="absolute left-3.5 right-20 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-20 space-y-2.5 text-white">
-                      {parsedContent.kind !== 'text' && (
+                      {!isCardLayout && (
                         <>
                           <button
                             type="button"
@@ -499,14 +540,18 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
 
                           {spark.caption && (
                             <p className="text-sm leading-snug text-zinc-100">
-                              <MentionText text={spark.caption} onMentionClick={onViewProfile} />
+                              <MentionText
+                                text={spark.caption}
+                                onMentionClick={onViewProfile}
+                                onHashtagClick={onHashtagClick}
+                              />
                             </p>
                           )}
                         </>
                       )}
 
                       <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
-                        {parsedContent.kind !== 'text' && spark.location && (
+                        {!isCardLayout && spark.location && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
                             <MapPin className="w-3 h-3 text-fuchsia-400" />
                             <span>{spark.location}</span>
@@ -562,7 +607,9 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
         spark={commentsSpark}
         onClose={() => setCommentsSpark(null)}
         onViewProfile={onViewProfile}
+        onHashtagClick={onHashtagClick}
       />
+      <RepostModal spark={repostTargetSpark} onClose={() => setRepostTargetSpark(null)} />
       <SharePostModal spark={shareSpark} onClose={() => setShareSpark(null)} />
     </div>
   );
