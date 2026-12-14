@@ -16,11 +16,14 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { getSparkTheme, parseSparkContent } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost } from '../../types';
 import { CommentsSheet } from './CommentsSheet';
 import { SharePostModal } from './SharePostModal';
+import { SparkVisualCard } from './SparkVisualCard';
+import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface SparkFeedProps {
@@ -31,7 +34,7 @@ interface SparkFeedProps {
 const SAVED_SPARKS_KEY = 'gupshup_saved_sparks_v1';
 
 export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) {
-  const { currentUser, usersById, sparks, toggleSparkLike } = useApp();
+  const { currentUser, usersById, sparks, toggleSparkLike, voteSparkPoll } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
@@ -277,7 +280,7 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
             <p className="text-xs text-zinc-400 max-w-xs">
               {feedFilter === 'saved'
                 ? 'Tap the bookmark icon on any Spark to save it here for later.'
-                : 'Drop the first vertical Spark moment with a photo, location, and soundtrack.'}
+                : 'Drop a photo, text post, or interactive creator poll with location and soundtrack.'}
             </p>
           </div>
           {feedFilter === 'saved' ? (
@@ -309,6 +312,9 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
             const isSaved = savedIds.includes(spark.id);
             const trackPlaying =
               spark.music_track && isPlaying && currentTrack?.id === spark.music_track.id;
+            const parsedContent = parseSparkContent(spark.image_url);
+            const cardTheme =
+              parsedContent.kind === 'photo' ? null : getSparkTheme(parsedContent.themeId);
 
             return (
               <article
@@ -317,14 +323,26 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                 className="relative w-full h-[100dvh] snap-start snap-always flex items-center justify-center overflow-hidden bg-black"
               >
                 {/* Desktop blurred ambient backdrop */}
-                <img
-                  src={optimizeCloudinaryUrl(spark.image_url, { width: 400 })}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 blur-3xl opacity-35"
-                />
+                {parsedContent.kind === 'photo' ? (
+                  <img
+                    src={optimizeCloudinaryUrl(parsedContent.imageUrl, { width: 400 })}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 blur-3xl opacity-35"
+                  />
+                ) : parsedContent.kind === 'text' ? (
+                  <div
+                    aria-hidden="true"
+                    className="hidden md:block absolute inset-0 w-full h-full bg-[#05060b]"
+                  />
+                ) : (
+                  <div
+                    aria-hidden="true"
+                    className={`hidden md:block absolute inset-0 w-full h-full ${cardTheme?.ambientClass} opacity-65`}
+                  />
+                )}
 
                 {/* Primary Vertical Card */}
                 <div
@@ -344,15 +362,19 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                   }}
                   className="relative w-full md:max-w-[460px] h-full md:h-[90dvh] md:rounded-3xl overflow-hidden bg-[#0c0e14] md:border md:border-white/15 shadow-2xl select-none"
                 >
-                  <img
-                    src={optimizeCloudinaryUrl(spark.image_url, { width: 1080 })}
-                    alt={spark.caption || 'Spark photo'}
-                    loading={index === 0 ? 'eager' : 'lazy'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                  <SparkVisualCard
+                    spark={spark}
+                    author={author}
+                    onViewAuthor={onViewProfile}
+                    currentUserId={currentUser.id}
+                    onVotePoll={(targetSpark, optId) => void voteSparkPoll(targetSpark, optId)}
+                    variant="feed"
+                    priority={index === 0}
                   />
 
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/40" />
+                  {parsedContent.kind !== 'text' && (
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/40" />
+                  )}
 
                   {/* Subtle Top Card Counter */}
                   <div className="pointer-events-none absolute top-16 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
@@ -442,77 +464,93 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
                     </button>
                   </div>
 
-                  {/* Bottom Metadata */}
-                  <div className="absolute left-3.5 right-20 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-20 space-y-2.5 text-white">
-                    <button
-                      type="button"
-                      onClick={() => author && onViewProfile(author.id)}
-                      className="flex items-center gap-2.5 text-left"
-                    >
-                      <img
-                        src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
-                        alt={author?.display_name || 'Author'}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-full object-cover border border-white/25"
-                      />
-                      <div>
-                        <div className="text-sm font-bold flex items-center gap-1">
-                          <span>{author?.display_name || 'GupShup User'}</span>
-                          <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
-                        </div>
-                        <div className="text-xs text-white/75">@{author?.handle || 'user'}</div>
-                      </div>
-                    </button>
+                  {/* Bottom Metadata (Photo & Poll keep full overlay; Text Posts keep only Music chip since author/location sit inside the tweet card) */}
+                  {(parsedContent.kind !== 'text' || spark.music_track) && (
+                    <div className="absolute left-3.5 right-20 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-20 space-y-2.5 text-white">
+                      {parsedContent.kind !== 'text' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => author && onViewProfile(author.id)}
+                            className="flex items-center gap-2.5 text-left"
+                          >
+                            <img
+                              src={
+                                author?.avatar_url ||
+                                getUserAvatarFallback(author?.handle || 'u')
+                              }
+                              alt={author?.display_name || 'Author'}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-full object-cover border border-white/25"
+                            />
+                            <div>
+                              <div className="text-sm font-bold flex items-center gap-1">
+                                <span>{author?.display_name || 'GupShup User'}</span>
+                                <VerificationBadge
+                                  tier={getUserVerificationTier(author)}
+                                  size="sm"
+                                />
+                              </div>
+                              <div className="text-xs text-white/75">
+                                @{author?.handle || 'user'}
+                              </div>
+                            </div>
+                          </button>
 
-                    {spark.caption && (
-                      <p className="text-sm leading-snug text-zinc-100">{spark.caption}</p>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
-                      {spark.location && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
-                          <MapPin className="w-3 h-3 text-fuchsia-400" />
-                          <span>{spark.location}</span>
-                        </span>
-                      )}
-
-                      {spark.music_track && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isFeedMuted) {
-                              setIsFeedMuted(false);
-                              setManuallyPausedSparkId(null);
-                              playTrack(spark.music_track!);
-                            } else if (trackPlaying) {
-                              setManuallyPausedSparkId(spark.id);
-                              pause();
-                            } else {
-                              setManuallyPausedSparkId(null);
-                              playTrack(spark.music_track!);
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border transition-colors ${
-                            trackPlaying
-                              ? 'border-fuchsia-400/70 text-fuchsia-200'
-                              : 'border-white/15 hover:border-fuchsia-400/50'
-                          }`}
-                        >
-                          {trackPlaying ? (
-                            <Pause className="w-3 h-3 text-fuchsia-400 shrink-0" />
-                          ) : (
-                            <Play className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                          {spark.caption && (
+                            <p className="text-sm leading-snug text-zinc-100">
+                              <MentionText text={spark.caption} onMentionClick={onViewProfile} />
+                            </p>
                           )}
-                          <Music2
-                            className={`w-3 h-3 shrink-0 ${trackPlaying ? 'animate-spin' : ''}`}
-                          />
-                          <span className="max-w-[160px] truncate">
-                            {spark.music_track.title} · {spark.music_track.artist}
-                          </span>
-                        </button>
+                        </>
                       )}
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
+                        {parsedContent.kind !== 'text' && spark.location && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
+                            <MapPin className="w-3 h-3 text-fuchsia-400" />
+                            <span>{spark.location}</span>
+                          </span>
+                        )}
+
+                        {spark.music_track && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isFeedMuted) {
+                                setIsFeedMuted(false);
+                                setManuallyPausedSparkId(null);
+                                playTrack(spark.music_track!);
+                              } else if (trackPlaying) {
+                                setManuallyPausedSparkId(spark.id);
+                                pause();
+                              } else {
+                                setManuallyPausedSparkId(null);
+                                playTrack(spark.music_track!);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border transition-colors ${
+                              trackPlaying
+                                ? 'border-fuchsia-400/70 text-fuchsia-200'
+                                : 'border-white/15 hover:border-fuchsia-400/50'
+                            }`}
+                          >
+                            {trackPlaying ? (
+                              <Pause className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                            ) : (
+                              <Play className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                            )}
+                            <Music2
+                              className={`w-3 h-3 shrink-0 ${trackPlaying ? 'animate-spin' : ''}`}
+                            />
+                            <span className="max-w-[160px] truncate">
+                              {spark.music_track.title} · {spark.music_track.artist}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </article>
             );
@@ -520,7 +558,11 @@ export function SparkFeed({ onOpenCreateSpark, onViewProfile }: SparkFeedProps) 
         </div>
       )}
 
-      <CommentsSheet spark={commentsSpark} onClose={() => setCommentsSpark(null)} />
+      <CommentsSheet
+        spark={commentsSpark}
+        onClose={() => setCommentsSpark(null)}
+        onViewProfile={onViewProfile}
+      />
       <SharePostModal spark={shareSpark} onClose={() => setShareSpark(null)} />
     </div>
   );

@@ -33,6 +33,13 @@ import {
   isElevatedVerificationTier,
   VerificationBadge,
 } from '../common/VerificationBadge';
+import { MentionText } from '../common/MentionAutocomplete';
+import { SparkVisualCard } from '../sparks/SparkVisualCard';
+import {
+  encodeSparkPollPayload,
+  parseSparkContent,
+  toggleSparkPollVote,
+} from '../../lib/sparkContent';
 
 interface UserProfileModalProps {
   userId: string | null;
@@ -68,6 +75,7 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
     toggleBlockUser,
     openOrCreateDirectChat,
     toggleSparkLike,
+    voteSparkPoll,
   } = useApp();
   const { startCall, activeCall } = useCall();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
@@ -120,6 +128,25 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
   }, [activeUserId, fetchedSparks, sparks]);
+
+  const activeSelectedSpark = selectedSpark
+    ? userSparks.find((s) => s.id === selectedSpark.id) || selectedSpark
+    : null;
+
+  const handleVoteProfilePoll = (targetSpark: SparkPost, optionId: string) => {
+    if (!currentUser) return;
+    const parsed = parseSparkContent(targetSpark.image_url);
+    if (parsed.kind === 'poll') {
+      const nextUrl = encodeSparkPollPayload({
+        poll: toggleSparkPollVote(parsed.poll, optionId, currentUser.id),
+        themeId: parsed.themeId,
+      });
+      setFetchedSparks((prev) =>
+        prev.map((s) => (s.id === targetSpark.id ? { ...s, image_url: nextUrl } : s))
+      );
+    }
+    void voteSparkPoll(targetSpark, optionId);
+  };
 
   if (!activeUserId || !currentUser) return null;
   const user = usersById[activeUserId];
@@ -358,7 +385,12 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
               <Sparkles className="w-4 h-4 text-fuchsia-400 shrink-0 mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[11px] font-semibold text-zinc-400">24h Note</div>
-                <p className="text-xs text-white leading-snug mt-0.5">{user.active_note.text}</p>
+                <p className="text-xs text-white leading-snug mt-0.5">
+                  <MentionText
+                    text={user.active_note.text}
+                    onMentionClick={(uid) => setProfileStack((prev) => [...prev, uid])}
+                  />
+                </p>
               </div>
             </div>
           )}
@@ -467,12 +499,11 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                     onClick={() => setSelectedSpark(s)}
                     className="group relative aspect-square rounded-lg sm:rounded-xl overflow-hidden bg-[#11121A] border border-white/10 text-left active:scale-[0.98] transition-transform"
                   >
-                    <img
-                      src={optimizeCloudinaryUrl(s.image_url, { width: 420 })}
-                      alt={s.caption || 'Spark'}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    <SparkVisualCard
+                      spark={s}
+                      author={user}
+                      currentUserId={currentUser.id}
+                      variant="tile"
                     />
                     {s.music_track && (
                       <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center">
@@ -569,7 +600,7 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
       )}
 
       {/* Spark Lightbox Modal */}
-      {selectedSpark && (
+      {activeSelectedSpark && (
         <div
           onClick={() => setSelectedSpark(null)}
           className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -581,10 +612,10 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
             <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
               <div className="min-w-0">
                 <div className="text-xs font-bold text-white truncate">@{user.handle}</div>
-                {selectedSpark.location && (
+                {activeSelectedSpark.location && (
                   <div className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
                     <MapPin className="w-3 h-3 text-fuchsia-400 shrink-0" />
-                    <span className="truncate">{selectedSpark.location}</span>
+                    <span className="truncate">{activeSelectedSpark.location}</span>
                   </div>
                 )}
               </div>
@@ -599,46 +630,58 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
             </div>
 
             <div className="flex-1 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-              <img
-                src={optimizeCloudinaryUrl(selectedSpark.image_url, { width: 960 })}
-                alt={selectedSpark.caption || 'Spark'}
-                referrerPolicy="no-referrer"
-                className="w-full max-h-[54dvh] object-cover bg-black"
+              <SparkVisualCard
+                spark={activeSelectedSpark}
+                onViewAuthor={(uid) => {
+                  setSelectedSpark(null);
+                  setProfileStack((prev) => [...prev, uid]);
+                }}
+                currentUserId={currentUser.id}
+                onVotePoll={handleVoteProfilePoll}
+                variant="lightbox"
               />
               <div className="p-4 space-y-3">
                 <div className="flex items-center gap-4">
                   <button
                     type="button"
-                    onClick={() => toggleSparkLike(selectedSpark)}
+                    onClick={() => toggleSparkLike(activeSelectedSpark)}
                     className="flex items-center gap-1.5 text-xs font-bold text-white"
                   >
                     <Heart
                       className={`w-5 h-5 ${
-                        selectedSpark.likes.includes(currentUser.id)
+                        activeSelectedSpark.likes.includes(currentUser.id)
                           ? 'fill-rose-500 text-rose-500'
                           : 'text-zinc-300'
                       }`}
                     />
-                    <span className="font-mono-num">{selectedSpark.likes.length}</span>
+                    <span className="font-mono-num">{activeSelectedSpark.likes.length}</span>
                   </button>
                   <span className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
                     <MessageCircle className="w-5 h-5" />
-                    <span className="font-mono-num">{selectedSpark.comments_count}</span>
+                    <span className="font-mono-num">{activeSelectedSpark.comments_count}</span>
                   </span>
                 </div>
 
-                {selectedSpark.caption && (
-                  <p className="text-sm text-zinc-200 leading-relaxed">{selectedSpark.caption}</p>
+                {activeSelectedSpark.caption && (
+                  <p className="text-sm text-zinc-200 leading-relaxed">
+                    <MentionText
+                      text={activeSelectedSpark.caption}
+                      onMentionClick={(uid) => {
+                        setSelectedSpark(null);
+                        setProfileStack((prev) => [...prev, uid]);
+                      }}
+                    />
+                  </p>
                 )}
 
-                {selectedSpark.music_track && (
+                {activeSelectedSpark.music_track && (
                   <button
                     type="button"
                     onClick={() => {
                       const playingThis =
-                        isPlaying && currentTrack?.id === selectedSpark.music_track?.id;
+                        isPlaying && currentTrack?.id === activeSelectedSpark.music_track?.id;
                       if (playingThis) pause();
-                      else playTrack(selectedSpark.music_track!);
+                      else playTrack(activeSelectedSpark.music_track!);
                     }}
                     className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-left"
                   >
@@ -646,14 +689,14 @@ export function UserProfileModal({ userId, onClose, onOpenBlink }: UserProfileMo
                       <Music2 className="w-4 h-4 text-fuchsia-400 shrink-0" />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">
-                          {selectedSpark.music_track.title}
+                          {activeSelectedSpark.music_track.title}
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">
-                          {selectedSpark.music_track.artist}
+                          {activeSelectedSpark.music_track.artist}
                         </div>
                       </div>
                     </div>
-                    {isPlaying && currentTrack?.id === selectedSpark.music_track.id ? (
+                    {isPlaying && currentTrack?.id === activeSelectedSpark.music_track.id ? (
                       <Pause className="w-4 h-4 text-fuchsia-400 shrink-0" />
                     ) : (
                       <Play className="w-4 h-4 text-fuchsia-400 shrink-0" />

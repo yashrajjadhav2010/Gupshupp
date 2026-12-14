@@ -51,6 +51,12 @@ import {
   OFFICIAL_CHAT_KEY,
   VerificationTier,
 } from '../components/common/VerificationBadge';
+import {
+  encodeSparkPollPayload,
+  parseSparkContent,
+  toggleSparkPollVote,
+} from '../lib/sparkContent';
+import { resolveMentionedUsers } from '../lib/mentions';
 
 interface SendMessageInput {
   chatId: string;
@@ -179,6 +185,7 @@ interface AppContextValue {
     musicTrack?: MusicTrack | null;
   }) => Promise<SparkPost | null>;
   toggleSparkLike: (spark: SparkPost) => Promise<void>;
+  voteSparkPoll: (spark: SparkPost, optionId: string) => Promise<void>;
   loadSparkComments: (sparkId: string) => Promise<void>;
   addSparkComment: (sparkId: string, text: string) => Promise<void>;
   createBlink: (payload: {
@@ -806,7 +813,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setSparks((prev) => prev.filter((s) => s.id !== (payload.old as { id: string }).id));
         } else {
           const row = payload.new as SparkPost;
-          setSparks((prev) => [row, ...prev.filter((s) => s.id !== row.id)]);
+          setSparks((prev) =>
+            prev.some((s) => s.id === row.id)
+              ? prev.map((s) => (s.id === row.id ? row : s))
+              : [row, ...prev]
+          );
         }
       })
       .on(
@@ -2298,9 +2309,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!data) return null;
       const spark = data as SparkPost;
       setSparks((prev) => [spark, ...prev.filter((s) => s.id !== spark.id)]);
+      const parsedSpark = parseSparkContent(spark.image_url);
+      const mentionSourceText =
+        parsedSpark.kind === 'text'
+          ? `${parsedSpark.text} ${spark.caption}`
+          : parsedSpark.kind === 'poll'
+          ? `${parsedSpark.poll.question} ${spark.caption}`
+          : spark.caption;
+      const mentioned = resolveMentionedUsers(mentionSourceText, users, authUserId);
+      for (const target of mentioned) {
+        await supabase.from('notifications').insert({
+          recipient_id: target.id,
+          actor_id: authUserId,
+          type: 'spark_comment',
+          entity_id: spark.id,
+          message: 'mentioned you in a Spark',
+        });
+      }
       return spark;
     },
-    [authUserId, isPreviewMode]
+    [authUserId, isPreviewMode, users]
   );
 
   const toggleSparkLike = useCallback(
@@ -2325,6 +2353,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             message: 'liked your Spark',
           });
         }
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const voteSparkPoll = useCallback(
+    async (spark: SparkPost, optionId: string) => {
+      if (!authUserId) return;
+      const parsed = parseSparkContent(spark.image_url);
+      if (parsed.kind !== 'poll') return;
+
+      const updatedPoll = toggleSparkPollVote(parsed.poll, optionId, authUserId);
+      const nextImageUrl = encodeSparkPollPayload({
+        poll: updatedPoll,
+        themeId: parsed.themeId,
+      });
+
+      setSparks((prev) =>
+        prev.map((s) => (s.id === spark.id ? { ...s, image_url: nextImageUrl } : s))
+      );
+
+      if (!isPreviewMode) {
+        await supabase
+          .from('sparks')
+          .update({ image_url: nextImageUrl })
+          .eq('id', spark.id);
       }
     },
     [authUserId, isPreviewMode]
@@ -2377,7 +2431,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const spark = sparks.find((s) => s.id === sparkId);
         const nextCount = (spark?.comments_count || 0) + 1;
         await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
+        const notifiedIds = new Set<string>();
         if (spark && spark.author_id !== authUserId) {
+          notifiedIds.add(spark.author_id);
           await supabase.from('notifications').insert({
             recipient_id: spark.author_id,
             actor_id: authUserId,
@@ -2386,9 +2442,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             message: `commented: "${text.trim().slice(0, 40)}"`,
           });
         }
+        const mentioned = resolveMentionedUsers(text, users, authUserId);
+        for (const target of mentioned) {
+          if (notifiedIds.has(target.id)) continue;
+          notifiedIds.add(target.id);
+          await supabase.from('notifications').insert({
+            recipient_id: target.id,
+            actor_id: authUserId,
+            type: 'spark_comment',
+            entity_id: sparkId,
+            message: `mentioned you in a comment: "${text.trim().slice(0, 36)}"`,
+          });
+        }
       }
     },
-    [authUserId, isPreviewMode, sparks]
+    [authUserId, isPreviewMode, sparks, users]
   );
 
   const createBlink = useCallback(
@@ -2445,20 +2513,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!data) return null;
       const blink = data as BlinkStory;
       setBlinks((prev) => [...prev, blink]);
+      const notifiedBlinkIds = new Set<string>();
       for (const m of payload.mentions || []) {
         if (m.userId && m.userId !== authUserId) {
-          await supabase.from('notifications').insert({
-            recipient_id: m.userId,
-            actor_id: authUserId,
-            type: 'blink_mention',
-            entity_id: blink.id,
-            message: 'mentioned you in a Blink',
-          });
+          notifiedBlinkIds.add(m.userId);
         }
+      }
+      for (const u of resolveMentionedUsers(payload.textContent, users, authUserId)) {
+        notifiedBlinkIds.add(u.id);
+      }
+      for (const recipientId of notifiedBlinkIds) {
+        await supabase.from('notifications').insert({
+          recipient_id: recipientId,
+          actor_id: authUserId,
+          type: 'blink_mention',
+          entity_id: blink.id,
+          message: 'mentioned you in a Blink',
+        });
       }
       return blink;
     },
-    [authUserId, isPreviewMode]
+    [authUserId, isPreviewMode, users]
   );
 
   const markBlinkViewed = useCallback(
@@ -2557,8 +2632,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
       };
       await updateCurrentUser({ active_note: note });
+      if (!isPreviewMode) {
+        const mentioned = resolveMentionedUsers(note.text, users, authUserId);
+        for (const target of mentioned) {
+          await supabase.from('notifications').insert({
+            recipient_id: target.id,
+            actor_id: authUserId,
+            type: 'blink_mention',
+            entity_id: note.id,
+            message: 'mentioned you in a 24h Note',
+          });
+        }
+      }
     },
-    [authUserId, updateCurrentUser]
+    [authUserId, isPreviewMode, updateCurrentUser, users]
   );
 
   const clearNote = useCallback(async () => {
@@ -2802,6 +2889,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleBlockUser,
         createSpark,
         toggleSparkLike,
+        voteSparkPoll,
         loadSparkComments,
         addSparkComment,
         createBlink,

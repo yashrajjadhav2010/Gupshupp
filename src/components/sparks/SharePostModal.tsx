@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Loader2, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { getSparkSummaryText, parseSparkContent } from '../../lib/sparkContent';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { SparkPost } from '../../types';
 import {
@@ -33,13 +34,21 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
     if (selectedIds.length === 0 || sending) return;
     setSending(true);
     try {
+      const parsed = parseSparkContent(spark.image_url);
+      const summaryText = getSparkSummaryText(spark);
       for (const cid of selectedIds) {
         await sendMessage({
           chatId: cid,
-          text: spark.caption || 'Check out this Spark!',
+          text: summaryText,
           type: 'spark_share',
-          mediaUrl: spark.image_url,
-          mediaMeta: { sparkId: spark.id, authorId: spark.author_id },
+          mediaUrl: parsed.kind === 'photo' ? parsed.imageUrl : null,
+          mediaMeta: {
+            sparkId: spark.id,
+            authorId: spark.author_id,
+            sparkKind: parsed.kind,
+            sparkThemeId: parsed.kind === 'photo' ? undefined : parsed.themeId,
+            pollOptionsCount: parsed.kind === 'poll' ? parsed.poll.options.length : undefined,
+          },
         });
       }
       setSelectedIds([]);

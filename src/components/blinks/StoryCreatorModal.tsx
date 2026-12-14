@@ -1,10 +1,18 @@
 import React, { useRef, useState } from 'react';
-import { AtSign, Camera, Loader2, Music2, Sparkles, Type, X } from 'lucide-react';
+import { AtSign, Camera, Loader2, Music2, Search, Sparkles, Type, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { BLINK_GRADIENTS } from '../../lib/constants';
+import {
+  applyMentionSuggestion,
+  filterMentionCandidates,
+  getActiveMentionQuery,
+} from '../../lib/mentions';
+import { getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
-import { BlinkMention, MusicTrack } from '../../types';
+import { BlinkMention, MusicTrack, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
+import { MentionSuggestionList } from '../common/MentionAutocomplete';
+import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface StoryCreatorModalProps {
   isOpen: boolean;
@@ -26,12 +34,15 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const [moodTag, setMoodTag] = useState('');
   const [mentions, setMentions] = useState<BlinkMention[]>([]);
   const [showMentionPicker, setShowMentionPicker] = useState(false);
+  const [mentionSearch, setMentionSearch] = useState('');
   const [mentionStyle, setMentionStyle] = useState<BlinkMention['style']>('rainbow');
+  const [textCursorPos, setTextCursorPos] = useState(0);
   const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(null);
   const [showMusicModal, setShowMusicModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const draggingIdxRef = useRef<number | null>(null);
 
   if (!isOpen || !currentUser) return null;
@@ -52,13 +63,38 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
     }
   };
 
+  const activeInlineMention = getActiveMentionQuery(textContent, textCursorPos);
+
   const handleAddMention = (userId: string, handle: string) => {
     if (mentions.some((m) => m.userId === userId)) return;
+    const offset = (mentions.length % 3) * 8;
     setMentions((prev) => [
       ...prev,
-      { userId, handle, x: 50, y: 72, style: mentionStyle },
+      { userId, handle, x: 50, y: Math.min(84, 68 + offset), style: mentionStyle },
     ]);
+    setMentionSearch('');
     setShowMentionPicker(false);
+  };
+
+  const handleRemoveMention = (userId: string) => {
+    setMentions((prev) => prev.filter((m) => m.userId !== userId));
+  };
+
+  const handleSelectInlineMention = (u: UserProfile) => {
+    if (!activeInlineMention) return;
+    const { nextText, nextCursor } = applyMentionSuggestion(
+      textContent,
+      activeInlineMention.startIndex,
+      activeInlineMention.endIndex,
+      u.handle,
+      180
+    );
+    setTextContent(nextText);
+    setTextCursorPos(nextCursor);
+    window.requestAnimationFrame(() => {
+      textAreaRef.current?.focus();
+      textAreaRef.current?.setSelectionRange(nextCursor, nextCursor);
+    });
   };
 
   const handlePreviewPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -205,9 +241,20 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
           )}
 
           <textarea
+            ref={textAreaRef}
             value={textContent}
-            onChange={(e) => setTextContent(e.target.value.slice(0, 180))}
-            placeholder={mediaType === 'text' ? 'Type your Blink...' : 'Add a caption (optional)'}
+            onChange={(e) => {
+              const next = e.target.value.slice(0, 180);
+              setTextContent(next);
+              setTextCursorPos(e.target.selectionStart ?? next.length);
+            }}
+            onClick={(e) => setTextCursorPos(e.currentTarget.selectionStart ?? textContent.length)}
+            onKeyUp={(e) => setTextCursorPos(e.currentTarget.selectionStart ?? textContent.length)}
+            placeholder={
+              mediaType === 'text'
+                ? 'Type your Blink... (@ to mention)'
+                : 'Add a caption... (@ to mention)'
+            }
             rows={4}
             className={`relative z-10 w-full bg-transparent text-center text-xl text-white placeholder:text-white/50 focus:outline-none resize-none drop-shadow ${fontClass}`}
           />
@@ -220,14 +267,32 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                 draggingIdxRef.current = idx;
               }}
               style={{ left: `${m.x}%`, top: `${m.y}%` }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 cursor-grab active:cursor-grabbing px-3 py-1 rounded-full text-xs font-bold shadow-lg ${mentionChipClass(
+              className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 cursor-grab active:cursor-grabbing pl-3 pr-1.5 py-1 rounded-full text-xs font-bold shadow-lg inline-flex items-center gap-1 ${mentionChipClass(
                 m.style
               )}`}
             >
-              @{m.handle}
+              <span>@{m.handle}</span>
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleRemoveMention(m.userId);
+                }}
+                aria-label={`Remove @${m.handle}`}
+                className="w-4 h-4 rounded-full bg-black/30 hover:bg-black/60 flex items-center justify-center text-white"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
             </div>
           ))}
         </div>
+
+        <MentionSuggestionList
+          query={activeInlineMention ? activeInlineMention.query : null}
+          excludeUserId={currentUser.id}
+          onSelect={handleSelectInlineMention}
+        />
 
         {/* Customization Controls */}
         {mediaType === 'text' && (
@@ -300,9 +365,19 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         </div>
 
         {showMentionPicker && (
-          <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-3 space-y-2">
+          <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-3 space-y-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={mentionSearch}
+                onChange={(e) => setMentionSearch(e.target.value)}
+                placeholder="Search people to tag..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+              />
+            </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-zinc-400">Style:</span>
+              <span className="text-[11px] text-zinc-400">Sticker:</span>
               {MENTION_STYLES.map((st) => (
                 <button
                   key={st}
@@ -316,19 +391,43 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                 </button>
               ))}
             </div>
-            <div className="max-h-32 overflow-y-auto space-y-1">
-              {users
-                .filter((u) => u.id !== currentUser.id && u.onboarding_completed)
-                .map((u) => (
+            <div className="max-h-36 overflow-y-auto space-y-1">
+              {filterMentionCandidates(users, mentionSearch, currentUser.id, 12).map((u) => {
+                const alreadyTagged = mentions.some((m) => m.userId === u.id);
+                return (
                   <button
                     key={u.id}
                     type="button"
-                    onClick={() => handleAddMention(u.id, u.handle)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-xs text-zinc-200"
+                    onClick={() =>
+                      alreadyTagged ? handleRemoveMention(u.id) : handleAddMention(u.id, u.handle)
+                    }
+                    className={`w-full text-left px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 transition-colors ${
+                      alreadyTagged
+                        ? 'bg-fuchsia-500/15 border border-fuchsia-500/35'
+                        : 'hover:bg-white/5'
+                    }`}
                   >
-                    {u.display_name} (@{u.handle})
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                        alt={u.display_name}
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-7 rounded-full object-cover shrink-0 border border-white/10"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white flex items-center gap-1 min-w-0">
+                          <span className="truncate">{u.display_name}</span>
+                          <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate">@{u.handle}</div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-fuchsia-300 shrink-0">
+                      {alreadyTagged ? 'Tagged' : '+ Tag'}
+                    </span>
                   </button>
-                ))}
+                );
+              })}
             </div>
           </div>
         )}

@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Music2, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { NOTE_THEMES } from '../../lib/constants';
+import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NoteViewerModalProps {
@@ -18,6 +20,8 @@ export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModa
   const { currentUser, openOrCreateDirectChat, sendMessage } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
   const [replyText, setReplyText] = useState('');
+  const [replyCursor, setReplyCursor] = useState(0);
+  const replyInputRef = useRef<HTMLInputElement | null>(null);
 
   const note = user?.active_note;
 
@@ -98,7 +102,20 @@ export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModa
           </button>
         </div>
 
-        <p className={`text-lg sm:text-xl font-bold leading-snug ${theme.textClass}`}>{note.text}</p>
+        <p className={`text-lg sm:text-xl font-bold leading-snug break-words ${theme.textClass}`}>
+          <MentionText
+            text={note.text}
+            onMentionClick={
+              onViewProfile
+                ? (mentionedId) => {
+                    onClose();
+                    onViewProfile(mentionedId);
+                  }
+                : undefined
+            }
+            mentionClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
+          />
+        </p>
 
         {note.musicTrack && (
           <div className="space-y-2">
@@ -113,22 +130,55 @@ export function NoteViewerModal({ user, onClose, onViewProfile }: NoteViewerModa
         )}
 
         {!isMe && (
-          <form onSubmit={handleReply} className="flex items-center gap-2 pt-1">
-            <input
-              type="text"
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-              placeholder={`Reply to ${user.display_name}'s note...`}
-              className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-black/35 border border-white/20 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/40"
-            />
-            <button
-              type="submit"
-              aria-label="Send reply"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white active:scale-95 transition-transform shrink-0"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
+          <div className="pt-1">
+            {(() => {
+              const activeReplyMention = getActiveMentionQuery(replyText, replyCursor);
+              return (
+                <MentionSuggestionList
+                  query={activeReplyMention ? activeReplyMention.query : null}
+                  excludeUserId={currentUser.id}
+                  placement="above"
+                  onSelect={(u) => {
+                    if (!activeReplyMention) return;
+                    const { nextText, nextCursor } = applyMentionSuggestion(
+                      replyText,
+                      activeReplyMention.startIndex,
+                      activeReplyMention.endIndex,
+                      u.handle
+                    );
+                    setReplyText(nextText);
+                    setReplyCursor(nextCursor);
+                    window.requestAnimationFrame(() => {
+                      replyInputRef.current?.focus();
+                      replyInputRef.current?.setSelectionRange(nextCursor, nextCursor);
+                    });
+                  }}
+                />
+              );
+            })()}
+            <form onSubmit={handleReply} className="flex items-center gap-2">
+              <input
+                ref={replyInputRef}
+                type="text"
+                value={replyText}
+                onChange={(e) => {
+                  setReplyText(e.target.value);
+                  setReplyCursor(e.target.selectionStart ?? e.target.value.length);
+                }}
+                onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                placeholder={`Reply to ${user.display_name}'s note...`}
+                className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-black/35 border border-white/20 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/40"
+              />
+              <button
+                type="submit"
+                aria-label="Send reply"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white active:scale-95 transition-transform shrink-0"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
         )}
       </div>
     </div>

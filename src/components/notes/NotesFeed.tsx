@@ -1,25 +1,31 @@
-import React, { useState } from 'react';
-import { Music2, Plus, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { AtSign, Music2, Plus, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { NOTE_THEMES } from '../../lib/constants';
+import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { MusicTrack, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
+import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface NotesFeedProps {
   onSelectNoteUser: (user: UserProfile) => void;
 }
 
+const MAX_NOTE_CHARS = 100;
+
 export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
   const { currentUser, users, publishNote, clearNote } = useApp();
   const [composerOpen, setComposerOpen] = useState(false);
   const [noteText, setNoteText] = useState(currentUser?.active_note?.text || '');
+  const [cursorPos, setCursorPos] = useState<number>(0);
   const [themeId, setThemeId] = useState(currentUser?.active_note?.themeId || NOTE_THEMES[0].id);
   const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(
     currentUser?.active_note?.musicTrack || null
   );
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   if (!currentUser) return null;
 
@@ -27,6 +33,46 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
     if (!u.active_note) return false;
     return new Date(u.active_note.expiresAt) > new Date();
   });
+
+  const activeMention = getActiveMentionQuery(noteText, cursorPos);
+
+  const handleInsertMention = (user: UserProfile) => {
+    if (!activeMention) return;
+    const { nextText, nextCursor } = applyMentionSuggestion(
+      noteText,
+      activeMention.startIndex,
+      activeMention.endIndex,
+      user.handle,
+      MAX_NOTE_CHARS
+    );
+    setNoteText(nextText);
+    setCursorPos(nextCursor);
+    window.requestAnimationFrame(() => {
+      if (noteInputRef.current) {
+        noteInputRef.current.focus();
+        noteInputRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleTriggerMentionAt = () => {
+    const pos = noteInputRef.current?.selectionStart ?? noteText.length;
+    const needsSpace = pos > 0 && !/\s/.test(noteText[pos - 1]);
+    const insert = needsSpace ? ' @' : '@';
+    const combined = `${noteText.slice(0, pos)}${insert}${noteText.slice(pos)}`.slice(
+      0,
+      MAX_NOTE_CHARS
+    );
+    const nextPos = Math.min(combined.length, pos + insert.length);
+    setNoteText(combined);
+    setCursorPos(nextPos);
+    window.requestAnimationFrame(() => {
+      if (noteInputRef.current) {
+        noteInputRef.current.focus();
+        noteInputRef.current.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,7 +88,9 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
         <button
           type="button"
           onClick={() => {
-            setNoteText(currentUser.active_note?.text || '');
+            const initialText = currentUser.active_note?.text || '';
+            setNoteText(initialText);
+            setCursorPos(initialText.length);
             setThemeId(currentUser.active_note?.themeId || NOTE_THEMES[0].id);
             setMusicTrack(currentUser.active_note?.musicTrack || null);
             setComposerOpen(true);
@@ -58,7 +106,12 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
         {/* Drop / Edit My Note Tile */}
         <button
           type="button"
-          onClick={() => setComposerOpen(true)}
+          onClick={() => {
+            const initialText = currentUser.active_note?.text || '';
+            setNoteText(initialText);
+            setCursorPos(initialText.length);
+            setComposerOpen(true);
+          }}
           className="w-36 shrink-0 rounded-2xl bg-[#11121A] border border-dashed border-white/20 hover:border-fuchsia-400/60 p-3 flex flex-col items-center justify-center gap-2 text-center transition-colors"
         >
           <img
@@ -89,16 +142,24 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
                   referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-full object-cover border border-white/20 shrink-0"
                 />
-                <span className={`text-xs font-bold truncate flex items-center gap-1 min-w-0 ${nTheme.textClass}`}>
+                <span
+                  className={`text-xs font-bold truncate flex items-center gap-1 min-w-0 ${nTheme.textClass}`}
+                >
                   <span className="truncate">{u.display_name}</span>
                   <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
                 </span>
               </div>
               <p className={`text-xs font-medium line-clamp-2 ${nTheme.textClass}`}>
-                {note.text}
+                <MentionText
+                  text={note.text}
+                  mentionClassName="font-bold underline decoration-current/60"
+                  hashtagClassName="font-semibold opacity-90"
+                />
               </p>
               {note.musicTrack && (
-                <div className={`text-[10px] truncate flex items-center gap-1 ${nTheme.accentClass}`}>
+                <div
+                  className={`text-[10px] truncate flex items-center gap-1 ${nTheme.accentClass}`}
+                >
                   <Music2 className="w-3 h-3 shrink-0" />
                   <span className="truncate">{note.musicTrack.title}</span>
                 </div>
@@ -132,14 +193,41 @@ export function NotesFeed({ onSelectNoteUser }: NotesFeedProps) {
               </button>
             </div>
 
-            <textarea
-              rows={3}
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value.slice(0, 100))}
-              placeholder="Share a quick thought (max 100 chars)..."
-              required
-              className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
-            />
+            <div>
+              <textarea
+                ref={noteInputRef}
+                rows={3}
+                value={noteText}
+                onChange={(e) => {
+                  const next = e.target.value.slice(0, MAX_NOTE_CHARS);
+                  setNoteText(next);
+                  setCursorPos(e.target.selectionStart ?? next.length);
+                }}
+                onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? noteText.length)}
+                onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? noteText.length)}
+                placeholder="Share a quick thought... type @ to mention"
+                required
+                className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
+              />
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleTriggerMentionAt}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-fuchsia-300 transition-colors"
+                >
+                  <AtSign className="w-3 h-3" />
+                  <span>Mention</span>
+                </button>
+                <span className="text-[11px] font-mono-num text-zinc-500">
+                  {noteText.length}/{MAX_NOTE_CHARS}
+                </span>
+              </div>
+              <MentionSuggestionList
+                query={activeMention ? activeMention.query : null}
+                excludeUserId={currentUser.id}
+                onSelect={handleInsertMention}
+              />
+            </div>
 
             {/* 9 Note Themes */}
             <div className="space-y-1.5">

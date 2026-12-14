@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Eye, Heart, Loader2, MessageCircle, Music2, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
+import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface StoryViewerModalProps {
@@ -31,8 +33,10 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [replyCursor, setReplyCursor] = useState(0);
   const [showViewers, setShowViewers] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const replyInputRef = useRef<HTMLInputElement | null>(null);
 
   const authorStories = blinks.filter(
     (b) => b.author_id === authorId && new Date(b.expires_at) > new Date()
@@ -227,24 +231,45 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
 
         {/* Center Text Content */}
         {currentStory.text_content && (
-          <div className="relative z-10 px-6 text-center pointer-events-none">
-            <p className={`text-2xl text-white drop-shadow-lg ${fontClass}`}>
-              {currentStory.text_content}
+          <div className="relative z-20 px-6 text-center pointer-events-none">
+            <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
+              <MentionText
+                text={currentStory.text_content}
+                onMentionClick={
+                  onViewProfile
+                    ? (mentionedId) => {
+                        onClose();
+                        onViewProfile(mentionedId);
+                      }
+                    : undefined
+                }
+                mentionClassName="text-fuchsia-200 underline decoration-2 underline-offset-2 hover:text-white font-extrabold"
+                hashtagClassName="text-sky-200"
+              />
             </p>
           </div>
         )}
 
-        {/* Mentions Overlay */}
+        {/* Clickable Mentions Overlay */}
         {(currentStory.mentions || []).map((m) => (
-          <div
+          <button
             key={m.userId}
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onViewProfile) {
+                onClose();
+                onViewProfile(m.userId);
+              }
+            }}
             style={{ left: `${m.x}%`, top: `${m.y}%` }}
-            className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 px-3 py-1 rounded-full text-xs font-bold shadow-lg ${mentionChipClass(
+            className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 px-3 py-1 rounded-full text-xs font-bold shadow-lg hover:scale-105 active:scale-95 transition-transform ${mentionChipClass(
               m.style
             )}`}
           >
             @{m.handle}
-          </div>
+          </button>
         ))}
 
         {/* Footer Actions & Quick Reply */}
@@ -287,19 +312,65 @@ export function StoryViewerModal({ authorId, onClose, onViewProfile }: StoryView
                     />
                     <span>:</span>
                   </span>
-                  <span>{c.text}</span>
+                  <span>
+                    <MentionText
+                      text={c.text}
+                      onMentionClick={
+                        onViewProfile
+                          ? (mentionedId) => {
+                              onClose();
+                              onViewProfile(mentionedId);
+                            }
+                          : undefined
+                      }
+                    />
+                  </span>
                 </div>
               ))}
             </div>
           )}
 
+          {(() => {
+            const activeReplyMention = getActiveMentionQuery(replyText, replyCursor);
+            return (
+              <MentionSuggestionList
+                query={activeReplyMention ? activeReplyMention.query : null}
+                excludeUserId={currentUser.id}
+                placement="above"
+                onSelect={(u) => {
+                  if (!activeReplyMention) return;
+                  const { nextText, nextCursor } = applyMentionSuggestion(
+                    replyText,
+                    activeReplyMention.startIndex,
+                    activeReplyMention.endIndex,
+                    u.handle
+                  );
+                  setReplyText(nextText);
+                  setReplyCursor(nextCursor);
+                  window.requestAnimationFrame(() => {
+                    replyInputRef.current?.focus();
+                    replyInputRef.current?.setSelectionRange(nextCursor, nextCursor);
+                  });
+                }}
+              />
+            );
+          })()}
+
           <div className="flex items-center gap-2">
             <form onSubmit={handleSendQuickReply} className="flex-1 flex items-center gap-2">
               <input
+                ref={replyInputRef}
                 type="text"
                 value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                placeholder={isOwner ? 'Add a comment...' : `Reply to ${author?.display_name}...`}
+                onChange={(e) => {
+                  setReplyText(e.target.value);
+                  setReplyCursor(e.target.selectionStart ?? e.target.value.length);
+                }}
+                onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                onFocus={() => setPaused(true)}
+                onBlur={() => setPaused(false)}
+                placeholder={isOwner ? 'Add a comment... (@ to mention)' : `Reply to ${author?.display_name}...`}
                 className="flex-1 px-4 py-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/25 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-fuchsia-400"
               />
               {replyText.trim() && (

@@ -33,6 +33,7 @@ import {
   ReactionBubbleEffects,
   resolveReactionEffect,
 } from './ReactionBubbleEffects';
+import { getSparkTheme, isStructuredSparkUrl } from '../../lib/sparkContent';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface MessageBubbleProps {
@@ -476,17 +477,44 @@ export function MessageBubble({
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-85">
                   <Flame className="w-3.5 h-3.5 text-amber-300" />
-                  <span>Shared a Spark</span>
+                  <span>
+                    {message.media_meta?.sparkKind === 'poll'
+                      ? 'Shared a Poll'
+                      : message.media_meta?.sparkKind === 'text'
+                      ? 'Shared a Text Post'
+                      : 'Shared a Spark'}
+                  </span>
                 </div>
-                {message.media_url && (
-                  <img
-                    src={message.media_url}
-                    alt="Shared Spark"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-36 object-cover rounded-xl"
-                  />
+                {message.media_url && !isStructuredSparkUrl(message.media_url) ? (
+                  <>
+                    <img
+                      src={message.media_url}
+                      alt="Shared Spark"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-36 object-cover rounded-xl"
+                    />
+                    {message.text && <p className="text-xs">{message.text}</p>}
+                  </>
+                ) : (
+                  <div
+                    className={`w-full rounded-xl p-3.5 border border-white/15 ${
+                      message.media_meta?.sparkKind === 'text'
+                        ? 'bg-[#0e1018]'
+                        : getSparkTheme(message.media_meta?.sparkThemeId).bgClass
+                    } space-y-1.5`}
+                  >
+                    <p className="text-xs sm:text-sm font-medium text-zinc-100 leading-snug line-clamp-4 whitespace-pre-wrap">
+                      {message.text || 'Tap to view Spark'}
+                    </p>
+                    {message.media_meta?.sparkKind === 'poll' && (
+                      <div className="text-[11px] text-white/75 font-medium">
+                        {message.media_meta?.pollOptionsCount
+                          ? `${message.media_meta.pollOptionsCount} options · Tap to vote`
+                          : 'Tap to vote in poll'}
+                      </div>
+                    )}
+                  </div>
                 )}
-                {message.text && <p className="text-xs">{message.text}</p>}
               </button>
             ) : message.type === 'note_reply' || message.type === 'story_reply' ? (
               <div className="space-y-1.5">

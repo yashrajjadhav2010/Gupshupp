@@ -1,18 +1,24 @@
-import React, { useEffect, useState } from 'react';
-import { Send, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AtSign, Send, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
-import { SparkPost } from '../../types';
+import { SparkPost, UserProfile } from '../../types';
+import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface CommentsSheetProps {
   spark: SparkPost | null;
   onClose: () => void;
+  onViewProfile?: (userId: string) => void;
 }
 
-export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
-  const { usersById, sparkCommentsBySpark, loadSparkComments, addSparkComment } = useApp();
+export function CommentsSheet({ spark, onClose, onViewProfile }: CommentsSheetProps) {
+  const { currentUser, usersById, sparkCommentsBySpark, loadSparkComments, addSparkComment } =
+    useApp();
   const [text, setText] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (spark) {
@@ -23,12 +29,74 @@ export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
   if (!spark) return null;
 
   const comments = sparkCommentsBySpark[spark.id] || [];
+  const activeMention = getActiveMentionQuery(text, cursorPos);
+
+  const handleSelectMention = (user: UserProfile) => {
+    if (!activeMention) return;
+    const { nextText, nextCursor } = applyMentionSuggestion(
+      text,
+      activeMention.startIndex,
+      activeMention.endIndex,
+      user.handle
+    );
+    setText(nextText);
+    setCursorPos(nextCursor);
+    requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleInsertAt = () => {
+    const pos =
+      typeof inputRef.current?.selectionStart === 'number'
+        ? inputRef.current.selectionStart
+        : text.length;
+    const before = text.slice(0, pos);
+    const after = text.slice(pos);
+    const needsSpace = before.length > 0 && !/[\s([{"']$/.test(before);
+    const addition = needsSpace ? ' @' : '@';
+    const nextText = `${before}${addition}${after}`;
+    const nextCursor = before.length + addition.length;
+    setText(nextText);
+    setCursorPos(nextCursor);
+    requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleReplyTo = (handle: string) => {
+    const prefix = `@${handle} `;
+    const nextText = text.toLowerCase().startsWith(prefix.toLowerCase())
+      ? text
+      : `${prefix}${text.trimStart()}`;
+    setText(nextText);
+    setCursorPos(nextText.length);
+    requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextText.length, nextText.length);
+      }
+    });
+  };
+
+  const handleOpenProfile = (userId: string) => {
+    if (!onViewProfile) return;
+    onClose();
+    onViewProfile(userId);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
     await addSparkComment(spark.id, text);
     setText('');
+    setCursorPos(0);
   };
 
   return (
@@ -63,19 +131,45 @@ export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
               const author = usersById[c.author_id];
               return (
                 <div key={c.id} className="flex items-start gap-2.5">
-                  <img
-                    src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
-                    alt={author?.display_name || 'User'}
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover shrink-0"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => author && handleOpenProfile(author.id)}
+                    className="shrink-0 rounded-full focus:outline-none"
+                  >
+                    <img
+                      src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+                      alt={author?.display_name || 'User'}
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 rounded-full object-cover"
+                    />
+                  </button>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-bold text-white flex items-center gap-1 flex-wrap">
-                      <span>{author?.display_name || 'User'}</span>
+                      <button
+                        type="button"
+                        onClick={() => author && handleOpenProfile(author.id)}
+                        className="hover:underline text-left"
+                      >
+                        {author?.display_name || 'User'}
+                      </button>
                       <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
                       <span className="text-zinc-500 font-normal">@{author?.handle}</span>
                     </div>
-                    <p className="text-xs text-zinc-200 mt-0.5 break-words">{c.text}</p>
+                    <p className="text-xs text-zinc-200 mt-0.5 break-words leading-relaxed">
+                      <MentionText
+                        text={c.text}
+                        onMentionClick={onViewProfile ? handleOpenProfile : undefined}
+                      />
+                    </p>
+                    {author?.handle && (
+                      <button
+                        type="button"
+                        onClick={() => handleReplyTo(author.handle)}
+                        className="mt-1 text-[11px] font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
+                      >
+                        Reply
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -83,12 +177,36 @@ export function CommentsSheet({ spark, onClose }: CommentsSheetProps) {
           )}
         </div>
 
+        {activeMention && (
+          <MentionSuggestionList
+            query={activeMention.query}
+            onSelect={handleSelectMention}
+            excludeUserId={currentUser?.id}
+            placement="above"
+          />
+        )}
+
         <form onSubmit={handleSubmit} className="pt-2 border-t border-white/10 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleInsertAt}
+            title="Mention someone"
+            aria-label="Mention someone"
+            className="min-w-[40px] min-h-[44px] flex items-center justify-center rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-sky-500/40 text-sky-400 active:scale-95 transition-all shrink-0"
+          >
+            <AtSign className="w-4 h-4" />
+          </button>
           <input
+            ref={inputRef}
             type="text"
             value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add a comment..."
+            onChange={(e) => {
+              setText(e.target.value);
+              setCursorPos(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
+            onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
+            placeholder="Add a comment... (@ to mention)"
             className="flex-1 min-w-0 px-4 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
           />
           <button
