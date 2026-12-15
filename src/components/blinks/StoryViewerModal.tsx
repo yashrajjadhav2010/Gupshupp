@@ -24,6 +24,7 @@ import {
   getBlinkDisplayMood,
   getBlinkMentionChips,
   getBlinkStickers,
+  getBlinkYouTubeClip,
   isCloseFriendsBlink,
   isUserMentionedInBlink,
   parseBlinkResharePayload,
@@ -36,6 +37,7 @@ import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplet
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { BlinkReshareCard } from './BlinkReshareCard';
 import { BlinkStickerOverlay } from './BlinkStickerOverlay';
+import { BlinkYouTubePlayer } from './BlinkYouTubePlayer';
 import { ReshareToBlinkModal } from './ReshareToBlinkModal';
 
 interface StoryViewerModalProps {
@@ -89,6 +91,8 @@ export function StoryViewerModal({
   const [paused, setPaused] = useState(false);
   const [userPausedMusic, setUserPausedMusic] = useState(false);
   const [slideProgress, setSlideProgress] = useState(0);
+  const [ytProgress, setYtProgress] = useState(0);
+  const [ytFallbackActive, setYtFallbackActive] = useState(false);
   const [audioFallbackActive, setAudioFallbackActive] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replyCursor, setReplyCursor] = useState(0);
@@ -113,7 +117,9 @@ export function StoryViewerModal({
   );
   const currentStory = authorStories[index] || authorStories[0];
   const slideContextId = currentStory ? `blink_${currentStory.id}` : null;
-  const hasSong = Boolean(currentStory?.music_track?.previewUrl);
+  const youtubeClip = getBlinkYouTubeClip(currentStory);
+  const hasYouTubeClip = Boolean(youtubeClip);
+  const hasSong = Boolean(!hasYouTubeClip && currentStory?.music_track?.previewUrl);
   const isViewerPaused =
     paused ||
     userPausedMusic ||
@@ -142,6 +148,8 @@ export function StoryViewerModal({
     slideProgressRef.current = 0;
     wasPausedRef.current = false;
     setSlideProgress(0);
+    setYtProgress(0);
+    setYtFallbackActive(false);
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
     setShowViewers(false);
@@ -159,12 +167,14 @@ export function StoryViewerModal({
     slideProgressRef.current = 0;
     wasPausedRef.current = false;
     setSlideProgress(0);
+    setYtProgress(0);
+    setYtFallbackActive(false);
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
     handledEndedSignalRef.current = endedSignal;
     markBlinkViewed(currentStory);
     loadBlinkComments(currentStory.id);
-    if (currentStory.music_track?.previewUrl) {
+    if (!hasYouTubeClip && currentStory.music_track?.previewUrl) {
       playTrack(currentStory.music_track, slideContextId);
     } else {
       pause();
@@ -172,7 +182,7 @@ export function StoryViewerModal({
     return () => {
       pause();
     };
-  }, [currentStory?.id, slideContextId, playTrack, pause]);
+  }, [currentStory?.id, slideContextId, hasYouTubeClip, playTrack, pause]);
 
   // Pause & resume the Blink's song whenever user holds, pauses music, types, or opens panels
   useEffect(() => {
@@ -213,12 +223,13 @@ export function StoryViewerModal({
     }
   }, [endedSignal, lastEndedContextId, hasSong, slideContextId, isViewerPaused, index, authorStories.length]);
 
-  // Smooth progress timer for Blinks without a song (10s) or when audio autoplay is blocked (15s fallback)
+  // Smooth progress timer for Blinks without active song/YouTube playback, or when autoplay is blocked/restricted
   useEffect(() => {
     if (!authorId || !currentStory || isViewerPaused) return;
     if (hasSong && !audioFallbackActive) return;
+    if (hasYouTubeClip && !ytFallbackActive) return;
 
-    const totalDurationMs = hasSong ? 15000 : 10000;
+    const totalDurationMs = hasSong || hasYouTubeClip ? 15000 : 10000;
     const stepMs = 60;
     const increment = stepMs / totalDurationMs;
 
@@ -241,6 +252,8 @@ export function StoryViewerModal({
     currentStory?.id,
     hasSong,
     audioFallbackActive,
+    hasYouTubeClip,
+    ytFallbackActive,
     isViewerPaused,
     index,
     authorStories.length,
@@ -249,7 +262,9 @@ export function StoryViewerModal({
   if (!authorId || !currentStory || !currentUser) return null;
 
   const activeProgressFraction =
-    hasSong && isThisSlideAudioActive && !audioFallbackActive
+    hasYouTubeClip && !ytFallbackActive
+      ? ytProgress
+      : hasSong && isThisSlideAudioActive && !audioFallbackActive
       ? audioProgress
       : slideProgress;
 
@@ -449,7 +464,7 @@ export function StoryViewerModal({
           />
         </div>
 
-        {/* Center Content (Reshare Card or Text Story) */}
+        {/* Center Content (Reshare Card, YouTube Video Song, and/or Text Story) */}
         {resharePayload ? (
           <div className="relative z-20 px-5 flex flex-col items-center gap-3 pointer-events-none">
             <BlinkReshareCard
@@ -498,8 +513,12 @@ export function StoryViewerModal({
           </div>
         ) : (
           currentStory.text_content && (
-            <div className="relative z-20 px-6 text-center pointer-events-none">
-              <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
+            <div className="relative z-20 px-5 flex flex-col items-center gap-3 text-center pointer-events-none">
+              <p
+                className={`${
+                  youtubeClip ? 'text-lg sm:text-xl px-2' : 'text-2xl px-1'
+                } text-white drop-shadow-lg pointer-events-auto ${fontClass}`}
+              >
                 <MentionText
                   text={currentStory.text_content}
                   onMentionClick={
@@ -524,6 +543,22 @@ export function StoryViewerModal({
               </p>
             </div>
           )
+        )}
+
+        {youtubeClip && !resharePayload && (
+          <BlinkYouTubePlayer
+            key={`${currentStory.id}:${youtubeClip.videoId}`}
+            clip={youtubeClip}
+            paused={isViewerPaused}
+            interactivePlacement
+            onDragStateChange={(dragging) => setPaused(dragging)}
+            onProgress={(frac) => {
+              setYtFallbackActive(false);
+              setYtProgress(frac);
+            }}
+            onClipEnd={advanceToNext}
+            onPlaybackFallback={() => setYtFallbackActive(true)}
+          />
         )}
 
         {/* Clickable Mentions Overlay */}

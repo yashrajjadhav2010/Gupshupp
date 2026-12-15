@@ -52,6 +52,7 @@ export interface BlinkHighlightItem {
   font_style?: 'sans' | 'serif' | 'mono' | 'bold';
   mood_tag?: string;
   music_track?: MusicTrack | null;
+  youtube_clip?: BlinkYouTubeClip | null;
   created_at: string;
 }
 
@@ -412,6 +413,21 @@ export interface BlinkViewer {
   viewedAt: string;
 }
 
+export interface BlinkYouTubeClip {
+  videoId: string;
+  title: string;
+  thumbnailUrl: string;
+  channelName: string;
+  durationSec: number;
+  startSec: number;
+  endSec: number;
+  userId: string;
+  blinkId: string;
+  x?: number;
+  y?: number;
+  widthPct?: number;
+}
+
 export interface BlinkStory {
   id: string;
   author_id: string;
@@ -423,6 +439,7 @@ export interface BlinkStory {
   mood_tag?: string;
   mentions: BlinkMention[];
   music_track?: MusicTrack | null;
+  youtube_clip?: BlinkYouTubeClip | null;
   likes: string[];
   viewers_data: BlinkViewer[];
   expires_at: string;

@@ -5,14 +5,20 @@ import {
   CalendarClock,
   Camera,
   CheckCircle2,
+  Eye,
   Globe,
   HelpCircle,
   Layers,
   Link2,
   Loader2,
+  Maximize2,
   MessageSquare,
+  Move,
   Music2,
+  Play,
   Plus,
+  RotateCcw,
+  Scissors,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -21,11 +27,13 @@ import {
   Trash2,
   Type,
   X,
+  Youtube,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   BlinkAddYoursChainSeed,
   BlinkSticker,
+  clampBlinkVideoPlacement,
   getUrlDisplayHost,
   normalizeStickerHttpUrl,
 } from '../../lib/blinkExtras';
@@ -38,11 +46,14 @@ import {
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { BlinkMention, MusicTrack, UserProfile } from '../../types';
+import { formatMediaTimestamp } from '../../lib/youtubePlayer';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
 import { MentionSuggestionList } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { BlinkStickerPreviewChip } from './BlinkStickerOverlay';
+import { BlinkYouTubePlayer } from './BlinkYouTubePlayer';
 import { CloseFriendsModal } from './CloseFriendsModal';
+import { BlinkYouTubeClipDraft, YouTubeBlinkSongModal } from './YouTubeBlinkSongModal';
 
 interface StoryCreatorModalProps {
   isOpen: boolean;
@@ -105,13 +116,23 @@ export function StoryCreatorModal({
   const [textCursorPos, setTextCursorPos] = useState(0);
   const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(null);
   const [showMusicModal, setShowMusicModal] = useState(false);
+  const [youtubeClip, setYoutubeClip] = useState<BlinkYouTubeClipDraft | null>(null);
+  const [showYouTubeModal, setShowYouTubeModal] = useState(false);
+  const [showFullBlinkPreview, setShowFullBlinkPreview] = useState(false);
   const [closeFriendsOnly, setCloseFriendsOnly] = useState(false);
   const [showCloseFriendsModal, setShowCloseFriendsModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const [youtubeActiveDrag, setYoutubeActiveDrag] = useState(false);
+
   const previewRef = useRef<HTMLDivElement | null>(null);
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
-  const draggingItemRef = useRef<{ kind: 'mention' | 'sticker'; index: number } | null>(null);
+  const draggingItemRef = useRef<
+    | { kind: 'mention' | 'sticker'; index: number }
+    | { kind: 'youtube_clip'; offsetX: number; offsetY: number }
+    | { kind: 'youtube_clip_resize'; startClientX: number; startWidthPct: number }
+    | null
+  >(null);
 
   useEffect(() => {
     if (!isOpen || !initialAddYoursChain) return;
@@ -197,6 +218,26 @@ export function StoryCreatorModal({
     const dragging = draggingItemRef.current;
     if (!dragging || !previewRef.current) return;
     const rect = previewRef.current.getBoundingClientRect();
+    if (dragging.kind === 'youtube_clip') {
+      const rawX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100 - dragging.offsetX;
+      const rawY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100 - dragging.offsetY;
+      setYoutubeClip((prev) => {
+        if (!prev) return prev;
+        const clamped = clampBlinkVideoPlacement(rawX, rawY, prev.widthPct);
+        return { ...prev, ...clamped };
+      });
+      return;
+    }
+    if (dragging.kind === 'youtube_clip_resize') {
+      const dxPct = ((e.clientX - dragging.startClientX) / Math.max(1, rect.width)) * 100;
+      const targetWidth = dragging.startWidthPct + dxPct * 1.4;
+      setYoutubeClip((prev) => {
+        if (!prev) return prev;
+        const clamped = clampBlinkVideoPlacement(prev.x, prev.y, targetWidth);
+        return { ...prev, ...clamped };
+      });
+      return;
+    }
     const x = Math.max(14, Math.min(86, ((e.clientX - rect.left) / rect.width) * 100));
     const y = Math.max(16, Math.min(84, ((e.clientY - rect.top) / rect.height) * 100));
     if (dragging.kind === 'mention') {
@@ -358,7 +399,9 @@ export function StoryCreatorModal({
   const handlePublish = async () => {
     if (submitting) return;
     if (mediaType === 'image' && !imageUrl) return;
-    if (mediaType === 'text' && !textContent.trim() && stickers.length === 0) return;
+    if (mediaType === 'text' && !textContent.trim() && stickers.length === 0 && !youtubeClip) {
+      return;
+    }
     setSubmitting(true);
     try {
       const combinedMentions = [...mentions, ...(stickers as any[])];
@@ -371,7 +414,8 @@ export function StoryCreatorModal({
         moodTag,
         closeFriendsOnly,
         mentions: combinedMentions,
-        musicTrack,
+        musicTrack: youtubeClip ? null : musicTrack,
+        youtubeClip,
       });
       setTextContent('');
       setImageUrl('');
@@ -380,6 +424,8 @@ export function StoryCreatorModal({
       setMoodTag('');
       setCloseFriendsOnly(false);
       setMusicTrack(null);
+      setYoutubeClip(null);
+      setShowFullBlinkPreview(false);
       onClose();
     } finally {
       setSubmitting(false);
@@ -477,6 +523,11 @@ export function StoryCreatorModal({
           onPointerMove={handlePreviewPointerMove}
           onPointerUp={() => {
             draggingItemRef.current = null;
+            setYoutubeActiveDrag(false);
+          }}
+          onPointerCancel={() => {
+            draggingItemRef.current = null;
+            setYoutubeActiveDrag(false);
           }}
           className={`relative w-full aspect-[9/13] rounded-3xl overflow-hidden border border-white/15 flex items-center justify-center p-6 select-none ${
             mediaType === 'text' ? `bg-gradient-to-br ${gradientStyle}` : 'bg-black'
@@ -497,12 +548,111 @@ export function StoryCreatorModal({
             </div>
           )}
 
-          {musicTrack && (
+          {musicTrack && !youtubeClip && (
             <div className="absolute top-4 right-4 z-10 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md text-[11px] font-semibold text-fuchsia-200 max-w-[160px] truncate flex items-center gap-1">
               <Music2 className="w-3 h-3 shrink-0" />
               <span className="truncate">{musicTrack.title}</span>
             </div>
           )}
+
+          {youtubeClip && (() => {
+            const placement = clampBlinkVideoPlacement(
+              youtubeClip.x,
+              youtubeClip.y,
+              youtubeClip.widthPct
+            );
+            return (
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (!previewRef.current) return;
+                  const rect = previewRef.current.getBoundingClientRect();
+                  const pointerXPct = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+                  const pointerYPct = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 100;
+                  draggingItemRef.current = {
+                    kind: 'youtube_clip',
+                    offsetX: pointerXPct - placement.x,
+                    offsetY: pointerYPct - placement.y,
+                  };
+                  setYoutubeActiveDrag(true);
+                  try {
+                    previewRef.current.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                style={{
+                  left: `${placement.x}%`,
+                  top: `${placement.y}%`,
+                  width: `${placement.widthPct}%`,
+                }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 rounded-2xl overflow-hidden bg-black/85 backdrop-blur-xl border shadow-2xl touch-none cursor-grab active:cursor-grabbing transition-[border-color,box-shadow] ${
+                  youtubeActiveDrag
+                    ? 'border-fuchsia-400 ring-2 ring-fuchsia-500/40'
+                    : 'border-white/25 hover:border-fuchsia-400/70'
+                }`}
+              >
+                <div className="relative w-full aspect-video bg-black">
+                  <img
+                    src={youtubeClip.thumbnailUrl}
+                    alt={youtubeClip.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover opacity-90 pointer-events-none"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-black/45 pointer-events-none" />
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span className="w-9 h-9 rounded-full bg-black/65 border border-white/25 flex items-center justify-center text-white shadow-lg">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </span>
+                  </div>
+                  <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/75 text-[9px] font-mono-num font-bold text-white inline-flex items-center gap-1 pointer-events-none">
+                    <Youtube className="w-2.5 h-2.5 text-rose-400" />
+                    <span>
+                      {formatMediaTimestamp(youtubeClip.startSec)}–
+                      {formatMediaTimestamp(youtubeClip.endSec)}
+                    </span>
+                  </div>
+                  <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-black/70 text-[9px] font-bold text-zinc-200 inline-flex items-center gap-1 pointer-events-none">
+                    <Move className="w-2.5 h-2.5 text-fuchsia-300" />
+                    <span>{placement.widthPct}%</span>
+                  </div>
+                </div>
+
+                <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 bg-[#131420]/95">
+                  <div className="min-w-0 flex-1 pointer-events-none">
+                    <div className="text-[10px] font-bold text-white truncate">
+                      {youtubeClip.title}
+                    </div>
+                    <div className="text-[9px] text-zinc-400 truncate">
+                      {youtubeClip.channelName}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Drag to resize video player"
+                    title="Drag to resize"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      draggingItemRef.current = {
+                        kind: 'youtube_clip_resize',
+                        startClientX: e.clientX,
+                        startWidthPct: placement.widthPct,
+                      };
+                      setYoutubeActiveDrag(true);
+                      try {
+                        previewRef.current?.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="w-6 h-6 rounded-lg bg-white/10 hover:bg-fuchsia-500/35 border border-white/20 text-white flex items-center justify-center shrink-0 cursor-nwse-resize touch-none"
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           <textarea
             ref={textAreaRef}
@@ -622,8 +772,8 @@ export function StoryCreatorModal({
           ))}
         </div>
 
-        {/* Stickers + @Mentions + Music Row */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Stickers + @Mentions + Music + YouTube Song Row */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             type="button"
             onClick={() => {
@@ -655,12 +805,139 @@ export function StoryCreatorModal({
           <button
             type="button"
             onClick={() => setShowMusicModal(true)}
-            className="py-2 px-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5"
+            className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              musicTrack && !youtubeClip
+                ? 'bg-violet-500/15 border-violet-500/40 text-violet-200'
+                : 'bg-[#0c0e14] border-white/10 text-zinc-200'
+            }`}
           >
             <Music2 className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-            <span className="truncate">{musicTrack ? 'Song Set' : 'Music'}</span>
+            <span className="truncate">{musicTrack && !youtubeClip ? 'Song Set' : 'Music'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowYouTubeModal(true)}
+            className={`py-2 px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              youtubeClip
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                : 'bg-[#0c0e14] border-white/10 text-zinc-200 hover:border-rose-500/35'
+            }`}
+          >
+            <Youtube className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="truncate">{youtubeClip ? 'YT 30s' : 'YouTube Song'}</span>
           </button>
         </div>
+
+        {/* Selected YouTube Video Song Card + Size & Position Controls */}
+        {youtubeClip && (() => {
+          const placement = clampBlinkVideoPlacement(
+            youtubeClip.x,
+            youtubeClip.y,
+            youtubeClip.widthPct
+          );
+          const applyPlacement = (nextX: number, nextY: number, nextWidthPct: number) => {
+            const clamped = clampBlinkVideoPlacement(nextX, nextY, nextWidthPct);
+            setYoutubeClip((prev) => (prev ? { ...prev, ...clamped } : prev));
+          };
+          return (
+            <div className="rounded-2xl bg-[#0c0e14] border border-rose-500/30 p-3 space-y-2.5">
+              <div className="flex items-center gap-3">
+                <img
+                  src={youtubeClip.thumbnailUrl}
+                  alt={youtubeClip.title}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-11 rounded-xl object-cover shrink-0 border border-white/10"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-white truncate">{youtubeClip.title}</div>
+                  <div className="text-[11px] text-zinc-400 truncate">
+                    {youtubeClip.channelName} ·{' '}
+                    <span className="font-mono-num text-rose-300 font-semibold">
+                      {formatMediaTimestamp(youtubeClip.startSec)} –{' '}
+                      {formatMediaTimestamp(youtubeClip.endSec)} (
+                      {youtubeClip.endSec - youtubeClip.startSec}s)
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowYouTubeModal(true)}
+                    title="Adjust 30s clip"
+                    aria-label="Adjust 30-second YouTube clip"
+                    className="min-w-[34px] min-h-[34px] rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 flex items-center justify-center"
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setYoutubeClip(null)}
+                    title="Remove YouTube clip"
+                    aria-label="Remove YouTube clip"
+                    className="min-w-[34px] min-h-[34px] rounded-xl bg-white/5 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 flex items-center justify-center"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Size & Position Controls */}
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-zinc-300 font-semibold">
+                    Video Size ({placement.widthPct}%) · Drag card on canvas to move
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => applyPlacement(50, 46, 82)}
+                    className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-bold text-fuchsia-300 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    <span>Center</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 shrink-0">
+                    {[
+                      { label: 'S', pct: 60 },
+                      { label: 'M', pct: 76 },
+                      { label: 'L', pct: 92 },
+                    ].map((preset) => {
+                      const active = Math.abs(placement.widthPct - preset.pct) <= 4;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => applyPlacement(placement.x, placement.y, preset.pct)}
+                          className={`min-w-[30px] min-h-[30px] px-2 rounded-lg text-[11px] font-extrabold transition-colors ${
+                            active
+                              ? 'bg-fuchsia-600 text-white'
+                              : 'bg-white/5 hover:bg-white/10 text-zinc-300'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="range"
+                    min={54}
+                    max={94}
+                    step={2}
+                    aria-label="Adjust YouTube video display size"
+                    value={placement.widthPct}
+                    onChange={(e) =>
+                      applyPlacement(placement.x, placement.y, Number(e.target.value))
+                    }
+                    className="flex-1 accent-fuchsia-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Interactive Sticker Builder Tray */}
         {showStickerTray && (
@@ -1099,30 +1376,175 @@ export function StoryCreatorModal({
           )}
         </div>
 
-        <button
-          type="button"
-          disabled={
-            submitting ||
-            (mediaType === 'image' ? !imageUrl : !textContent.trim() && stickers.length === 0)
-          }
-          onClick={handlePublish}
-          className={`w-full min-h-[46px] py-3 rounded-2xl disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all ${
-            closeFriendsOnly
-              ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
-              : 'bg-gradient-to-r from-violet-600 to-fuchsia-600'
-          }`}
-        >
-          {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-          {closeFriendsOnly && <Star className="w-3.5 h-3.5 fill-current" />}
-          <span>{closeFriendsOnly ? 'Share to Close Friends (24h)' : 'Share Blink (24h)'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={
+              mediaType === 'image'
+                ? !imageUrl
+                : !textContent.trim() && stickers.length === 0 && !youtubeClip
+            }
+            onClick={() => setShowFullBlinkPreview(true)}
+            className="min-h-[46px] px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+          >
+            <Eye className="w-4 h-4 text-fuchsia-300" />
+            <span>Preview</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={
+              submitting ||
+              (mediaType === 'image'
+                ? !imageUrl
+                : !textContent.trim() && stickers.length === 0 && !youtubeClip)
+            }
+            onClick={handlePublish}
+            className={`flex-1 min-h-[46px] py-3 rounded-2xl disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all ${
+              closeFriendsOnly
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
+                : 'bg-gradient-to-r from-violet-600 to-fuchsia-600'
+            }`}
+          >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            {closeFriendsOnly && <Star className="w-3.5 h-3.5 fill-current" />}
+            <span>{closeFriendsOnly ? 'Share to Close Friends (24h)' : 'Share Blink (24h)'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Complete Blink Preview Overlay */}
+      {showFullBlinkPreview && (
+        <div
+          onClick={() => setShowFullBlinkPreview(false)}
+          className="fixed inset-0 z-[85] bg-black/90 backdrop-blur-xl flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`relative w-full max-w-md h-[84dvh] rounded-3xl overflow-hidden border border-white/20 flex flex-col justify-between shadow-2xl ${
+              mediaType === 'text' ? `bg-gradient-to-br ${gradientStyle}` : 'bg-black'
+            }`}
+          >
+            {mediaType === 'image' && imageUrl && (
+              <img
+                src={imageUrl}
+                alt="Blink full preview"
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-black/80" />
+
+            <div className="relative z-20 p-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+                  alt={currentUser.display_name}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-full object-cover border border-white/30"
+                />
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1">
+                    <span>{currentUser.display_name}</span>
+                    <VerificationBadge tier={getUserVerificationTier(currentUser)} size="xs" />
+                  </div>
+                  <div className="text-[11px] text-white/75 flex items-center gap-1.5">
+                    <span>Blink Preview</span>
+                    {moodTag ? <span>· {moodTag}</span> : null}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFullBlinkPreview(false)}
+                aria-label="Close Blink preview"
+                className="p-2 rounded-full bg-black/50 text-white hover:bg-black/75"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative z-20 px-5 flex-1 flex flex-col items-center justify-center gap-4 pointer-events-none">
+              {textContent.trim() && (
+                <p className={`text-2xl text-white text-center drop-shadow-lg ${fontClass}`}>
+                  {textContent.trim()}
+                </p>
+              )}
+            </div>
+
+            {youtubeClip && (
+              <BlinkYouTubePlayer
+                clip={youtubeClip}
+                paused={false}
+                loop
+                interactivePlacement
+                onPlacementChange={(next) =>
+                  setYoutubeClip((prev) => (prev ? { ...prev, ...next } : prev))
+                }
+              />
+            )}
+
+            {mentions.map((m) => (
+              <div
+                key={m.userId}
+                style={{ left: `${m.x}%`, top: `${m.y}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 px-3 py-1 rounded-full text-xs font-bold shadow-lg ${mentionChipClass(
+                  m.style
+                )}`}
+              >
+                @{m.handle}
+              </div>
+            ))}
+
+            {stickers.map((stk) => (
+              <BlinkStickerPreviewChip
+                key={stk.stickerId}
+                sticker={stk}
+                onPointerDown={() => {}}
+                onRemove={() => {}}
+              />
+            ))}
+
+            <div className="relative z-20 p-4 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowFullBlinkPreview(false)}
+                className="min-h-[44px] px-4 rounded-2xl bg-black/60 border border-white/20 text-xs font-bold text-white"
+              >
+                Back to Edit
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handlePublish}
+                className="flex-1 min-h-[44px] rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-xs font-extrabold text-white flex items-center justify-center gap-1.5"
+              >
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Publish Blink</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MusicPickerModal
         isOpen={showMusicModal}
         onClose={() => setShowMusicModal(false)}
-        onSelect={(track) => setMusicTrack(track)}
+        onSelect={(track) => {
+          setMusicTrack(track);
+          if (track) setYoutubeClip(null);
+        }}
         selectedTrackId={musicTrack?.id}
+      />
+
+      <YouTubeBlinkSongModal
+        isOpen={showYouTubeModal}
+        initialClip={youtubeClip}
+        onClose={() => setShowYouTubeModal(false)}
+        onConfirm={(clip) => {
+          setYoutubeClip(clip);
+          setMusicTrack(null);
+        }}
       />
 
       <CloseFriendsModal

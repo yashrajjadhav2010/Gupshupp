@@ -5,6 +5,7 @@ import {
   BlinkHighlight,
   BlinkHighlightItem,
   BlinkStory,
+  BlinkYouTubeClip,
   BlockedUser,
   Chat,
   ChatEventData,
@@ -78,10 +79,12 @@ import { BOT_PLAYER_ID, createInitialGameData, GAME_CATALOG } from '../lib/gameE
 import { resolveMentionedUsers } from '../lib/mentions';
 import {
   BlinkSticker,
+  buildBlinkYouTubeClipEntry,
   encodeBlinkMoodTag,
   getBlinkCoverImageUrl,
   getBlinkMentionChips,
   isBlinkStickerEntry,
+  normalizeBlinkYouTubeClip,
 } from '../lib/blinkExtras';
 import { encodeSparkCommentBody, parseSparkCommentBody } from '../lib/commentMeta';
 import { normalizeHiddenWordList } from '../lib/safetyFilters';
@@ -299,6 +302,7 @@ interface AppContextValue {
     closeFriendsOnly?: boolean;
     mentions?: BlinkStory['mentions'];
     musicTrack?: MusicTrack | null;
+    youtubeClip?: Omit<BlinkYouTubeClip, 'userId' | 'blinkId'> | null;
     reshareNotify?: { recipientId: string; message: string } | null;
   }) => Promise<BlinkStory | null>;
   markBlinkViewed: (blink: BlinkStory) => Promise<void>;
@@ -3705,15 +3709,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       closeFriendsOnly?: boolean;
       mentions?: BlinkStory['mentions'];
       musicTrack?: MusicTrack | null;
+      youtubeClip?: Omit<BlinkYouTubeClip, 'userId' | 'blinkId'> | null;
       reshareNotify?: { recipientId: string; message: string } | null;
     }) => {
       if (!authUserId) return null;
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const encodedMood = encodeBlinkMoodTag(payload.moodTag, Boolean(payload.closeFriendsOnly));
+      const baseMentions = Array.isArray(payload.mentions) ? payload.mentions : [];
 
       if (isPreviewMode) {
+        const previewBlinkId = `blink_${Date.now()}`;
+        const normalizedClip = payload.youtubeClip
+          ? normalizeBlinkYouTubeClip(payload.youtubeClip, authUserId, previewBlinkId)
+          : null;
+        const nextMentions = normalizedClip
+          ? [...baseMentions, buildBlinkYouTubeClipEntry(normalizedClip) as any]
+          : baseMentions;
         const blink: BlinkStory = {
-          id: `blink_${Date.now()}`,
+          id: previewBlinkId,
           author_id: authUserId,
           media_type: payload.mediaType,
           image_url: payload.imageUrl || null,
@@ -3721,8 +3734,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
           font_style: payload.fontStyle || 'sans',
           mood_tag: encodedMood,
-          mentions: payload.mentions || [],
+          mentions: nextMentions,
           music_track: payload.musicTrack || null,
+          youtube_clip: normalizedClip,
           likes: [],
           viewers_data: [],
           expires_at: expiresAt,
@@ -3731,6 +3745,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setBlinks((prev) => [...prev, blink]);
         return blink;
       }
+
+      const pendingClip = payload.youtubeClip
+        ? normalizeBlinkYouTubeClip(payload.youtubeClip, authUserId, '')
+        : null;
+      const initialMentions = pendingClip
+        ? [...baseMentions, buildBlinkYouTubeClipEntry(pendingClip) as any]
+        : baseMentions;
 
       const { data } = await supabase
         .from('blinks')
@@ -3742,7 +3763,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
           font_style: payload.fontStyle || 'sans',
           mood_tag: encodedMood,
-          mentions: payload.mentions || [],
+          mentions: initialMentions,
           music_track: payload.musicTrack || null,
           expires_at: expiresAt,
         })
@@ -3750,7 +3771,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .single();
 
       if (!data) return null;
-      const blink = data as BlinkStory;
+      let blink = data as BlinkStory;
+      if (pendingClip) {
+        const finalizedClip = normalizeBlinkYouTubeClip(pendingClip, authUserId, blink.id);
+        const finalizedMentions = [
+          ...baseMentions,
+          buildBlinkYouTubeClipEntry(finalizedClip) as any,
+        ];
+        blink = {
+          ...blink,
+          mentions: finalizedMentions,
+          youtube_clip: finalizedClip,
+        };
+        void supabase
+          .from('blinks')
+          .update({ mentions: finalizedMentions })
+          .eq('id', blink.id);
+      }
       setBlinks((prev) => [...prev, blink]);
       const notifiedBlinkIds = new Set<string>();
       for (const m of getBlinkMentionChips(payload.mentions)) {

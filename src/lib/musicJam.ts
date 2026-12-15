@@ -8,6 +8,17 @@ export interface YouTubeLookupResult {
   title: string;
   channel: string;
   thumbnail: string;
+  durationSec?: number;
+  embeddable?: boolean;
+}
+
+export interface YouTubeSearchResponse {
+  configured: boolean;
+  items: YouTubeLookupResult[];
+  nextPageToken?: string;
+  prevPageToken?: string;
+  totalResults?: number;
+  error?: string;
 }
 
 export const STARTER_JAM_TRACKS: YouTubeLookupResult[] = [
@@ -16,24 +27,32 @@ export const STARTER_JAM_TRACKS: YouTubeLookupResult[] = [
     title: '1 A.M Study Session [lofi hip hop]',
     channel: 'Lofi Girl',
     thumbnail: 'https://i.ytimg.com/vi/lTRiuFIWV54/mqdefault.jpg',
+    durationSec: 3600,
+    embeddable: true,
   },
   {
     videoId: 'n61ULEU7CO0',
     title: 'Best of lofi hip hop [beats to relax/study to]',
     channel: 'Lofi Girl',
     thumbnail: 'https://i.ytimg.com/vi/n61ULEU7CO0/mqdefault.jpg',
+    durationSec: 3600,
+    embeddable: true,
   },
   {
     videoId: '4xDzrJKXOOY',
     title: 'synthwave radio - beats to chill/game to',
     channel: 'Lofi Girl',
     thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/mqdefault.jpg',
+    durationSec: 3600,
+    embeddable: true,
   },
   {
     videoId: '5yx6BWlEVcY',
     title: 'Chillhop Radio - jazzy & lofi hip hop beats',
     channel: 'Chillhop Music',
     thumbnail: 'https://i.ytimg.com/vi/5yx6BWlEVcY/mqdefault.jpg',
+    durationSec: 3600,
+    embeddable: true,
   },
 ];
 
@@ -124,12 +143,17 @@ export function computeSyncedJamPosition(session: MusicJamSession, nowMs = Date.
 }
 
 export async function searchYouTubeTracks(
-  query: string
-): Promise<{ configured: boolean; items: YouTubeLookupResult[]; error?: string }> {
+  query: string,
+  options?: { pageToken?: string; musicOnly?: boolean }
+): Promise<YouTubeSearchResponse> {
   const clean = query.trim();
   if (!clean) return { configured: true, items: [] };
 
-  const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}`, {
+  const params = new URLSearchParams({ q: clean });
+  if (options?.pageToken) params.set('pageToken', options.pageToken);
+  if (options?.musicOnly) params.set('musicOnly', '1');
+
+  const res = await fetch(`/api/youtube/search?${params.toString()}`, {
     cache: 'no-store',
   });
   const contentType = res.headers.get('content-type') || '';
@@ -140,14 +164,13 @@ export async function searchYouTubeTracks(
       error: 'YouTube search backend is unavailable on this host. Paste any YouTube link above to play!',
     };
   }
-  const data = (await res.json().catch(() => ({}))) as {
-    configured?: boolean;
-    items?: YouTubeLookupResult[];
-    error?: string;
-  };
+  const data = (await res.json().catch(() => ({}))) as Partial<YouTubeSearchResponse>;
   return {
     configured: Boolean(data.configured),
     items: Array.isArray(data.items) ? data.items : [],
+    nextPageToken: typeof data.nextPageToken === 'string' ? data.nextPageToken : undefined,
+    prevPageToken: typeof data.prevPageToken === 'string' ? data.prevPageToken : undefined,
+    totalResults: typeof data.totalResults === 'number' ? data.totalResults : undefined,
     error: data.error,
   };
 }

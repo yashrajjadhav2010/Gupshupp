@@ -9,6 +9,7 @@ import { BlinkHighlight, UserProfile } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { BlinkReshareCard } from './BlinkReshareCard';
+import { BlinkYouTubePlayer } from './BlinkYouTubePlayer';
 
 interface HighlightViewerModalProps {
   highlight: BlinkHighlight | null;
@@ -42,6 +43,8 @@ export function HighlightViewerModal({
   const [paused, setPaused] = useState(false);
   const [userPausedMusic, setUserPausedMusic] = useState(false);
   const [slideProgress, setSlideProgress] = useState(0);
+  const [ytProgress, setYtProgress] = useState(0);
+  const [ytFallbackActive, setYtFallbackActive] = useState(false);
   const [audioFallbackActive, setAudioFallbackActive] = useState(false);
   const handledEndedSignalRef = useRef<number>(endedSignal);
   const slideProgressRef = useRef<number>(0);
@@ -50,7 +53,9 @@ export function HighlightViewerModal({
   const items = highlight?.items || [];
   const current = items[index] || items[0] || null;
   const slideContextId = highlight && current ? `highlight_${highlight.id}_${current.id}` : null;
-  const hasSong = Boolean(current?.music_track?.previewUrl);
+  const youtubeClip = current?.youtube_clip || null;
+  const hasYouTubeClip = Boolean(youtubeClip);
+  const hasSong = Boolean(!hasYouTubeClip && current?.music_track?.previewUrl);
   const isViewerPaused = paused || userPausedMusic;
   const isThisSlideAudioActive = Boolean(
     hasSong && slideContextId && activeContextId === slideContextId
@@ -69,6 +74,8 @@ export function HighlightViewerModal({
     slideProgressRef.current = 0;
     wasPausedRef.current = false;
     setSlideProgress(0);
+    setYtProgress(0);
+    setYtFallbackActive(false);
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
   }, [highlight?.id]);
@@ -78,10 +85,12 @@ export function HighlightViewerModal({
     slideProgressRef.current = 0;
     wasPausedRef.current = false;
     setSlideProgress(0);
+    setYtProgress(0);
+    setYtFallbackActive(false);
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
     handledEndedSignalRef.current = endedSignal;
-    if (current.music_track?.previewUrl) {
+    if (!hasYouTubeClip && current.music_track?.previewUrl) {
       playTrack(current.music_track, slideContextId);
     } else {
       pause();
@@ -89,7 +98,7 @@ export function HighlightViewerModal({
     return () => {
       pause();
     };
-  }, [current?.id, slideContextId, playTrack, pause]);
+  }, [current?.id, slideContextId, hasYouTubeClip, playTrack, pause]);
 
   useEffect(() => {
     if (!hasSong || !isThisSlideAudioActive) {
@@ -128,8 +137,9 @@ export function HighlightViewerModal({
   useEffect(() => {
     if (!highlight || !current || isViewerPaused) return;
     if (hasSong && !audioFallbackActive) return;
+    if (hasYouTubeClip && !ytFallbackActive) return;
 
-    const totalDurationMs = hasSong ? 15000 : 10000;
+    const totalDurationMs = hasSong || hasYouTubeClip ? 15000 : 10000;
     const stepMs = 60;
     const increment = stepMs / totalDurationMs;
 
@@ -147,12 +157,24 @@ export function HighlightViewerModal({
     }, stepMs);
 
     return () => window.clearInterval(interval);
-  }, [highlight?.id, current?.id, hasSong, audioFallbackActive, index, items.length, isViewerPaused]);
+  }, [
+    highlight?.id,
+    current?.id,
+    hasSong,
+    audioFallbackActive,
+    hasYouTubeClip,
+    ytFallbackActive,
+    index,
+    items.length,
+    isViewerPaused,
+  ]);
 
   if (!highlight || !current || !owner) return null;
 
   const activeProgressFraction =
-    hasSong && isThisSlideAudioActive && !audioFallbackActive
+    hasYouTubeClip && !ytFallbackActive
+      ? ytProgress
+      : hasSong && isThisSlideAudioActive && !audioFallbackActive
       ? audioProgress
       : slideProgress;
   const resharePayload = parseBlinkResharePayload(current.image_url);
@@ -359,7 +381,11 @@ export function HighlightViewerModal({
         ) : (
           current.text_content && (
             <div className="relative z-20 px-6 text-center pointer-events-none">
-              <p className={`text-2xl text-white drop-shadow-lg pointer-events-auto ${fontClass}`}>
+              <p
+                className={`${
+                  youtubeClip ? 'text-lg sm:text-xl px-2' : 'text-2xl px-1'
+                } text-white drop-shadow-lg pointer-events-auto ${fontClass}`}
+              >
                 <MentionText
                   text={current.text_content}
                   onMentionClick={
@@ -384,6 +410,22 @@ export function HighlightViewerModal({
               </p>
             </div>
           )
+        )}
+
+        {youtubeClip && !resharePayload && (
+          <BlinkYouTubePlayer
+            key={`${current.id}:${youtubeClip.videoId}`}
+            clip={youtubeClip}
+            paused={isViewerPaused}
+            interactivePlacement
+            onDragStateChange={(dragging) => setPaused(dragging)}
+            onProgress={(frac) => {
+              setYtFallbackActive(false);
+              setYtProgress(frac);
+            }}
+            onClipEnd={advanceToNext}
+            onPlaybackFallback={() => setYtFallbackActive(true)}
+          />
         )}
 
         <div className="relative z-20 p-4 flex items-center justify-between text-[11px] text-white/75">

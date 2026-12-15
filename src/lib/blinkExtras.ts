@@ -1,4 +1,4 @@
-import { BlinkHighlightItem, BlinkStory, SparkPost, UserProfile } from '../types';
+import { BlinkHighlightItem, BlinkStory, BlinkYouTubeClip, SparkPost, UserProfile } from '../types';
 import { extractMentionHandles } from './mentions';
 import { parseSparkContent } from './sparkContent';
 
@@ -215,6 +215,96 @@ export function isBlinkStickerEntry(entry: any): entry is BlinkSticker {
   );
 }
 
+export const BLINK_YOUTUBE_CLIP_KIND = 'youtube_clip' as const;
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+export interface BlinkYouTubeClipEntry extends BlinkYouTubeClip {
+  kind: typeof BLINK_YOUTUBE_CLIP_KIND;
+}
+
+export function isBlinkYouTubeClipEntry(entry: any): entry is BlinkYouTubeClipEntry {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      entry.kind === BLINK_YOUTUBE_CLIP_KIND &&
+      typeof entry.videoId === 'string' &&
+      YOUTUBE_VIDEO_ID_RE.test(entry.videoId)
+  );
+}
+
+export function clampBlinkVideoPlacement(
+  x = 50,
+  y = 46,
+  widthPct = 82
+): { x: number; y: number; widthPct: number } {
+  const safeWidth = Math.max(54, Math.min(94, Math.round(Number.isFinite(widthPct) ? widthPct : 82)));
+  const minX = Math.max(18, Math.min(48, safeWidth / 2 + 3));
+  const maxX = 100 - minX;
+  const safeX = Math.max(minX, Math.min(maxX, Number.isFinite(x) ? x : 50));
+  const safeY = Math.max(20, Math.min(78, Number.isFinite(y) ? y : 46));
+  return {
+    x: Number(safeX.toFixed(1)),
+    y: Number(safeY.toFixed(1)),
+    widthPct: safeWidth,
+  };
+}
+
+export function normalizeBlinkYouTubeClip(
+  clip: Omit<BlinkYouTubeClip, 'userId' | 'blinkId'> & { userId?: string; blinkId?: string },
+  fallbackUserId = '',
+  fallbackBlinkId = ''
+): BlinkYouTubeClip {
+  const safeDuration = Math.max(
+    1,
+    Math.round(Number.isFinite(clip.durationSec) && clip.durationSec > 0 ? clip.durationSec : 30)
+  );
+  const clipLength = Math.min(30, safeDuration);
+  const maxStart = Math.max(0, safeDuration - clipLength);
+  const startSec = Math.max(
+    0,
+    Math.min(maxStart, Math.round(Number.isFinite(clip.startSec) ? clip.startSec : 0))
+  );
+  const requestedEnd = Math.round(Number.isFinite(clip.endSec) ? clip.endSec : startSec + clipLength);
+  const endSec = Math.min(safeDuration, Math.max(startSec + 1, Math.min(startSec + 30, requestedEnd)));
+  const placement = clampBlinkVideoPlacement(clip.x, clip.y, clip.widthPct);
+
+  return {
+    videoId: clip.videoId,
+    title: String(clip.title || 'YouTube Song').slice(0, 140),
+    thumbnailUrl:
+      clip.thumbnailUrl || `https://i.ytimg.com/vi/${clip.videoId}/hqdefault.jpg`,
+    channelName: String(clip.channelName || 'YouTube').slice(0, 80),
+    durationSec: safeDuration,
+    startSec,
+    endSec,
+    userId: String(clip.userId || fallbackUserId || ''),
+    blinkId: String(clip.blinkId || fallbackBlinkId || ''),
+    x: placement.x,
+    y: placement.y,
+    widthPct: placement.widthPct,
+  };
+}
+
+export function buildBlinkYouTubeClipEntry(clip: BlinkYouTubeClip): BlinkYouTubeClipEntry {
+  return {
+    kind: BLINK_YOUTUBE_CLIP_KIND,
+    ...clip,
+  };
+}
+
+export function getBlinkYouTubeClip(
+  blink?: Pick<BlinkStory, 'id' | 'author_id' | 'mentions' | 'youtube_clip'> | null
+): BlinkYouTubeClip | null {
+  if (!blink) return null;
+  if (blink.youtube_clip && YOUTUBE_VIDEO_ID_RE.test(blink.youtube_clip.videoId)) {
+    return normalizeBlinkYouTubeClip(blink.youtube_clip, blink.author_id, blink.id);
+  }
+  if (!Array.isArray(blink.mentions)) return null;
+  const entry = (blink.mentions as Array<any>).find(isBlinkYouTubeClipEntry);
+  if (!entry) return null;
+  return normalizeBlinkYouTubeClip(entry, blink.author_id, blink.id);
+}
+
 export function getBlinkStickers(mentions?: Array<any> | null): BlinkSticker[] {
   if (!Array.isArray(mentions)) return [];
   return mentions.filter(isBlinkStickerEntry);
@@ -255,7 +345,9 @@ export function getBlinkAddYoursEntries(
 
 export function getBlinkMentionChips(mentions?: Array<any> | null) {
   if (!Array.isArray(mentions)) return [];
-  return mentions.filter((m) => !isBlinkStickerEntry(m) && typeof m?.userId === 'string');
+  return mentions.filter(
+    (m) => !isBlinkStickerEntry(m) && !isBlinkYouTubeClipEntry(m) && typeof m?.userId === 'string'
+  );
 }
 
 export function encodeBlinkMoodTag(moodTag: string | undefined, closeFriendsOnly: boolean): string {
@@ -598,6 +690,7 @@ export function canViewerSeeBlink(
 }
 
 export function blinkToHighlightItem(blink: BlinkStory): BlinkHighlightItem {
+  const youtubeClip = getBlinkYouTubeClip(blink);
   return {
     id: blink.id,
     media_type: blink.media_type,
@@ -607,6 +700,7 @@ export function blinkToHighlightItem(blink: BlinkStory): BlinkHighlightItem {
     font_style: blink.font_style || 'bold',
     mood_tag: getBlinkDisplayMood(blink),
     music_track: blink.music_track || null,
+    youtube_clip: youtubeClip,
     created_at: blink.created_at,
   };
 }

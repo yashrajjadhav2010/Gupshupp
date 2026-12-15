@@ -24,107 +24,18 @@ import { computeSyncedJamPosition, YOUTUBE_VIDEO_ID_REGEX } from '../../lib/musi
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { MusicJamTrack, UserProfile } from '../../types';
 
+import {
+  formatMediaTimestamp,
+  loadYouTubeIframeApi,
+  preloadYouTubeIframeApi,
+  YTPlayerInstance,
+} from '../../lib/youtubePlayer';
+
+export { preloadYouTubeIframeApi };
+
 export type JamDisplayMode = 'bar' | 'video' | 'orb';
 
-interface YTPlayerInstance {
-  playVideo: () => void;
-  pauseVideo: () => void;
-  seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
-  loadVideoById: (options: { videoId: string; startSeconds?: number }) => void;
-  cueVideoById: (options: { videoId: string; startSeconds?: number }) => void;
-  mute: () => void;
-  unMute: () => void;
-  isMuted: () => boolean;
-  getCurrentTime: () => number;
-  getDuration: () => number;
-  getPlayerState: () => number;
-  destroy: () => void;
-}
-
-interface YTGlobal {
-  Player: new (
-    element: HTMLElement,
-    options: {
-      videoId: string;
-      width?: string | number;
-      height?: string | number;
-      playerVars?: Record<string, string | number>;
-      events?: {
-        onReady?: (event: { target: YTPlayerInstance }) => void;
-        onStateChange?: (event: { data: number; target: YTPlayerInstance }) => void;
-        onError?: (event: { data: number }) => void;
-      };
-    }
-  ) => YTPlayerInstance;
-  PlayerState: {
-    UNSTARTED: number;
-    ENDED: number;
-    PLAYING: number;
-    PAUSED: number;
-    BUFFERING: number;
-    CUED: number;
-  };
-}
-
-declare global {
-  interface Window {
-    YT?: YTGlobal;
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let ytApiPromise: Promise<YTGlobal> | null = null;
-
-function loadYouTubeIframeApi(): Promise<YTGlobal> {
-  if (typeof window === 'undefined') {
-    return Promise.reject(new Error('No window'));
-  }
-  if (window.YT && typeof window.YT.Player === 'function') {
-    return Promise.resolve(window.YT);
-  }
-  if (ytApiPromise) return ytApiPromise;
-
-  ytApiPromise = new Promise<YTGlobal>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://www.youtube.com/iframe_api"]'
-    );
-    const prevReady = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      if (typeof prevReady === 'function') prevReady();
-      if (window.YT && typeof window.YT.Player === 'function') {
-        resolve(window.YT);
-      } else {
-        ytApiPromise = null;
-        reject(new Error('YouTube IFrame API failed to initialize'));
-      }
-    };
-
-    if (!existing) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => {
-        ytApiPromise = null;
-        reject(new Error('Could not load YouTube IFrame API'));
-      };
-      document.head.appendChild(script);
-    }
-  });
-
-  return ytApiPromise;
-}
-
-export function preloadYouTubeIframeApi(): void {
-  void loadYouTubeIframeApi().catch(() => {});
-}
-
-function formatSec(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
-  const total = Math.floor(sec);
-  const mins = Math.floor(total / 60);
-  const rem = total % 60;
-  return `${mins}:${rem.toString().padStart(2, '0')}`;
-}
+const formatSec = (sec: number) => formatMediaTimestamp(sec, false);
 
 interface MusicJamBarProps {
   jam: ChatMusicJamController;

@@ -1,8 +1,12 @@
+import process from 'node:process';
+
 interface YouTubeSearchItem {
   videoId: string;
   title: string;
   channel: string;
   thumbnail: string;
+  durationSec?: number;
+  embeddable?: boolean;
 }
 
 interface ServerlessReq {
@@ -19,7 +23,7 @@ interface ServerlessRes {
 
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
 const RATE_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX = 25;
+const RATE_LIMIT_MAX = 30;
 const rateLimits = new Map<string, { count: number; resetAt: number }>();
 
 function decodeBasicEntities(input: string): string {
@@ -30,6 +34,18 @@ function decodeBasicEntities(input: string): string {
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>');
+}
+
+function parseIso8601Duration(iso?: unknown): number | undefined {
+  if (typeof iso !== 'string' || !iso) return undefined;
+  const match = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(iso.trim());
+  if (!match) return undefined;
+  const days = Number(match[1] || 0);
+  const hours = Number(match[2] || 0);
+  const mins = Number(match[3] || 0);
+  const secs = Number(match[4] || 0);
+  const total = days * 86400 + hours * 3600 + mins * 60 + secs;
+  return Number.isFinite(total) && total > 0 ? total : undefined;
 }
 
 function safeYouTubeThumbnail(url: unknown, videoId: string): string {
@@ -68,6 +84,34 @@ function checkRateLimit(req: ServerlessReq): boolean {
   return true;
 }
 
+async function fetchSingleVideoDetails(
+  videoId: string,
+  apiKey?: string
+): Promise<{ durationSec?: number; embeddable?: boolean }> {
+  if (!apiKey) return {};
+  try {
+    const params = new URLSearchParams({
+      part: 'contentDetails,status',
+      id: videoId,
+      key: apiKey,
+    });
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/videos?${params.toString()}`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!res.ok) return {};
+    const json = (await res.json()) as { items?: any[] };
+    const item = json.items?.[0];
+    if (!item) return {};
+    return {
+      durationSec: parseIso8601Duration(item?.contentDetails?.duration),
+      embeddable: item?.status?.embeddable !== false,
+    };
+  } catch {
+    return {};
+  }
+}
+
 export default async function handler(req: ServerlessReq, res: ServerlessRes): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method && req.method !== 'GET') {
@@ -97,12 +141,24 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
   try {
     const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`;
-    const response = await fetch(oembedUrl, { signal: AbortSignal.timeout(6000) });
-    if (!response.ok) {
-      res.status(200).json({ item: fallback });
+    const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+
+    const [oembedRes, det] = await Promise.all([
+      fetch(oembedUrl, { signal: AbortSignal.timeout(6000) }).catch(() => null),
+      fetchSingleVideoDetails(videoId, apiKey),
+    ]);
+
+    if (!oembedRes || !oembedRes.ok) {
+      res.status(200).json({
+        item: {
+          ...fallback,
+          ...(det.durationSec !== undefined ? { durationSec: det.durationSec } : {}),
+          ...(det.embeddable !== undefined ? { embeddable: det.embeddable } : {}),
+        },
+      });
       return;
     }
-    const data = (await response.json()) as {
+    const data = (await oembedRes.json()) as {
       title?: string;
       author_name?: string;
       thumbnail_url?: string;
@@ -113,6 +169,8 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
         title: decodeBasicEntities(String(data.title || fallback.title)),
         channel: decodeBasicEntities(String(data.author_name || fallback.channel)),
         thumbnail: safeYouTubeThumbnail(data.thumbnail_url, videoId),
+        ...(det.durationSec !== undefined ? { durationSec: det.durationSec } : {}),
+        ...(det.embeddable !== undefined ? { embeddable: det.embeddable } : {}),
       },
     });
   } catch {
