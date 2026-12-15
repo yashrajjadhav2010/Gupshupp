@@ -49,6 +49,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const {
     isPreviewMode,
     currentUser,
+    users,
     chats,
     activeChatId,
     setActiveChatId,
@@ -97,6 +98,31 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showVaultSettings, setShowVaultSettings] = useState(false);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
+  const handledDeepLinkRef = useRef(false);
+
+  // Support ?u=<handle> deep links from QR cards & shared profile links
+  useEffect(() => {
+    if (handledDeepLinkRef.current || !currentUser || users.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const targetHandle = params.get('u')?.trim().replace(/^@/, '').toLowerCase();
+    if (!targetHandle) {
+      handledDeepLinkRef.current = true;
+      return;
+    }
+    const matched = users.find((u) => u.handle.toLowerCase() === targetHandle);
+    if (matched) {
+      handledDeepLinkRef.current = true;
+      if (matched.id === currentUser.id) {
+        setActiveTab('profile');
+      } else {
+        setViewProfileUserId(matched.id);
+      }
+      params.delete('u');
+      const nextQuery = params.toString();
+      const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [currentUser, setActiveTab, users]);
 
   useEffect(() => {
     if (!activeChatId && showChatSettings) {

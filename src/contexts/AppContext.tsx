@@ -14,6 +14,7 @@ import {
   FollowRequest,
   GameData,
   GameType,
+  GameVariant,
   Message,
   MessageRequest,
   MessageType,
@@ -21,8 +22,11 @@ import {
   NotificationItem,
   PollData,
   ReplyPreview,
+  ScheduledSpark,
   SparkCollection,
   SparkComment,
+  SparkCommentPolicy,
+  SparkDraft,
   SparkPost,
   StarredMessageEntry,
   UserNote,
@@ -60,9 +64,16 @@ import {
 import {
   encodeSparkPollPayload,
   encodeSparkRepostPayload,
+  getSparkCollab,
+  getSparkCommentPolicy,
+  getSparkPhotoTags,
+  isSparkAuthorOrCollab,
   parseSparkContent,
   toggleSparkPollVote,
+  updateSparkCollabInImageUrl,
+  updateSparkControlsInImageUrl,
 } from '../lib/sparkContent';
+import { BOT_PLAYER_ID, createInitialGameData, GAME_CATALOG } from '../lib/gameEngine';
 import { resolveMentionedUsers } from '../lib/mentions';
 import {
   BlinkSticker,
@@ -211,7 +222,11 @@ interface AppContextValue {
   votePoll: (message: Message, optionId: string) => Promise<void>;
   respondToChatEvent: (message: Message, status: EventRsvpStatus) => Promise<void>;
   updateGameMove: (message: Message, nextGameData: GameData) => Promise<void>;
-  startInChatGame: (chatId: string, gameType: GameType) => Promise<void>;
+  startInChatGame: (
+    chatId: string,
+    gameType: GameType,
+    options?: { variant?: GameVariant; vsBot?: boolean; botDifficulty?: 'casual' | 'pro' }
+  ) => Promise<void>;
   forwardMessage: (message: Message, targetChatIds: string[]) => Promise<void>;
   respondMessageRequest: (
     req: MessageRequest,
@@ -224,17 +239,45 @@ interface AppContextValue {
     action: 'accepted' | 'declined'
   ) => Promise<void>;
   toggleBlockUser: (targetUserId: string) => Promise<void>;
+  toggleMuteUser: (targetUserId: string) => Promise<boolean>;
+  toggleRestrictUser: (targetUserId: string) => Promise<boolean>;
   createSpark: (payload: {
     imageUrl: string;
     caption: string;
     location?: string;
     musicTrack?: MusicTrack | null;
   }) => Promise<SparkPost | null>;
+  updateSparkControls: (
+    spark: SparkPost,
+    patch: { hideLikes?: boolean; commentPolicy?: SparkCommentPolicy }
+  ) => Promise<void>;
+  deleteSpark: (sparkId: string) => Promise<void>;
+  togglePinSpark: (sparkId: string) => Promise<'pinned' | 'unpinned' | 'limit'>;
+  toggleArchiveSpark: (sparkId: string) => Promise<boolean>;
+  toggleHideFeedLikeCounts: () => Promise<void>;
+  saveSparkDraft: (
+    draft: Omit<SparkDraft, 'id' | 'updatedAt'> & { id?: string }
+  ) => Promise<SparkDraft | null>;
+  deleteSparkDraft: (draftId: string) => Promise<void>;
+  scheduleSpark: (
+    item: Omit<ScheduledSpark, 'id' | 'createdAt'>
+  ) => Promise<ScheduledSpark | null>;
+  cancelScheduledSpark: (id: string) => Promise<void>;
+  publishScheduledSparkNow: (id: string) => Promise<SparkPost | null>;
+  loadArchivedBlinks: () => Promise<BlinkStory[]>;
+  respondSparkCollab: (spark: SparkPost, action: 'accepted' | 'declined') => Promise<void>;
   repostSpark: (originalSpark: SparkPost, quoteText?: string) => Promise<SparkPost | null>;
   toggleSparkLike: (spark: SparkPost) => Promise<void>;
   voteSparkPoll: (spark: SparkPost, optionId: string) => Promise<void>;
   loadSparkComments: (sparkId: string) => Promise<void>;
-  addSparkComment: (sparkId: string, text: string, parentId?: string | null) => Promise<void>;
+  addSparkComment: (
+    sparkId: string,
+    text: string,
+    parentId?: string | null,
+    whisper?: boolean
+  ) => Promise<void>;
+  approveRestrictedComment: (sparkId: string, comment: SparkComment) => Promise<void>;
+  deleteSparkComment: (sparkId: string, comment: SparkComment) => Promise<void>;
   toggleSparkCommentLike: (sparkId: string, comment: SparkComment) => Promise<void>;
   createBlink: (payload: {
     mediaType: 'image' | 'text';
@@ -987,7 +1030,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             };
             chatSyncMetaRef.current[msg.chat_id] = nextMeta;
             void saveChatSyncMeta(nextMeta);
-            if (msg.sender_id !== authUserId && isDeliveredNow) {
+            const isRestrictedSender = Boolean(
+              currentUserRef.current?.vault_settings?.restrictedUserIds?.includes(msg.sender_id)
+            );
+            if (msg.sender_id !== authUserId && isDeliveredNow && !isRestrictedSender) {
               playReceiveChime(soundEnabledRef.current);
               const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
               showBrowserNotification('GupShup', msg.text || 'Sent an attachment', masked);
@@ -1032,7 +1078,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             void saveChatSyncMeta(nextMeta);
           }
 
-          if (becameNewlyVisibleToRecipient) {
+          const isRestrictedSender = Boolean(
+            currentUserRef.current?.vault_settings?.restrictedUserIds?.includes(msg.sender_id)
+          );
+          if (becameNewlyVisibleToRecipient && !isRestrictedSender) {
             playReceiveChime(soundEnabledRef.current);
             const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
             showBrowserNotification('GupShup', msg.text || 'Sent an attachment', masked);
@@ -2706,34 +2755,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const startInChatGame = useCallback(
-    async (chatId: string, gameType: GameType) => {
+    async (
+      chatId: string,
+      gameType: GameType,
+      options?: { variant?: GameVariant; vsBot?: boolean; botDifficulty?: 'casual' | 'pro' }
+    ) => {
       if (!authUserId) return;
       const chat = chats.find((c) => c.id === chatId);
-      const otherPlayer = chat?.participants.find((id) => id !== authUserId) || authUserId;
-      const players = [authUserId, otherPlayer];
+      const vsBot = Boolean(options?.vsBot);
+      const otherPlayer = vsBot
+        ? BOT_PLAYER_ID
+        : chat?.participants.find((id) => id !== authUserId) || authUserId;
 
-      let board: any = null;
-      if (gameType === 'xo') board = Array(9).fill(null);
-      else if (gameType === 'connect4')
-        board = Array.from({ length: 6 }, () => Array(7).fill(null));
-      else if (gameType === 'ludo') board = { [authUserId]: 0, [otherPlayer]: 0, lastRoll: null };
-      else if (gameType === 'rps') board = { round: 1 };
-
-      const gameData: GameData = {
+      const gameData = createInitialGameData({
         gameType,
-        status: 'active',
-        players,
-        turnUserId: authUserId,
-        winnerId: null,
-        board,
-        rpsChoices: gameType === 'rps' ? { [authUserId]: null, [otherPlayer]: null } : undefined,
-        scores: { [authUserId]: 0, [otherPlayer]: 0 },
-        lastMoveSummary: 'Match started!',
-      };
+        p1: authUserId,
+        p2: otherPlayer,
+        variant: options?.variant,
+        vsBot,
+        botDifficulty: options?.botDifficulty || 'pro',
+      });
+      const meta = GAME_CATALOG.find((g) => g.id === gameType);
 
       await sendMessage({
         chatId,
-        text: `Started a ${gameType.toUpperCase()} match`,
+        text: `Started ${meta?.shortTitle || gameType.toUpperCase()}${vsBot ? ' (vs Bot)' : ''}`,
         type: 'game',
         gameData,
       });
@@ -2998,11 +3044,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       musicTrack?: MusicTrack | null;
     }) => {
       if (!authUserId) return null;
+      let finalImageUrl = payload.imageUrl;
+      const initialCollab = getSparkCollab({ image_url: finalImageUrl });
+      const collabIsBlocked =
+        initialCollab &&
+        (initialCollab.userId === authUserId ||
+          blockedUsers.some(
+            (b) =>
+              (b.blocker_id === authUserId && b.blocked_id === initialCollab.userId) ||
+              (b.blocker_id === initialCollab.userId && b.blocked_id === authUserId)
+          ));
+      const validCollab = collabIsBlocked ? null : initialCollab;
+      if (initialCollab && !validCollab) {
+        finalImageUrl = updateSparkCollabInImageUrl(finalImageUrl, null);
+      }
+
       if (isPreviewMode) {
         const spark: SparkPost = {
           id: `spark_${Date.now()}`,
           author_id: authUserId,
-          image_url: payload.imageUrl,
+          image_url: finalImageUrl,
           caption: payload.caption.trim(),
           location: payload.location?.trim() || '',
           music_track: payload.musicTrack || null,
@@ -3017,7 +3078,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .from('sparks')
         .insert({
           author_id: authUserId,
-          image_url: payload.imageUrl,
+          image_url: finalImageUrl,
           caption: payload.caption.trim(),
           location: payload.location?.trim() || '',
           music_track: payload.musicTrack || null,
@@ -3027,17 +3088,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!data) return null;
       const spark = data as SparkPost;
       setSparks((prev) => [spark, ...prev.filter((s) => s.id !== spark.id)]);
+      if (validCollab && validCollab.userId !== authUserId) {
+        await supabase.from('notifications').insert({
+          recipient_id: validCollab.userId,
+          actor_id: authUserId,
+          type: 'spark_comment',
+          entity_id: spark.id,
+          message: 'invited you to co-author a Spark',
+        });
+      }
       const parsedSpark = parseSparkContent(spark.image_url);
       const mentionSourceText =
         parsedSpark.kind === 'text'
           ? `${parsedSpark.text} ${spark.caption}`
           : parsedSpark.kind === 'poll'
           ? `${parsedSpark.poll.question} ${spark.caption}`
+          : parsedSpark.kind === 'thread'
+          ? `${parsedSpark.items.map((i) => i.text).join(' ')} ${spark.caption}`
           : parsedSpark.kind === 'repost'
           ? `${parsedSpark.quoteText} ${spark.caption}`
           : spark.caption;
       const mentioned = resolveMentionedUsers(mentionSourceText, users, authUserId);
+      const notifiedInCreate = new Set<string>();
+      if (validCollab && validCollab.userId !== authUserId) {
+        notifiedInCreate.add(validCollab.userId);
+      }
       for (const target of mentioned) {
+        if (notifiedInCreate.has(target.id)) continue;
+        notifiedInCreate.add(target.id);
         await supabase.from('notifications').insert({
           recipient_id: target.id,
           actor_id: authUserId,
@@ -3046,9 +3124,114 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           message: 'mentioned you in a Spark',
         });
       }
+      const photoTags = getSparkPhotoTags(spark);
+      for (const tag of photoTags) {
+        if (tag.userId === authUserId || notifiedInCreate.has(tag.userId)) continue;
+        const isTagBlocked = blockedUsers.some(
+          (b) =>
+            (b.blocker_id === authUserId && b.blocked_id === tag.userId) ||
+            (b.blocker_id === tag.userId && b.blocked_id === authUserId)
+        );
+        if (isTagBlocked) continue;
+        notifiedInCreate.add(tag.userId);
+        await supabase.from('notifications').insert({
+          recipient_id: tag.userId,
+          actor_id: authUserId,
+          type: 'spark_comment',
+          entity_id: spark.id,
+          message: 'tagged you in a Spark photo',
+        });
+      }
       return spark;
     },
-    [authUserId, isPreviewMode, users]
+    [authUserId, blockedUsers, isPreviewMode, users]
+  );
+
+  const updateSparkControls = useCallback(
+    async (
+      spark: SparkPost,
+      patch: { hideLikes?: boolean; commentPolicy?: SparkCommentPolicy }
+    ) => {
+      if (!authUserId || !isSparkAuthorOrCollab(spark, authUserId)) return;
+      const nextImageUrl = updateSparkControlsInImageUrl(spark.image_url, patch);
+      setSparks((prev) =>
+        prev.map((s) => (s.id === spark.id ? { ...s, image_url: nextImageUrl } : s))
+      );
+      if (!isPreviewMode) {
+        await supabase.from('sparks').update({ image_url: nextImageUrl }).eq('id', spark.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const deleteSpark = useCallback(
+    async (sparkId: string) => {
+      if (!authUserId || !sparkId) return;
+      const target = sparks.find((s) => s.id === sparkId);
+      if (target && target.author_id !== authUserId) return;
+
+      setSparks((prev) => prev.filter((s) => s.id !== sparkId));
+      setSparkCommentsBySpark((prev) => {
+        if (!prev[sparkId]) return prev;
+        const copy = { ...prev };
+        delete copy[sparkId];
+        return copy;
+      });
+
+      if (currentUser) {
+        const vs = currentUser.vault_settings || {};
+        const nextPinned = (vs.pinnedSparkIds || []).filter((id) => id !== sparkId);
+        const nextArchived = (vs.archivedSparkIds || []).filter((id) => id !== sparkId);
+        const nextSaved = (vs.savedSparkIds || []).filter((id) => id !== sparkId);
+        const nextCollections = (vs.savedCollections || []).map((c) => ({
+          ...c,
+          sparkIds: c.sparkIds.filter((id) => id !== sparkId),
+        }));
+        await updateCurrentUser({
+          vault_settings: {
+            ...vs,
+            pinnedSparkIds: nextPinned,
+            archivedSparkIds: nextArchived,
+            savedSparkIds: nextSaved,
+            savedCollections: nextCollections,
+          },
+        });
+      }
+
+      if (!isPreviewMode) {
+        await supabase.from('spark_comments').delete().eq('spark_id', sparkId);
+        await supabase.from('sparks').delete().eq('id', sparkId).eq('author_id', authUserId);
+      }
+    },
+    [authUserId, currentUser, isPreviewMode, sparks, updateCurrentUser]
+  );
+
+  const respondSparkCollab = useCallback(
+    async (spark: SparkPost, action: 'accepted' | 'declined') => {
+      if (!authUserId) return;
+      const collab = getSparkCollab(spark);
+      if (!collab || collab.userId !== authUserId) return;
+      const nextCollab = action === 'accepted' ? { ...collab, status: 'accepted' as const } : null;
+      const nextImageUrl = updateSparkCollabInImageUrl(spark.image_url, nextCollab);
+
+      setSparks((prev) =>
+        prev.map((s) => (s.id === spark.id ? { ...s, image_url: nextImageUrl } : s))
+      );
+
+      if (!isPreviewMode) {
+        await supabase.from('sparks').update({ image_url: nextImageUrl }).eq('id', spark.id);
+        if (action === 'accepted' && spark.author_id !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: spark.author_id,
+            actor_id: authUserId,
+            type: 'spark_comment',
+            entity_id: spark.id,
+            message: 'accepted your Co-Author invite',
+          });
+        }
+      }
+    },
+    [authUserId, isPreviewMode]
   );
 
   const repostSpark = useCallback(
@@ -3111,14 +3294,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
       if (!isPreviewMode) {
         await supabase.from('sparks').update({ likes: nextLikes }).eq('id', spark.id);
-        if (!liked && spark.author_id !== authUserId) {
-          await supabase.from('notifications').insert({
-            recipient_id: spark.author_id,
-            actor_id: authUserId,
-            type: 'spark_like',
-            entity_id: spark.id,
-            message: 'liked your Spark',
-          });
+        if (!liked) {
+          if (spark.author_id !== authUserId) {
+            await supabase.from('notifications').insert({
+              recipient_id: spark.author_id,
+              actor_id: authUserId,
+              type: 'spark_like',
+              entity_id: spark.id,
+              message: 'liked your Spark',
+            });
+          }
+          const collab = getSparkCollab(spark);
+          if (
+            collab &&
+            collab.status === 'accepted' &&
+            collab.userId !== authUserId &&
+            collab.userId !== spark.author_id
+          ) {
+            await supabase.from('notifications').insert({
+              recipient_id: collab.userId,
+              actor_id: authUserId,
+              type: 'spark_like',
+              entity_id: spark.id,
+              message: 'liked your Co-Authored Spark',
+            });
+          }
         }
       }
     },
@@ -3135,6 +3335,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextImageUrl = encodeSparkPollPayload({
         poll: updatedPoll,
         themeId: parsed.themeId,
+        collab: parsed.collab || null,
+        hideLikes: parsed.hideLikes,
+        commentPolicy: parsed.commentPolicy,
       });
 
       setSparks((prev) =>
@@ -3167,13 +3370,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addSparkComment = useCallback(
-    async (sparkId: string, text: string, parentId?: string | null) => {
+    async (sparkId: string, text: string, parentId?: string | null, whisper = false) => {
       if (!authUserId || !text.trim()) return;
-      const cleanText = text.trim();
+      const spark = sparks.find((s) => s.id === sparkId);
+      if (
+        spark &&
+        blockedUsers.some(
+          (b) =>
+            (b.blocker_id === authUserId && b.blocked_id === spark.author_id) ||
+            (b.blocker_id === spark.author_id && b.blocked_id === authUserId)
+        )
+      ) {
+        return;
+      }
+
+      if (spark) {
+        const policy = getSparkCommentPolicy(spark);
+        const canBypass = isSparkAuthorOrCollab(spark, authUserId);
+        if (!canBypass) {
+          if (policy === 'off') return;
+          if (policy === 'followers') {
+            const isFollower = follows.some(
+              (f) => f.follower_id === authUserId && f.following_id === spark.author_id
+            );
+            if (!isFollower) return;
+          }
+        }
+      }
+
+      const sparkAuthor = spark ? usersById[spark.author_id] : null;
+      const isRestrictedAuthor = Boolean(
+        sparkAuthor?.vault_settings?.restrictedUserIds?.includes(authUserId)
+      );
+
+      const cleanText = text.trim().slice(0, 600);
+      const isWhisper = Boolean(whisper);
       const storedText = encodeSparkCommentBody({
         text: cleanText,
         parentId: parentId || null,
         likes: [],
+        whisper: isWhisper,
+        restricted: isRestrictedAuthor,
       });
 
       if (isPreviewMode) {
@@ -3188,11 +3425,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           [sparkId]: [...(prev[sparkId] || []), comment],
         }));
-        setSparks((prev) =>
-          prev.map((s) =>
-            s.id === sparkId ? { ...s, comments_count: (s.comments_count || 0) + 1 } : s
-          )
-        );
+        if (!isWhisper && !isRestrictedAuthor) {
+          setSparks((prev) =>
+            prev.map((s) =>
+              s.id === sparkId ? { ...s, comments_count: (s.comments_count || 0) + 1 } : s
+            )
+          );
+        }
         return;
       }
 
@@ -3208,38 +3447,126 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (list.some((x) => x.id === createdComment.id)) return prev;
           return { ...prev, [sparkId]: [...list, createdComment] };
         });
-        const spark = sparks.find((s) => s.id === sparkId);
-        const nextCount = (spark?.comments_count || 0) + 1;
-        setSparks((prev) =>
-          prev.map((s) => (s.id === sparkId ? { ...s, comments_count: nextCount } : s))
-        );
-        await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
-        const notifiedIds = new Set<string>();
-        if (spark && spark.author_id !== authUserId) {
-          notifiedIds.add(spark.author_id);
-          await supabase.from('notifications').insert({
-            recipient_id: spark.author_id,
-            actor_id: authUserId,
-            type: 'spark_comment',
-            entity_id: sparkId,
-            message: `${parentId ? 'replied' : 'commented'}: "${cleanText.slice(0, 40)}"`,
-          });
+        if (!isWhisper && !isRestrictedAuthor) {
+          const nextCount = (spark?.comments_count || 0) + 1;
+          setSparks((prev) =>
+            prev.map((s) => (s.id === sparkId ? { ...s, comments_count: nextCount } : s))
+          );
+          await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
         }
-        const mentioned = resolveMentionedUsers(cleanText, users, authUserId);
-        for (const target of mentioned) {
-          if (notifiedIds.has(target.id)) continue;
-          notifiedIds.add(target.id);
-          await supabase.from('notifications').insert({
-            recipient_id: target.id,
-            actor_id: authUserId,
-            type: 'spark_comment',
-            entity_id: sparkId,
-            message: `mentioned you in a comment: "${cleanText.slice(0, 36)}"`,
-          });
+
+        if (!isRestrictedAuthor) {
+          const notifiedIds = new Set<string>();
+          const collab = spark ? getSparkCollab(spark) : null;
+          const recipientTargets = [
+            spark?.author_id,
+            collab?.status === 'accepted' ? collab.userId : null,
+          ].filter((id): id is string => Boolean(id && id !== authUserId));
+
+          for (const recId of recipientTargets) {
+            if (notifiedIds.has(recId)) continue;
+            notifiedIds.add(recId);
+            await supabase.from('notifications').insert({
+              recipient_id: recId,
+              actor_id: authUserId,
+              type: 'spark_comment',
+              entity_id: sparkId,
+              message: isWhisper
+                ? `whispered privately on your Spark: "${cleanText.slice(0, 38)}"`
+                : `${parentId ? 'replied' : 'commented'}: "${cleanText.slice(0, 40)}"`,
+            });
+          }
+
+          if (!isWhisper) {
+            const mentioned = resolveMentionedUsers(cleanText, users, authUserId);
+            for (const target of mentioned) {
+              if (notifiedIds.has(target.id)) continue;
+              notifiedIds.add(target.id);
+              await supabase.from('notifications').insert({
+                recipient_id: target.id,
+                actor_id: authUserId,
+                type: 'spark_comment',
+                entity_id: sparkId,
+                message: `mentioned you in a comment: "${cleanText.slice(0, 36)}"`,
+              });
+            }
+          }
         }
       }
     },
-    [authUserId, isPreviewMode, sparks, users]
+    [authUserId, blockedUsers, follows, isPreviewMode, sparks, users, usersById]
+  );
+
+  const approveRestrictedComment = useCallback(
+    async (sparkId: string, comment: SparkComment) => {
+      if (!authUserId) return;
+      const spark = sparks.find((s) => s.id === sparkId);
+      if (!spark || !isSparkAuthorOrCollab(spark, authUserId)) return;
+      const parsed = parseSparkCommentBody(comment.text);
+      const nextStoredText = encodeSparkCommentBody({
+        text: parsed.text,
+        parentId: parsed.parentId,
+        likes: parsed.likes,
+        whisper: parsed.whisper,
+        restricted: false,
+      });
+
+      setSparkCommentsBySpark((prev) => ({
+        ...prev,
+        [sparkId]: (prev[sparkId] || []).map((c) =>
+          c.id === comment.id ? { ...c, text: nextStoredText } : c
+        ),
+      }));
+
+      if (!parsed.whisper && parsed.restricted) {
+        const nextCount = (spark.comments_count || 0) + 1;
+        setSparks((prev) =>
+          prev.map((s) => (s.id === sparkId ? { ...s, comments_count: nextCount } : s))
+        );
+        if (!isPreviewMode) {
+          await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
+        }
+      }
+
+      if (!isPreviewMode) {
+        await supabase
+          .from('spark_comments')
+          .update({ text: nextStoredText })
+          .eq('id', comment.id);
+      }
+    },
+    [authUserId, isPreviewMode, sparks]
+  );
+
+  const deleteSparkComment = useCallback(
+    async (sparkId: string, comment: SparkComment) => {
+      if (!authUserId) return;
+      const spark = sparks.find((s) => s.id === sparkId);
+      const canDelete =
+        comment.author_id === authUserId || (spark && isSparkAuthorOrCollab(spark, authUserId));
+      if (!canDelete) return;
+
+      const parsed = parseSparkCommentBody(comment.text);
+      setSparkCommentsBySpark((prev) => ({
+        ...prev,
+        [sparkId]: (prev[sparkId] || []).filter((c) => c.id !== comment.id),
+      }));
+
+      if (spark && !parsed.whisper && !parsed.restricted) {
+        const nextCount = Math.max(0, (spark.comments_count || 0) - 1);
+        setSparks((prev) =>
+          prev.map((s) => (s.id === sparkId ? { ...s, comments_count: nextCount } : s))
+        );
+        if (!isPreviewMode) {
+          await supabase.from('sparks').update({ comments_count: nextCount }).eq('id', sparkId);
+        }
+      }
+
+      if (!isPreviewMode) {
+        await supabase.from('spark_comments').delete().eq('id', comment.id);
+      }
+    },
+    [authUserId, isPreviewMode, sparks]
   );
 
   const toggleSparkCommentLike = useCallback(
@@ -3254,6 +3581,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         text: parsed.text,
         parentId: parsed.parentId,
         likes: nextLikes,
+        whisper: parsed.whisper,
+        restricted: parsed.restricted,
       });
 
       setSparkCommentsBySpark((prev) => ({
@@ -3621,6 +3950,180 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [currentUser, updateVaultSettings]
   );
+
+  const toggleMuteUser = useCallback(
+    async (targetUserId: string): Promise<boolean> => {
+      if (!currentUser || !targetUserId || targetUserId === currentUser.id) return false;
+      const existing = currentUser.vault_settings?.mutedUserIds || [];
+      const isMuted = existing.includes(targetUserId);
+      const next = isMuted
+        ? existing.filter((id) => id !== targetUserId)
+        : [...existing, targetUserId];
+      await updateVaultSettings({ mutedUserIds: next });
+      return !isMuted;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const toggleRestrictUser = useCallback(
+    async (targetUserId: string): Promise<boolean> => {
+      if (!currentUser || !targetUserId || targetUserId === currentUser.id) return false;
+      const existing = currentUser.vault_settings?.restrictedUserIds || [];
+      const isRestricted = existing.includes(targetUserId);
+      const next = isRestricted
+        ? existing.filter((id) => id !== targetUserId)
+        : [...existing, targetUserId];
+      await updateVaultSettings({ restrictedUserIds: next });
+      return !isRestricted;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const togglePinSpark = useCallback(
+    async (sparkId: string): Promise<'pinned' | 'unpinned' | 'limit'> => {
+      if (!currentUser || !sparkId) return 'unpinned';
+      const existing = currentUser.vault_settings?.pinnedSparkIds || [];
+      if (existing.includes(sparkId)) {
+        await updateVaultSettings({
+          pinnedSparkIds: existing.filter((id) => id !== sparkId),
+        });
+        return 'unpinned';
+      }
+      if (existing.length >= 3) {
+        return 'limit';
+      }
+      await updateVaultSettings({
+        pinnedSparkIds: [sparkId, ...existing],
+      });
+      return 'pinned';
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const toggleArchiveSpark = useCallback(
+    async (sparkId: string): Promise<boolean> => {
+      if (!currentUser || !sparkId) return false;
+      const vs = currentUser.vault_settings || {};
+      const existing = vs.archivedSparkIds || [];
+      const isArchived = existing.includes(sparkId);
+      const nextArchived = isArchived
+        ? existing.filter((id) => id !== sparkId)
+        : [sparkId, ...existing];
+      const nextPinned = isArchived
+        ? vs.pinnedSparkIds || []
+        : (vs.pinnedSparkIds || []).filter((id) => id !== sparkId);
+      await updateVaultSettings({
+        archivedSparkIds: nextArchived,
+        pinnedSparkIds: nextPinned,
+      });
+      return !isArchived;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const toggleHideFeedLikeCounts = useCallback(async () => {
+    if (!currentUser) return;
+    await updateVaultSettings({
+      hideFeedLikeCounts: !currentUser.vault_settings?.hideFeedLikeCounts,
+    });
+  }, [currentUser, updateVaultSettings]);
+
+  const saveSparkDraft = useCallback(
+    async (
+      draft: Omit<SparkDraft, 'id' | 'updatedAt'> & { id?: string }
+    ): Promise<SparkDraft | null> => {
+      if (!currentUser) return null;
+      const existing = currentUser.vault_settings?.sparkDrafts || [];
+      const entry: SparkDraft = {
+        ...draft,
+        id: draft.id || `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = [entry, ...existing.filter((d) => d.id !== entry.id)].slice(0, 15);
+      await updateVaultSettings({ sparkDrafts: next });
+      return entry;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const deleteSparkDraft = useCallback(
+    async (draftId: string) => {
+      if (!currentUser) return;
+      const existing = currentUser.vault_settings?.sparkDrafts || [];
+      await updateVaultSettings({
+        sparkDrafts: existing.filter((d) => d.id !== draftId),
+      });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const scheduleSpark = useCallback(
+    async (
+      item: Omit<ScheduledSpark, 'id' | 'createdAt'>
+    ): Promise<ScheduledSpark | null> => {
+      if (!currentUser) return null;
+      const existing = currentUser.vault_settings?.scheduledSparks || [];
+      const entry: ScheduledSpark = {
+        ...item,
+        id: `sched_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      const next = [...existing, entry]
+        .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime())
+        .slice(0, 15);
+      await updateVaultSettings({ scheduledSparks: next });
+      return entry;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const cancelScheduledSpark = useCallback(
+    async (id: string) => {
+      if (!currentUser) return;
+      const existing = currentUser.vault_settings?.scheduledSparks || [];
+      await updateVaultSettings({
+        scheduledSparks: existing.filter((s) => s.id !== id),
+      });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const publishScheduledSparkNow = useCallback(
+    async (id: string): Promise<SparkPost | null> => {
+      if (!currentUser) return null;
+      const existing = currentUser.vault_settings?.scheduledSparks || [];
+      const target = existing.find((s) => s.id === id);
+      if (!target) return null;
+      await updateVaultSettings({
+        scheduledSparks: existing.filter((s) => s.id !== id),
+      });
+      return createSpark({
+        imageUrl: target.imageUrl,
+        caption: target.caption,
+        location: target.location,
+        musicTrack: target.musicTrack || null,
+      });
+    },
+    [createSpark, currentUser, updateVaultSettings]
+  );
+
+  const loadArchivedBlinks = useCallback(async (): Promise<BlinkStory[]> => {
+    if (!authUserId) return [];
+    const nowIso = new Date().toISOString();
+    if (isPreviewMode || !isSupabaseConfigured) {
+      return blinks
+        .filter((b) => b.author_id === authUserId && new Date(b.expires_at) <= new Date())
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    }
+    const { data } = await supabase
+      .from('blinks')
+      .select(BLINK_METADATA_COLS)
+      .eq('author_id', authUserId)
+      .lte('expires_at', nowIso)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    return (data || []) as BlinkStory[];
+  }, [authUserId, blinks, isPreviewMode]);
 
   const saveBlinkToHighlight = useCallback(
     async (
@@ -4144,6 +4647,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return readOfflineCacheStats(authUserId);
   }, [authUserId, isPreviewMode]);
 
+  // Auto-publish any scheduled Sparks whose scheduledFor timestamp has passed
+  const publishingScheduledRef = useRef(false);
+  useEffect(() => {
+    if (!currentUser) return;
+    const checkDueSparks = async () => {
+      if (publishingScheduledRef.current) return;
+      const list = currentUserRef.current?.vault_settings?.scheduledSparks || [];
+      if (list.length === 0) return;
+      const nowMs = Date.now();
+      const due = list.filter((item) => new Date(item.scheduledFor).getTime() <= nowMs);
+      if (due.length === 0) return;
+
+      publishingScheduledRef.current = true;
+      try {
+        const remaining = list.filter((item) => new Date(item.scheduledFor).getTime() > nowMs);
+        await updateVaultSettings({ scheduledSparks: remaining });
+        for (const item of due) {
+          await createSpark({
+            imageUrl: item.imageUrl,
+            caption: item.caption,
+            location: item.location,
+            musicTrack: item.musicTrack || null,
+          });
+        }
+      } finally {
+        publishingScheduledRef.current = false;
+      }
+    };
+
+    void checkDueSparks();
+    const timer = window.setInterval(() => {
+      void checkDueSparks();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [createSpark, currentUser, updateVaultSettings]);
+
   const clearOfflineCache = useCallback(async () => {
     if (!authUserId) return;
     if (isPreviewMode) return;
@@ -4252,12 +4791,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         unfollowUser,
         respondFollowRequest,
         toggleBlockUser,
+        toggleMuteUser,
+        toggleRestrictUser,
         createSpark,
+        updateSparkControls,
+        deleteSpark,
+        togglePinSpark,
+        toggleArchiveSpark,
+        toggleHideFeedLikeCounts,
+        saveSparkDraft,
+        deleteSparkDraft,
+        scheduleSpark,
+        cancelScheduledSpark,
+        publishScheduledSparkNow,
+        loadArchivedBlinks,
+        respondSparkCollab,
         repostSpark,
         toggleSparkLike,
         voteSparkPoll,
         loadSparkComments,
         addSparkComment,
+        approveRestrictedComment,
+        deleteSparkComment,
         toggleSparkCommentLike,
         createBlink,
         markBlinkViewed,

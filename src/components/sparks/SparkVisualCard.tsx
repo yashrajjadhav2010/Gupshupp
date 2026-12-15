@@ -1,14 +1,27 @@
-import React, { useState } from 'react';
-import { BarChart3, Check, ListTree, MapPin, MessageSquareText, Repeat2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  BarChart3,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  ListTree,
+  MapPin,
+  MessageSquareText,
+  Repeat2,
+  Tag,
+  Users,
+} from 'lucide-react';
 import {
   formatSparkRelativeShort,
   formatSparkTweetTime,
   getSparkTheme,
   parseSparkContent,
+  SparkCollabMeta,
 } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
-import { SparkPost, UserProfile } from '../../types';
+import { SparkCarouselSlide, SparkPhotoTag, SparkPost, UserProfile } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -19,6 +32,7 @@ interface SparkVisualCardProps {
   onHashtagClick?: (tag: string) => void;
   currentUserId?: string;
   onVotePoll?: (spark: SparkPost, optionId: string) => void;
+  hideLikeCount?: boolean;
   variant?: 'feed' | 'lightbox' | 'tile';
   priority?: boolean;
 }
@@ -30,28 +44,251 @@ export function SparkVisualCard({
   onHashtagClick,
   currentUserId,
   onVotePoll,
+  hideLikeCount = false,
   variant = 'feed',
   priority = false,
 }: SparkVisualCardProps) {
   const [threadExpanded, setThreadExpanded] = useState(false);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [showPhotoTags, setShowPhotoTags] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const parsed = parseSparkContent(spark.image_url);
+  const acceptedCollab: SparkCollabMeta | null =
+    parsed.collab?.status === 'accepted' ? parsed.collab : null;
+
+  const renderTaggedOverlay = (tags: SparkPhotoTag[]) => {
+    if (!tags || tags.length === 0 || variant === 'tile') return null;
+    return (
+      <>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowPhotoTags((v) => !v);
+          }}
+          aria-label={showPhotoTags ? 'Hide tagged people' : 'View tagged people'}
+          className={`absolute left-3.5 ${
+            variant === 'lightbox' ? 'bottom-3' : 'top-16 md:top-4'
+          } z-20 px-2.5 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+            showPhotoTags
+              ? 'bg-fuchsia-600/85 border-fuchsia-300 text-white'
+              : 'bg-black/65 border-white/20 text-white hover:bg-black/80'
+          }`}
+        >
+          <Tag className="w-3 h-3" />
+          <span>{tags.length}</span>
+        </button>
+
+        {showPhotoTags &&
+          tags.map((tag) => (
+            <button
+              key={tag.userId}
+              type="button"
+              style={{ left: `${tag.x}%`, top: `${tag.y}%` }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onViewAuthor?.(tag.userId);
+              }}
+              className="absolute z-20 -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-xl bg-black/85 hover:bg-fuchsia-600 border border-white/25 text-white text-[11px] font-bold shadow-xl transition-colors whitespace-nowrap"
+            >
+              @{tag.handle}
+            </button>
+          ))}
+      </>
+    );
+  };
 
   if (parsed.kind === 'photo') {
     const width = variant === 'tile' ? 420 : variant === 'lightbox' ? 960 : 1080;
+    const tags = parsed.photoTags || [];
     return (
-      <img
-        src={optimizeCloudinaryUrl(parsed.imageUrl, { width })}
-        alt={spark.caption || 'Spark photo'}
-        loading={priority ? 'eager' : 'lazy'}
-        referrerPolicy="no-referrer"
-        className={
-          variant === 'tile'
-            ? 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'
-            : variant === 'lightbox'
-            ? 'w-full max-h-[54dvh] object-cover bg-black'
-            : 'w-full h-full object-cover'
-        }
-      />
+      <div className="relative w-full h-full">
+        <img
+          src={optimizeCloudinaryUrl(parsed.imageUrl, { width })}
+          alt={spark.caption || 'Spark photo'}
+          loading={priority ? 'eager' : 'lazy'}
+          referrerPolicy="no-referrer"
+          className={
+            variant === 'tile'
+              ? 'w-full h-full object-cover group-hover:scale-105 transition-transform duration-300'
+              : variant === 'lightbox'
+              ? 'w-full max-h-[54dvh] object-cover bg-black'
+              : 'w-full h-full object-cover'
+          }
+        />
+        {variant === 'tile' && acceptedCollab && (
+          <span
+            title={`Collab with @${acceptedCollab.handle}`}
+            className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-violet-300"
+          >
+            <Users className="w-3 h-3" />
+          </span>
+        )}
+        {variant === 'tile' && tags.length > 0 && (
+          <span
+            title={`${tags.length} tagged`}
+            className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md flex items-center gap-0.5 text-[10px] font-bold text-white"
+          >
+            <Tag className="w-2.5 h-2.5 text-fuchsia-300" />
+            <span>{tags.length}</span>
+          </span>
+        )}
+        {renderTaggedOverlay(tags)}
+      </div>
+    );
+  }
+
+  if (parsed.kind === 'carousel') {
+    const slides: SparkCarouselSlide[] = parsed.slides;
+    const width = variant === 'tile' ? 420 : variant === 'lightbox' ? 960 : 1080;
+    const safeIdx = Math.max(0, Math.min(slideIdx, slides.length - 1));
+    const currentSlide = slides[safeIdx] || slides[0];
+
+    if (variant === 'tile') {
+      return (
+        <div className="relative w-full h-full">
+          <img
+            src={optimizeCloudinaryUrl(slides[0]?.imageUrl, { width })}
+            alt={spark.caption || 'Spark album'}
+            loading={priority ? 'eager' : 'lazy'}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+          <span
+            title={`${slides.length} photos`}
+            className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[10px] font-bold text-white flex items-center gap-1"
+          >
+            <Layers className="w-3 h-3 text-fuchsia-300" />
+            <span>{slides.length}</span>
+          </span>
+          {acceptedCollab && (
+            <span
+              title={`Collab with @${acceptedCollab.handle}`}
+              className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-violet-300"
+            >
+              <Users className="w-3 h-3" />
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="relative w-full h-full overflow-hidden bg-black"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          if (!start) return;
+          const t = e.changedTouches[0];
+          if (!t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            if (dx < 0 && safeIdx < slides.length - 1) {
+              setSlideIdx(safeIdx + 1);
+              setShowPhotoTags(false);
+            } else if (dx > 0 && safeIdx > 0) {
+              setSlideIdx(safeIdx - 1);
+              setShowPhotoTags(false);
+            }
+          }
+        }}
+      >
+        <div
+          className="flex w-full h-full transition-transform duration-300 ease-out"
+          style={{ transform: `translateX(-${safeIdx * 100}%)` }}
+        >
+          {slides.map((slide, idx) => (
+            <div key={`${slide.imageUrl}_${idx}`} className="w-full h-full shrink-0">
+              <img
+                src={optimizeCloudinaryUrl(slide.imageUrl, { width })}
+                alt={spark.caption ? `${spark.caption} (${idx + 1})` : `Slide ${idx + 1}`}
+                loading={idx === 0 && priority ? 'eager' : 'lazy'}
+                referrerPolicy="no-referrer"
+                className={
+                  variant === 'lightbox'
+                    ? 'w-full h-[54dvh] max-h-[54dvh] object-cover bg-black'
+                    : 'w-full h-full object-cover'
+                }
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* Slide Counter */}
+        <div
+          className={`pointer-events-none absolute ${
+            variant === 'lightbox' ? 'top-3 right-3' : 'top-24 md:top-12 right-4'
+          } z-20 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-[11px] font-bold font-mono-num text-white flex items-center gap-1`}
+        >
+          <Layers className="w-3 h-3 text-fuchsia-300" />
+          <span>
+            {safeIdx + 1}/{slides.length}
+          </span>
+        </div>
+
+        {/* Tag People Overlay for Current Slide */}
+        {renderTaggedOverlay(currentSlide?.tags || [])}
+
+        {/* Prev / Next Navigation */}
+        {safeIdx > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSlideIdx(safeIdx - 1);
+              setShowPhotoTags(false);
+            }}
+            aria-label="Previous photo"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center active:scale-95 transition-all"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
+        {safeIdx < slides.length - 1 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSlideIdx(safeIdx + 1);
+              setShowPhotoTags(false);
+            }}
+            aria-label="Next photo"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-white flex items-center justify-center active:scale-95 transition-all"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        )}
+
+        {/* Dot Indicators */}
+        <div
+          className={`absolute left-1/2 -translate-x-1/2 ${
+            variant === 'lightbox' ? 'bottom-3' : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-3.5'
+          } z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md`}
+        >
+          {slides.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSlideIdx(idx);
+                setShowPhotoTags(false);
+              }}
+              aria-label={`Go to photo ${idx + 1}`}
+              className={`h-1.5 rounded-full transition-all ${
+                idx === safeIdx ? 'w-4 bg-fuchsia-400' : 'w-1.5 bg-white/45 hover:bg-white/75'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
     );
   }
 
@@ -109,14 +346,25 @@ export function SparkVisualCard({
           </span>
         </button>
 
-        {nested.kind === 'photo' && (
+        {(nested.kind === 'photo' || nested.kind === 'carousel') && (
           <div className="space-y-2">
-            <img
-              src={optimizeCloudinaryUrl(nested.imageUrl, { width: 720 })}
-              alt={repost.originalCaption || 'Quoted photo'}
-              referrerPolicy="no-referrer"
-              className="w-full max-h-56 object-cover rounded-lg border border-white/10"
-            />
+            <div className="relative">
+              <img
+                src={optimizeCloudinaryUrl(
+                  nested.kind === 'carousel' ? nested.slides[0]?.imageUrl : nested.imageUrl,
+                  { width: 720 }
+                )}
+                alt={repost.originalCaption || 'Quoted photo'}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-56 object-cover rounded-lg border border-white/10"
+              />
+              {nested.kind === 'carousel' && (
+                <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/70 text-[10px] font-bold text-white flex items-center gap-1">
+                  <Layers className="w-3 h-3 text-fuchsia-300" />
+                  <span>{nested.slides.length}</span>
+                </span>
+              )}
+            </div>
             {repost.originalCaption && (
               <p className="text-xs text-zinc-300 leading-relaxed break-words">
                 <MentionText
@@ -216,29 +464,78 @@ export function SparkVisualCard({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (author) onViewAuthor?.(author.id);
-            }}
-            className="flex items-center gap-3 text-left min-w-0 w-full group"
-          >
-            <img
-              src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
-              alt={author?.display_name || 'Author'}
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
-            />
+          <div className="flex items-center gap-3 text-left min-w-0 w-full">
+            <div className="flex items-center -space-x-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (author) onViewAuthor?.(author.id);
+                }}
+                className="relative z-10 rounded-full focus:outline-none"
+              >
+                <img
+                  src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+                  alt={author?.display_name || 'Author'}
+                  referrerPolicy="no-referrer"
+                  className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
+                />
+              </button>
+              {acceptedCollab && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewAuthor?.(acceptedCollab.userId);
+                  }}
+                  className="rounded-full focus:outline-none"
+                >
+                  <img
+                    src={
+                      acceptedCollab.avatarUrl ||
+                      getUserAvatarFallback(acceptedCollab.handle || 'u')
+                    }
+                    alt={acceptedCollab.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
+                  />
+                </button>
+              )}
+            </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1 min-w-0">
-                <span className="text-sm font-bold text-white group-hover:underline truncate">
+              <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (author) onViewAuthor?.(author.id);
+                  }}
+                  className="text-sm font-bold text-white hover:underline truncate"
+                >
                   {author?.display_name || 'GupShup User'}
-                </span>
+                </button>
                 <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
+                {acceptedCollab && (
+                  <>
+                    <span className="text-xs text-zinc-500 font-semibold">&amp;</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onViewAuthor?.(acceptedCollab.userId);
+                      }}
+                      className="text-sm font-bold text-fuchsia-200 hover:underline truncate"
+                    >
+                      {acceptedCollab.displayName}
+                    </button>
+                  </>
+                )}
               </div>
               <div className="text-xs text-zinc-400 truncate flex items-center gap-1.5">
-                <span className="truncate">@{author?.handle || 'user'}</span>
+                <span className="truncate">
+                  @{author?.handle || 'user'}
+                  {acceptedCollab ? ` & @${acceptedCollab.handle}` : ''}
+                </span>
                 {relativeTime && (
                   <>
                     <span className="text-zinc-600">·</span>
@@ -247,7 +544,7 @@ export function SparkVisualCard({
                 )}
               </div>
             </div>
-          </button>
+          </div>
 
           {quoteText && (
             <p className="text-[16px] leading-relaxed text-zinc-100 whitespace-pre-wrap break-words">
@@ -262,10 +559,12 @@ export function SparkVisualCard({
           {innerCard}
 
           <div className="pt-2 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
-            <span>
-              <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
-              {spark.likes.length === 1 ? 'Like' : 'Likes'}
-            </span>
+            {!hideLikeCount && (
+              <span>
+                <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
+                {spark.likes.length === 1 ? 'Like' : 'Likes'}
+              </span>
+            )}
             <span>
               <strong className="text-white font-bold font-mono-num">
                 {spark.comments_count}
@@ -320,7 +619,6 @@ export function SparkVisualCard({
       );
     }
 
-    // Feed variant: clean, authentic Twitter/X-style post layout
     const bodySizeClass =
       len > 260
         ? 'text-[15px] sm:text-base leading-relaxed'
@@ -331,30 +629,78 @@ export function SparkVisualCard({
     return (
       <div className="relative w-full h-full bg-[#08090f] flex items-center justify-center px-4 pr-16 sm:px-6 sm:pr-20 pt-20 pb-28 md:py-16 overflow-y-auto no-scrollbar">
         <div className="w-full rounded-2xl bg-[#0e1018] border border-white/[0.1] p-5 space-y-4 text-left shadow-xl">
-          {/* Tweet Author Header */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (author) onViewAuthor?.(author.id);
-            }}
-            className="flex items-center gap-3 text-left min-w-0 w-full group"
-          >
-            <img
-              src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
-              alt={author?.display_name || 'Author'}
-              referrerPolicy="no-referrer"
-              className="w-11 h-11 rounded-full object-cover border border-white/15 shrink-0"
-            />
+          <div className="flex items-center gap-3 text-left min-w-0 w-full">
+            <div className="flex items-center -space-x-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (author) onViewAuthor?.(author.id);
+                }}
+                className="relative z-10 rounded-full focus:outline-none"
+              >
+                <img
+                  src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+                  alt={author?.display_name || 'Author'}
+                  referrerPolicy="no-referrer"
+                  className="w-11 h-11 rounded-full object-cover border-2 border-[#0e1018]"
+                />
+              </button>
+              {acceptedCollab && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewAuthor?.(acceptedCollab.userId);
+                  }}
+                  className="rounded-full focus:outline-none"
+                >
+                  <img
+                    src={
+                      acceptedCollab.avatarUrl ||
+                      getUserAvatarFallback(acceptedCollab.handle || 'u')
+                    }
+                    alt={acceptedCollab.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 rounded-full object-cover border-2 border-[#0e1018]"
+                  />
+                </button>
+              )}
+            </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1 min-w-0">
-                <span className="text-sm font-bold text-white group-hover:underline truncate">
+              <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (author) onViewAuthor?.(author.id);
+                  }}
+                  className="text-sm font-bold text-white hover:underline truncate"
+                >
                   {author?.display_name || 'GupShup User'}
-                </span>
+                </button>
                 <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
+                {acceptedCollab && (
+                  <>
+                    <span className="text-xs text-zinc-500 font-semibold">&amp;</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onViewAuthor?.(acceptedCollab.userId);
+                      }}
+                      className="text-sm font-bold text-fuchsia-200 hover:underline truncate"
+                    >
+                      {acceptedCollab.displayName}
+                    </button>
+                  </>
+                )}
               </div>
               <div className="text-xs text-zinc-400 truncate flex items-center gap-1.5">
-                <span className="truncate">@{author?.handle || 'user'}</span>
+                <span className="truncate">
+                  @{author?.handle || 'user'}
+                  {acceptedCollab ? ` & @${acceptedCollab.handle}` : ''}
+                </span>
                 {relativeTime && (
                   <>
                     <span className="text-zinc-600">·</span>
@@ -363,9 +709,8 @@ export function SparkVisualCard({
                 )}
               </div>
             </div>
-          </button>
+          </div>
 
-          {/* Main Tweet Body */}
           <p
             className={`${bodySizeClass} text-zinc-100 font-normal whitespace-pre-wrap break-words`}
           >
@@ -376,7 +721,6 @@ export function SparkVisualCard({
             />
           </p>
 
-          {/* Optional Location & Timestamp Meta */}
           <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
             {exactTime && <span className="font-mono-num">{exactTime}</span>}
             {spark.location && (
@@ -390,14 +734,15 @@ export function SparkVisualCard({
             )}
           </div>
 
-          {/* Twitter-style Engagement Summary */}
           <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
-            <span>
-              <strong className="text-white font-bold font-mono-num">
-                {spark.likes.length}
-              </strong>{' '}
-              {spark.likes.length === 1 ? 'Like' : 'Likes'}
-            </span>
+            {!hideLikeCount && (
+              <span>
+                <strong className="text-white font-bold font-mono-num">
+                  {spark.likes.length}
+                </strong>{' '}
+                {spark.likes.length === 1 ? 'Like' : 'Likes'}
+              </span>
+            )}
             <span>
               <strong className="text-white font-bold font-mono-num">
                 {spark.comments_count}
@@ -504,29 +849,78 @@ export function SparkVisualCard({
       <div className="relative w-full h-full bg-[#08090f] flex items-center justify-center px-4 pr-16 sm:px-6 sm:pr-20 pt-20 pb-28 md:py-16 overflow-y-auto no-scrollbar">
         <div className="w-full max-h-full overflow-y-auto no-scrollbar rounded-2xl bg-[#0e1018] border border-white/[0.1] p-5 space-y-4 text-left shadow-xl">
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (author) onViewAuthor?.(author.id);
-              }}
-              className="flex items-center gap-3 text-left min-w-0 flex-1 group"
-            >
-              <img
-                src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
-                alt={author?.display_name || 'Author'}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
-              />
+            <div className="flex items-center gap-3 text-left min-w-0 flex-1">
+              <div className="flex items-center -space-x-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (author) onViewAuthor?.(author.id);
+                  }}
+                  className="relative z-10 rounded-full focus:outline-none"
+                >
+                  <img
+                    src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
+                    alt={author?.display_name || 'Author'}
+                    referrerPolicy="no-referrer"
+                    className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
+                  />
+                </button>
+                {acceptedCollab && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onViewAuthor?.(acceptedCollab.userId);
+                    }}
+                    className="rounded-full focus:outline-none"
+                  >
+                    <img
+                      src={
+                        acceptedCollab.avatarUrl ||
+                        getUserAvatarFallback(acceptedCollab.handle || 'u')
+                      }
+                      alt={acceptedCollab.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
+                    />
+                  </button>
+                )}
+              </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="text-sm font-bold text-white group-hover:underline truncate">
+                <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (author) onViewAuthor?.(author.id);
+                    }}
+                    className="text-sm font-bold text-white hover:underline truncate"
+                  >
                     {author?.display_name || 'GupShup User'}
-                  </span>
+                  </button>
                   <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
+                  {acceptedCollab && (
+                    <>
+                      <span className="text-xs text-zinc-500 font-semibold">&amp;</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onViewAuthor?.(acceptedCollab.userId);
+                        }}
+                        className="text-sm font-bold text-fuchsia-200 hover:underline truncate"
+                      >
+                        {acceptedCollab.displayName}
+                      </button>
+                    </>
+                  )}
                 </div>
                 <div className="text-xs text-zinc-400 truncate flex items-center gap-1.5">
-                  <span className="truncate">@{author?.handle || 'user'}</span>
+                  <span className="truncate">
+                    @{author?.handle || 'user'}
+                    {acceptedCollab ? ` & @${acceptedCollab.handle}` : ''}
+                  </span>
                   {relativeTime && (
                     <>
                       <span className="text-zinc-600">·</span>
@@ -535,7 +929,7 @@ export function SparkVisualCard({
                   )}
                 </div>
               </div>
-            </button>
+            </div>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 text-[11px] font-bold text-fuchsia-300 shrink-0">
               <ListTree className="w-3 h-3" />
               <span>{items.length}</span>
@@ -545,10 +939,12 @@ export function SparkVisualCard({
           {threadBody}
 
           <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
-            <span>
-              <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
-              {spark.likes.length === 1 ? 'Like' : 'Likes'}
-            </span>
+            {!hideLikeCount && (
+              <span>
+                <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
+                {spark.likes.length === 1 ? 'Like' : 'Likes'}
+              </span>
+            )}
             <span>
               <strong className="text-white font-bold font-mono-num">
                 {spark.comments_count}

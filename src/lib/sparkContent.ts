@@ -1,4 +1,10 @@
-import { PollData, SparkPost } from '../types';
+import {
+  PollData,
+  SparkCarouselSlide,
+  SparkCommentPolicy,
+  SparkPhotoTag,
+  SparkPost,
+} from '../types';
 
 export const SPARK_PAYLOAD_PREFIX = 'gupshup:spark:v1:';
 
@@ -71,6 +77,20 @@ export const SPARK_THEMES: SparkTheme[] = [
   },
 ];
 
+export interface SparkCollabMeta {
+  userId: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string;
+  status: 'pending' | 'accepted';
+}
+
+export interface SparkControlsMeta {
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
+}
+
 export interface RepostedSparkSnapshot {
   originalSparkId: string;
   originalAuthorId: string;
@@ -86,28 +106,51 @@ export type ParsedSparkContent =
   | {
       kind: 'photo';
       imageUrl: string;
+      photoTags?: SparkPhotoTag[];
+      collab?: SparkCollabMeta | null;
+      hideLikes?: boolean;
+      commentPolicy?: SparkCommentPolicy;
+    }
+  | {
+      kind: 'carousel';
+      slides: SparkCarouselSlide[];
+      collab?: SparkCollabMeta | null;
+      hideLikes?: boolean;
+      commentPolicy?: SparkCommentPolicy;
     }
   | {
       kind: 'text';
       text: string;
       themeId: string;
       fontStyle: SparkFontStyle;
+      collab?: SparkCollabMeta | null;
+      hideLikes?: boolean;
+      commentPolicy?: SparkCommentPolicy;
     }
   | {
       kind: 'poll';
       poll: PollData;
       themeId: string;
+      collab?: SparkCollabMeta | null;
+      hideLikes?: boolean;
+      commentPolicy?: SparkCommentPolicy;
     }
   | {
       kind: 'repost';
       quoteText: string;
       themeId: string;
       repost: RepostedSparkSnapshot;
+      collab?: SparkCollabMeta | null;
+      hideLikes?: boolean;
+      commentPolicy?: SparkCommentPolicy;
     }
   | {
       kind: 'thread';
       items: SparkThreadItem[];
       themeId: string;
+      collab?: SparkCollabMeta | null;
+      hideLikes?: boolean;
+      commentPolicy?: SparkCommentPolicy;
     };
 
 export function getSparkTheme(themeId?: string): SparkTheme {
@@ -127,27 +170,139 @@ export function getSparkFontClass(fontStyle?: SparkFontStyle): string {
   }
 }
 
+function sanitizeCollab(raw: any): SparkCollabMeta | null {
+  if (!raw || typeof raw !== 'object' || typeof raw.userId !== 'string' || !raw.userId.trim()) {
+    return null;
+  }
+  return {
+    userId: String(raw.userId),
+    handle: String(raw.handle || 'user'),
+    displayName: String(raw.displayName || 'Co-Author'),
+    avatarUrl: String(raw.avatarUrl || ''),
+    status: raw.status === 'accepted' ? 'accepted' : 'pending',
+  };
+}
+
+function sanitizePhotoTags(raw: any): SparkPhotoTag[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SparkPhotoTag[] = [];
+  for (const t of raw) {
+    if (!t || typeof t !== 'object' || typeof t.userId !== 'string' || !t.userId.trim()) continue;
+    if (seen.has(t.userId)) continue;
+    seen.add(t.userId);
+    out.push({
+      userId: String(t.userId),
+      handle: String(t.handle || 'user'),
+      displayName: String(t.displayName || 'User'),
+      x: Math.max(8, Math.min(92, Number(t.x) || 50)),
+      y: Math.max(10, Math.min(90, Number(t.y) || 50)),
+    });
+  }
+  return out.slice(0, 12);
+}
+
+function sanitizeCommentPolicy(raw: any): SparkCommentPolicy {
+  if (raw === 'followers' || raw === 'off') return raw;
+  return 'everyone';
+}
+
+function buildMetaFields(payload: SparkControlsMeta): Record<string, any> {
+  return {
+    ...(payload.collab ? { collab: payload.collab } : {}),
+    ...(payload.hideLikes ? { hideLikes: true } : {}),
+    ...(payload.commentPolicy && payload.commentPolicy !== 'everyone'
+      ? { commentPolicy: payload.commentPolicy }
+      : {}),
+  };
+}
+
+export function encodeSparkPhotoPayload(payload: {
+  imageUrl: string;
+  photoTags?: SparkPhotoTag[];
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
+}): string {
+  const tags = sanitizePhotoTags(payload.photoTags);
+  const hasMeta =
+    Boolean(payload.collab) ||
+    tags.length > 0 ||
+    Boolean(payload.hideLikes) ||
+    (payload.commentPolicy && payload.commentPolicy !== 'everyone');
+
+  if (!hasMeta) return payload.imageUrl;
+  return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
+    kind: 'photo',
+    imageUrl: payload.imageUrl,
+    ...(tags.length > 0 ? { photoTags: tags } : {}),
+    ...buildMetaFields(payload),
+  })}`;
+}
+
+export function encodeSparkCarouselPayload(payload: {
+  slides: SparkCarouselSlide[];
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
+}): string {
+  const cleanedSlides = payload.slides
+    .filter((s) => typeof s.imageUrl === 'string' && s.imageUrl.trim().length > 0)
+    .slice(0, 10)
+    .map((s) => {
+      const tags = sanitizePhotoTags(s.tags);
+      return {
+        imageUrl: s.imageUrl,
+        ...(tags.length > 0 ? { tags } : {}),
+      };
+    });
+
+  if (cleanedSlides.length === 1) {
+    return encodeSparkPhotoPayload({
+      imageUrl: cleanedSlides[0].imageUrl,
+      photoTags: cleanedSlides[0].tags,
+      collab: payload.collab,
+      hideLikes: payload.hideLikes,
+      commentPolicy: payload.commentPolicy,
+    });
+  }
+
+  return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
+    kind: 'carousel',
+    slides: cleanedSlides,
+    ...buildMetaFields(payload),
+  })}`;
+}
+
 export function encodeSparkTextPayload(payload: {
   text: string;
   themeId: string;
   fontStyle: SparkFontStyle;
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
 }): string {
   return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
     kind: 'text',
     text: payload.text.trim(),
     themeId: payload.themeId,
     fontStyle: payload.fontStyle,
+    ...buildMetaFields(payload),
   })}`;
 }
 
 export function encodeSparkPollPayload(payload: {
   poll: PollData;
   themeId: string;
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
 }): string {
   return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
     kind: 'poll',
     poll: payload.poll,
     themeId: payload.themeId,
+    ...buildMetaFields(payload),
   })}`;
 }
 
@@ -155,18 +310,25 @@ export function encodeSparkRepostPayload(payload: {
   quoteText?: string;
   repost: RepostedSparkSnapshot;
   themeId?: string;
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
 }): string {
   return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
     kind: 'repost',
     quoteText: (payload.quoteText || '').trim(),
     themeId: payload.themeId || 'obsidian-slate',
     repost: payload.repost,
+    ...buildMetaFields(payload),
   })}`;
 }
 
 export function encodeSparkThreadPayload(payload: {
   items: SparkThreadItem[];
   themeId?: string;
+  collab?: SparkCollabMeta | null;
+  hideLikes?: boolean;
+  commentPolicy?: SparkCommentPolicy;
 }): string {
   const cleaned = payload.items
     .map((item, idx) => ({
@@ -179,19 +341,53 @@ export function encodeSparkThreadPayload(payload: {
     kind: 'thread',
     themeId: payload.themeId || 'obsidian-slate',
     items: cleaned,
+    ...buildMetaFields(payload),
   })}`;
 }
 
 export function isStructuredSparkUrl(imageUrl?: string | null): boolean {
-  return Boolean(imageUrl && imageUrl.startsWith(SPARK_PAYLOAD_PREFIX));
+  if (!imageUrl || !imageUrl.startsWith(SPARK_PAYLOAD_PREFIX)) return false;
+  const k = parseSparkContent(imageUrl).kind;
+  return k !== 'photo' && k !== 'carousel';
 }
 
 export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent {
   if (!imageUrl || !imageUrl.startsWith(SPARK_PAYLOAD_PREFIX)) {
-    return { kind: 'photo', imageUrl: imageUrl || '' };
+    return { kind: 'photo', imageUrl: imageUrl || '', photoTags: [], collab: null };
   }
   try {
     const raw = JSON.parse(imageUrl.slice(SPARK_PAYLOAD_PREFIX.length)) as Record<string, any>;
+    const collab = sanitizeCollab(raw?.collab);
+    const hideLikes = Boolean(raw?.hideLikes);
+    const commentPolicy = sanitizeCommentPolicy(raw?.commentPolicy);
+
+    if (raw?.kind === 'photo' && typeof raw.imageUrl === 'string') {
+      return {
+        kind: 'photo',
+        imageUrl: raw.imageUrl,
+        photoTags: sanitizePhotoTags(raw.photoTags),
+        collab,
+        hideLikes,
+        commentPolicy,
+      };
+    }
+    if (raw?.kind === 'carousel' && Array.isArray(raw.slides) && raw.slides.length > 0) {
+      const slides: SparkCarouselSlide[] = raw.slides
+        .filter((s: any) => s && typeof s.imageUrl === 'string' && s.imageUrl.trim())
+        .map((s: any) => ({
+          imageUrl: String(s.imageUrl),
+          tags: sanitizePhotoTags(s.tags),
+        }));
+      if (slides.length > 0) {
+        return {
+          kind: 'carousel',
+          slides,
+          collab,
+          hideLikes,
+          commentPolicy,
+        };
+      }
+    }
     if (raw?.kind === 'text' && typeof raw.text === 'string') {
       const fontStyle: SparkFontStyle =
         raw.fontStyle === 'serif' ||
@@ -205,6 +401,9 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         text: raw.text,
         themeId: typeof raw.themeId === 'string' ? raw.themeId : SPARK_THEMES[0].id,
         fontStyle,
+        collab,
+        hideLikes,
+        commentPolicy,
       };
     }
     if (raw?.kind === 'poll' && raw.poll && Array.isArray(raw.poll.options)) {
@@ -221,6 +420,9 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         kind: 'poll',
         poll,
         themeId: typeof raw.themeId === 'string' ? raw.themeId : SPARK_THEMES[0].id,
+        collab,
+        hideLikes,
+        commentPolicy,
       };
     }
     if (raw?.kind === 'repost' && raw.repost && typeof raw.repost.originalSparkId === 'string') {
@@ -229,6 +431,9 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         kind: 'repost',
         quoteText: typeof raw.quoteText === 'string' ? raw.quoteText : '',
         themeId: typeof raw.themeId === 'string' ? raw.themeId : 'obsidian-slate',
+        collab,
+        hideLikes,
+        commentPolicy,
         repost: {
           originalSparkId: String(r.originalSparkId),
           originalAuthorId: String(r.originalAuthorId || ''),
@@ -254,13 +459,140 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
           kind: 'thread',
           items,
           themeId: typeof raw.themeId === 'string' ? raw.themeId : 'obsidian-slate',
+          collab,
+          hideLikes,
+          commentPolicy,
         };
       }
     }
   } catch {
     // Fall back safely to photo
   }
-  return { kind: 'photo', imageUrl };
+  return { kind: 'photo', imageUrl, photoTags: [], collab: null };
+}
+
+export function getSparkCollab(spark: Pick<SparkPost, 'image_url'>): SparkCollabMeta | null {
+  return parseSparkContent(spark.image_url).collab || null;
+}
+
+export function getSparkPhotoTags(spark: Pick<SparkPost, 'image_url'>): SparkPhotoTag[] {
+  const parsed = parseSparkContent(spark.image_url);
+  if (parsed.kind === 'photo') return parsed.photoTags || [];
+  if (parsed.kind === 'carousel') {
+    const map = new Map<string, SparkPhotoTag>();
+    for (const slide of parsed.slides) {
+      for (const tag of slide.tags || []) {
+        if (!map.has(tag.userId)) map.set(tag.userId, tag);
+      }
+    }
+    return Array.from(map.values());
+  }
+  return [];
+}
+
+export function getSparkPrimaryImageUrl(imageUrl?: string | null): string | null {
+  const parsed = parseSparkContent(imageUrl);
+  if (parsed.kind === 'photo') return parsed.imageUrl || null;
+  if (parsed.kind === 'carousel') return parsed.slides[0]?.imageUrl || null;
+  if (parsed.kind === 'thread') return parsed.items.find((i) => i.imageUrl)?.imageUrl || null;
+  return null;
+}
+
+export function getSparkCommentPolicy(spark: Pick<SparkPost, 'image_url'>): SparkCommentPolicy {
+  return parseSparkContent(spark.image_url).commentPolicy || 'everyone';
+}
+
+export function isSparkLikeCountHidden(
+  spark: Pick<SparkPost, 'image_url'>,
+  viewerHideAll?: boolean
+): boolean {
+  return Boolean(viewerHideAll || parseSparkContent(spark.image_url).hideLikes);
+}
+
+export function isSparkAuthorOrCollab(
+  spark: Pick<SparkPost, 'author_id' | 'image_url'>,
+  userId?: string | null
+): boolean {
+  if (!userId) return false;
+  if (spark.author_id === userId) return true;
+  const collab = getSparkCollab(spark);
+  return Boolean(collab && collab.userId === userId && collab.status === 'accepted');
+}
+
+export function updateSparkControlsInImageUrl(
+  imageUrl: string,
+  patch: {
+    collab?: SparkCollabMeta | null;
+    hideLikes?: boolean;
+    commentPolicy?: SparkCommentPolicy;
+  }
+): string {
+  const parsed = parseSparkContent(imageUrl);
+  const nextCollab = patch.collab !== undefined ? patch.collab : parsed.collab || null;
+  const nextHideLikes = patch.hideLikes !== undefined ? patch.hideLikes : Boolean(parsed.hideLikes);
+  const nextPolicy =
+    patch.commentPolicy !== undefined ? patch.commentPolicy : parsed.commentPolicy || 'everyone';
+
+  if (parsed.kind === 'photo') {
+    return encodeSparkPhotoPayload({
+      imageUrl: parsed.imageUrl,
+      photoTags: parsed.photoTags,
+      collab: nextCollab,
+      hideLikes: nextHideLikes,
+      commentPolicy: nextPolicy,
+    });
+  }
+  if (parsed.kind === 'carousel') {
+    return encodeSparkCarouselPayload({
+      slides: parsed.slides,
+      collab: nextCollab,
+      hideLikes: nextHideLikes,
+      commentPolicy: nextPolicy,
+    });
+  }
+  if (parsed.kind === 'text') {
+    return encodeSparkTextPayload({
+      text: parsed.text,
+      themeId: parsed.themeId,
+      fontStyle: parsed.fontStyle,
+      collab: nextCollab,
+      hideLikes: nextHideLikes,
+      commentPolicy: nextPolicy,
+    });
+  }
+  if (parsed.kind === 'poll') {
+    return encodeSparkPollPayload({
+      poll: parsed.poll,
+      themeId: parsed.themeId,
+      collab: nextCollab,
+      hideLikes: nextHideLikes,
+      commentPolicy: nextPolicy,
+    });
+  }
+  if (parsed.kind === 'thread') {
+    return encodeSparkThreadPayload({
+      items: parsed.items,
+      themeId: parsed.themeId,
+      collab: nextCollab,
+      hideLikes: nextHideLikes,
+      commentPolicy: nextPolicy,
+    });
+  }
+  return encodeSparkRepostPayload({
+    quoteText: parsed.quoteText,
+    repost: parsed.repost,
+    themeId: parsed.themeId,
+    collab: nextCollab,
+    hideLikes: nextHideLikes,
+    commentPolicy: nextPolicy,
+  });
+}
+
+export function updateSparkCollabInImageUrl(
+  imageUrl: string,
+  nextCollab: SparkCollabMeta | null
+): string {
+  return updateSparkControlsInImageUrl(imageUrl, { collab: nextCollab });
 }
 
 export function toggleSparkPollVote(
@@ -298,6 +630,9 @@ export function getSparkSummaryText(spark: Pick<SparkPost, 'image_url' | 'captio
   if (parsed.kind === 'thread') {
     const first = parsed.items[0]?.text || 'Spark Thread';
     return `${first}${parsed.items.length > 1 ? ` (1/${parsed.items.length})` : ''}`;
+  }
+  if (parsed.kind === 'carousel') {
+    return spark.caption || `Photo album (${parsed.slides.length} photos)`;
   }
   if (parsed.kind === 'repost') {
     if (parsed.quoteText) return parsed.quoteText;

@@ -39,7 +39,7 @@ import {
 } from './ReactionBubbleEffects';
 import { parseChatAmaBox } from '../../lib/ama';
 import { YouTubeLookupResult } from '../../lib/musicJam';
-import { getSparkTheme, isStructuredSparkUrl } from '../../lib/sparkContent';
+import { getSparkTheme, isStructuredSparkUrl, parseSparkContent } from '../../lib/sparkContent';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface MessageBubbleProps {
@@ -574,6 +574,12 @@ export function MessageBubble({
                   <span>
                     {message.media_meta?.sparkKind === 'poll'
                       ? 'Shared a Poll'
+                      : message.media_meta?.sparkKind === 'carousel'
+                      ? `Shared an Album${
+                          message.media_meta?.slideCount
+                            ? ` (${message.media_meta.slideCount} photos)`
+                            : ''
+                        }`
                       : message.media_meta?.sparkKind === 'thread'
                       ? `Shared a Thread${
                           message.media_meta?.threadCount
@@ -588,7 +594,14 @@ export function MessageBubble({
                 {message.media_url && !isStructuredSparkUrl(message.media_url) ? (
                   <>
                     <img
-                      src={message.media_url}
+                      src={
+                        (() => {
+                          const p = parseSparkContent(message.media_url);
+                          if (p.kind === 'photo') return p.imageUrl;
+                          if (p.kind === 'carousel') return p.slides[0]?.imageUrl || message.media_url;
+                          return message.media_url;
+                        })()
+                      }
                       alt="Shared Spark"
                       referrerPolicy="no-referrer"
                       className="w-full h-36 object-cover rounded-xl"

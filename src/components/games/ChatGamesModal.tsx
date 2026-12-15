@@ -1,46 +1,40 @@
-import React from 'react';
-import { Gamepad2, X } from 'lucide-react';
-import { GameType } from '../../types';
+import React, { useState } from 'react';
+import { Bot, Gamepad2, Users, X } from 'lucide-react';
+import { GAME_CATALOG } from '../../lib/gameEngine';
+import { GameType, GameVariant } from '../../types';
 
 interface ChatGamesModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectGame: (type: GameType) => void;
+  onSelectGame: (
+    type: GameType,
+    options?: { variant?: GameVariant; vsBot?: boolean; botDifficulty?: 'casual' | 'pro' }
+  ) => void;
 }
 
 export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModalProps) {
+  const [category, setCategory] = useState<'all' | 'strategy' | 'brain' | 'party'>('all');
+  const [vsBot, setVsBot] = useState(false);
+  const [botDifficulty, setBotDifficulty] = useState<'casual' | 'pro'>('pro');
+  const [selectedVariants, setSelectedVariants] = useState<Partial<Record<GameType, GameVariant>>>({
+    xo: 'infinite',
+    rps: 'bo3',
+  });
+
   if (!isOpen) return null;
 
-  const games: { id: GameType; title: string; desc: string; emoji: string; accent: string }[] = [
-    {
-      id: 'xo',
-      title: 'Tic-Tac-Toe (XO)',
-      desc: 'Classic 3×3 turn-based showdown',
-      emoji: '❌⭕',
-      accent: 'from-violet-600/25 to-fuchsia-600/25 border-violet-500/30',
-    },
-    {
-      id: 'connect4',
-      title: 'Connect 4',
-      desc: 'Drop discs & line up 4 in a row',
-      emoji: '🔴🟡',
-      accent: 'from-rose-600/25 to-amber-500/25 border-rose-500/30',
-    },
-    {
-      id: 'ludo',
-      title: 'Ludo Dice Dash',
-      desc: 'Roll the dice & race to tile 20 first',
-      emoji: '🎲',
-      accent: 'from-emerald-600/25 to-cyan-600/25 border-emerald-500/30',
-    },
-    {
-      id: 'rps',
-      title: 'Rock Paper Scissors',
-      desc: 'Best of 3 secret pick duel',
-      emoji: '🪨📄✂️',
-      accent: 'from-sky-600/25 to-indigo-600/25 border-sky-500/30',
-    },
-  ];
+  const filteredGames =
+    category === 'all' ? GAME_CATALOG : GAME_CATALOG.filter((g) => g.category === category);
+
+  const handleLaunch = (gameId: GameType, defaultVariant?: GameVariant) => {
+    const variant = selectedVariants[gameId] || defaultVariant;
+    onSelectGame(gameId, {
+      variant,
+      vsBot,
+      botDifficulty,
+    });
+    onClose();
+  };
 
   return (
     <div
@@ -49,13 +43,13 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-4 shadow-2xl max-h-[85dvh] overflow-y-auto"
+        className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-3.5 shadow-2xl max-h-[88dvh] flex flex-col"
       >
-        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
-        <div className="flex items-center justify-between pb-3 border-b border-white/10">
+        <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto shrink-0" />
+        <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Gamepad2 className="w-4 h-4 text-fuchsia-400" />
-            <span>Launch In-Chat Mini-Game</span>
+            <span>GupShup Game Lounge</span>
           </div>
           <button
             type="button"
@@ -67,24 +61,140 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5">
-          {games.map((g) => (
+        {/* Opponent Mode Switcher: Challenge Friend vs Solo Bot */}
+        <div className="space-y-2 shrink-0">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0a0c12] border border-white/10">
             <button
-              key={g.id}
               type="button"
-              onClick={() => {
-                onSelectGame(g.id);
-                onClose();
-              }}
-              className={`min-h-[68px] p-4 rounded-2xl bg-gradient-to-r ${g.accent} border active:scale-[0.98] sm:hover:scale-[1.01] transition-transform text-left flex items-center gap-4`}
+              onClick={() => setVsBot(false)}
+              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                !vsBot
+                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              <div className="text-3xl shrink-0">{g.emoji}</div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-white">{g.title}</div>
-                <div className="text-xs text-zinc-300 mt-0.5">{g.desc}</div>
+              <Users className="w-3.5 h-3.5" />
+              <span>Challenge Friend</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setVsBot(true)}
+              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                vsBot
+                  ? 'bg-gradient-to-r from-emerald-600 to-cyan-600 text-white shadow'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span>Solo vs Bot</span>
+            </button>
+          </div>
+
+          {vsBot && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+              <span className="text-[11px] font-semibold text-emerald-200">
+                Bot Difficulty
+              </span>
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-black/35 border border-white/10">
+                {(['casual', 'pro'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setBotDifficulty(lvl)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold capitalize transition-colors ${
+                      botDifficulty === lvl
+                        ? 'bg-emerald-500 text-black'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0a0c12] border border-white/10 shrink-0">
+          {(
+            [
+              { id: 'all', label: `All (${GAME_CATALOG.length})` },
+              { id: 'strategy', label: 'Strategy' },
+              { id: 'brain', label: 'Brain' },
+              { id: 'party', label: 'Party' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategory(tab.id)}
+              className={`min-h-[34px] rounded-lg text-[11px] font-bold transition-colors ${
+                category === tab.id
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {tab.label}
             </button>
           ))}
+        </div>
+
+        {/* Game Cards List */}
+        <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+          {filteredGames.map((g) => {
+            const activeVariant =
+              selectedVariants[g.id] || g.variants?.[0]?.id;
+
+            return (
+              <div
+                key={g.id}
+                className={`p-3.5 rounded-2xl bg-gradient-to-r ${g.accent} border space-y-2.5 transition-all`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="text-2xl sm:text-3xl shrink-0">{g.emoji}</div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{g.title}</div>
+                      <div className="text-[11px] text-zinc-300 leading-snug">{g.desc}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleLaunch(g.id, g.variants?.[0]?.id)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-extrabold shrink-0 active:scale-95 transition-all"
+                  >
+                    Play
+                  </button>
+                </div>
+
+                {g.variants && g.variants.length > 0 && (
+                  <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
+                    {g.variants.map((v) => {
+                      const picked = activeVariant === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedVariants((prev) => ({ ...prev, [g.id]: v.id }))
+                          }
+                          title={v.hint}
+                          className={`flex-1 min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                            picked
+                              ? 'bg-black/55 border border-white/40 text-white'
+                              : 'bg-black/25 border border-white/10 text-zinc-300 hover:text-white'
+                          }`}
+                        >
+                          {v.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

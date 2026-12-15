@@ -1672,7 +1672,7 @@ export function ChatArea({
       <ChatGamesModal
         isOpen={showGamesModal}
         onClose={() => setShowGamesModal(false)}
-        onSelectGame={(type) => startInChatGame(chat.id, type)}
+        onSelectGame={(type, opts) => startInChatGame(chat.id, type, opts)}
       />
 
       <GameArenaModal

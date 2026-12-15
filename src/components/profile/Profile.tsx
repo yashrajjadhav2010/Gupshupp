@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Archive,
   BarChart3,
   Bookmark,
-  Check,
-  Copy,
   Edit3,
   ExternalLink,
+  Eye,
   EyeOff,
   FolderPlus,
   Grid3X3,
@@ -15,14 +15,17 @@ import {
   MapPin,
   Menu,
   MessageCircle,
+  MessageSquareOff,
   Music2,
   Pause,
+  Pin,
   Play,
   QrCode,
   Repeat2,
   Share2,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   UserMinus,
   X,
@@ -31,7 +34,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
-import { SparkPost } from '../../types';
+import { SparkCommentPolicy, SparkPost } from '../../types';
 import { CloseFriendsModal } from '../blinks/CloseFriendsModal';
 import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
@@ -47,9 +50,18 @@ import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
 import { SaveToCollectionModal } from '../sparks/SaveToCollectionModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
+import {
+  getSparkCollab,
+  getSparkCommentPolicy,
+  getSparkPhotoTags,
+  isSparkAuthorOrCollab,
+  isSparkLikeCountHidden,
+} from '../../lib/sparkContent';
 import { DEFAULT_AMA_PROMPT, parseAmaNotification } from '../../lib/ama';
 import { AmaInboxModal } from './AmaInboxModal';
+import { ArchiveModal } from './ArchiveModal';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
+import { QRCodeCardModal } from './QRCodeCardModal';
 import { SettingsModal } from './SettingsModal';
 import { VibeRecapModal } from './VibeRecapModal';
 
@@ -89,12 +101,17 @@ export function Profile({
     savedCollections,
     createSparkCollection,
     deleteSparkCollection,
+    togglePinSpark,
+    toggleArchiveSpark,
+    updateSparkControls,
+    deleteSpark,
   } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
   const [followModalType, setFollowModalType] = useState<'followers' | 'following' | null>(null);
   const [confirmUnfollowId, setConfirmUnfollowId] = useState<string | null>(null);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showArchive, setShowArchive] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCloseFriends, setShowCloseFriends] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
@@ -103,12 +120,13 @@ export function Profile({
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
   const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [profileTab, setProfileTab] = useState<'sparks' | 'saved'>('sparks');
+  const [profileTab, setProfileTab] = useState<'sparks' | 'tagged' | 'saved'>('sparks');
   const [activeCollectionId, setActiveCollectionId] = useState<string>('all');
   const [showNewCollectionForm, setShowNewCollectionForm] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
+  const [pinNotice, setPinNotice] = useState<string | null>(null);
+  const [confirmDeleteSparkId, setConfirmDeleteSparkId] = useState<string | null>(null);
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
     : null;
@@ -143,26 +161,66 @@ export function Profile({
     [notifications]
   );
 
+  const archivedSet = useMemo(
+    () => new Set(currentUser?.vault_settings?.archivedSparkIds || []),
+    [currentUser?.vault_settings?.archivedSparkIds]
+  );
+
+  const pinnedIds = useMemo(
+    () => currentUser?.vault_settings?.pinnedSparkIds || [],
+    [currentUser?.vault_settings?.pinnedSparkIds]
+  );
+
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
+
+  const mySparks = useMemo(() => {
+    if (!currentUser) return [];
+    const own = sparks.filter(
+      (s) => isSparkAuthorOrCollab(s, currentUser.id) && !archivedSet.has(s.id)
+    );
+    return [...own].sort((a, b) => {
+      const aPin = pinnedIds.indexOf(a.id);
+      const bPin = pinnedIds.indexOf(b.id);
+      if (aPin !== -1 && bPin !== -1) return aPin - bPin;
+      if (aPin !== -1) return -1;
+      if (bPin !== -1) return 1;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [archivedSet, currentUser, pinnedIds, sparks]);
+
+  const taggedSparks = useMemo(() => {
+    if (!currentUser) return [];
+    const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
+    return sparks.filter((s) => {
+      if (archivedSet.has(s.id) || mutedSet.has(s.author_id)) return false;
+      const authorArchived = usersById[s.author_id]?.vault_settings?.archivedSparkIds || [];
+      if (authorArchived.includes(s.id)) return false;
+      return getSparkPhotoTags(s).some((t) => t.userId === currentUser.id);
+    });
+  }, [archivedSet, currentUser, sparks, usersById]);
+
   if (!currentUser) return null;
 
   const followers = follows.filter((f) => f.following_id === currentUser.id);
   const following = follows.filter((f) => f.follower_id === currentUser.id);
-  const mySparks = sparks.filter((s) => s.author_id === currentUser.id);
-  const displayedSparks = profileTab === 'sparks' ? mySparks : filteredSavedSparks;
+  const displayedSparks =
+    profileTab === 'sparks'
+      ? mySparks
+      : profileTab === 'tagged'
+      ? taggedSparks
+      : filteredSavedSparks;
   const amaEnabled = currentUser.vault_settings?.amaEnabled !== false;
   const amaPrompt = currentUser.vault_settings?.amaPrompt || DEFAULT_AMA_PROMPT;
+  const hideFeedLikes = Boolean(currentUser.vault_settings?.hideFeedLikeCounts);
 
   const songPlaying =
     Boolean(currentUser.profile_song) &&
     isPlaying &&
     currentTrack?.id === currentUser.profile_song?.id;
 
-  const shareUrl = `${window.location.origin}/?u=${encodeURIComponent(currentUser.handle)}`;
-
-  const handleCopyShareLink = () => {
-    navigator.clipboard.writeText(shareUrl).catch(() => {});
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+  const showPinToast = (msg: string) => {
+    setPinNotice(msg);
+    window.setTimeout(() => setPinNotice(null), 2400);
   };
 
   const handleCreateCollection = async (e: React.FormEvent) => {
@@ -199,6 +257,15 @@ export function Profile({
             >
               <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
               <span>Recap</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowArchive(true)}
+              title="Sparks & Blink Archive"
+              aria-label="Sparks and Blink Archive"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
+            >
+              <Archive className="w-4 h-4 text-amber-300" />
             </button>
             <button
               type="button"
@@ -441,7 +508,7 @@ export function Profile({
               <button
                 type="button"
                 onClick={() => setProfileTab('sparks')}
-                className={`flex-1 min-h-[44px] flex items-center justify-center gap-2 text-xs font-bold border-b-2 transition-colors ${
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'sparks'
                     ? 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
@@ -453,8 +520,21 @@ export function Profile({
               </button>
               <button
                 type="button"
+                onClick={() => setProfileTab('tagged')}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
+                  profileTab === 'tagged'
+                    ? 'border-fuchsia-400 text-white'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Tag className="w-4 h-4" />
+                <span>Tagged</span>
+                <span className="font-mono-num text-[11px] opacity-75">{taggedSparks.length}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setProfileTab('saved')}
-                className={`flex-1 min-h-[44px] flex items-center justify-center gap-2 text-xs font-bold border-b-2 transition-colors ${
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'saved'
                     ? 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
@@ -468,9 +548,9 @@ export function Profile({
             <button
               type="button"
               onClick={onOpenCreateSpark}
-              className="min-h-[40px] px-3 text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300 whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-2.5 sm:px-3 text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300 whitespace-nowrap shrink-0"
             >
-              + New Spark
+              + New
             </button>
           </div>
 
@@ -577,10 +657,16 @@ export function Profile({
 
           {displayedSparks.length === 0 ? (
             <div className="rounded-3xl bg-[#11121A] border border-white/10 p-10 text-center space-y-3">
-              <Sparkles className="w-6 h-6 text-fuchsia-400 mx-auto" />
+              {profileTab === 'tagged' ? (
+                <Tag className="w-6 h-6 text-fuchsia-400 mx-auto" />
+              ) : (
+                <Sparkles className="w-6 h-6 text-fuchsia-400 mx-auto" />
+              )}
               <p className="text-xs text-zinc-400">
                 {profileTab === 'sparks'
                   ? 'You haven’t shared any Spark posts yet.'
+                  : profileTab === 'tagged'
+                  ? 'No one has tagged you in a photo Spark yet.'
                   : activeCollection
                   ? `No Sparks in "${activeCollection.name}" yet. Tap the bookmark on any Spark to organize it here.`
                   : 'You haven’t saved any Sparks yet.'}
@@ -597,36 +683,51 @@ export function Profile({
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-1 sm:gap-2">
-              {displayedSparks.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSelectedSpark(s)}
-                  className="group relative aspect-square rounded-lg sm:rounded-2xl overflow-hidden bg-[#11121A] border border-white/10 text-left active:scale-[0.98] transition-transform"
-                >
-                  <SparkVisualCard
-                    spark={s}
-                    author={usersById[s.author_id] || currentUser}
-                    currentUserId={currentUser.id}
-                    variant="tile"
-                  />
-                  {s.music_track && (
-                    <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white">
-                      <Music2 className="w-3 h-3 text-fuchsia-300" />
-                    </span>
-                  )}
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between text-[11px] font-bold text-white">
-                    <span className="inline-flex items-center gap-1 font-mono-num">
-                      <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
-                      {s.likes.length}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-mono-num">
-                      <MessageCircle className="w-3 h-3" />
-                      {s.comments_count}
-                    </span>
-                  </div>
-                </button>
-              ))}
+              {displayedSparks.map((s) => {
+                const isPinnedTile = profileTab === 'sparks' && pinnedSet.has(s.id);
+                const likesHidden = isSparkLikeCountHidden(s, hideFeedLikes);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteSparkId(null);
+                      setSelectedSpark(s);
+                    }}
+                    className="group relative aspect-square rounded-lg sm:rounded-2xl overflow-hidden bg-[#11121A] border border-white/10 text-left active:scale-[0.98] transition-transform"
+                  >
+                    <SparkVisualCard
+                      spark={s}
+                      author={usersById[s.author_id] || currentUser}
+                      currentUserId={currentUser.id}
+                      variant="tile"
+                    />
+                    {isPinnedTile && (
+                      <span
+                        title="Pinned Spark"
+                        className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-fuchsia-600/85 backdrop-blur-md flex items-center justify-center text-white shadow"
+                      >
+                        <Pin className="w-3 h-3 fill-white" />
+                      </span>
+                    )}
+                    {s.music_track && (
+                      <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white">
+                        <Music2 className="w-3 h-3 text-fuchsia-300" />
+                      </span>
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between text-[11px] font-bold text-white">
+                      <span className="inline-flex items-center gap-1 font-mono-num">
+                        <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
+                        {likesHidden ? '••' : s.likes.length}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono-num">
+                        <MessageCircle className="w-3 h-3" />
+                        {s.comments_count}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -650,38 +751,58 @@ export function Profile({
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl overflow-hidden max-h-[92dvh] flex flex-col shadow-2xl"
           >
-            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src={
-                    usersById[activeSelectedSpark.author_id]?.avatar_url ||
-                    getUserAvatarFallback(usersById[activeSelectedSpark.author_id]?.handle || 'u')
-                  }
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-full object-cover"
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">
-                    @{usersById[activeSelectedSpark.author_id]?.handle || currentUser.handle}
-                  </div>
-                  {activeSelectedSpark.location && (
-                    <div className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
-                      <MapPin className="w-3 h-3 text-fuchsia-400 shrink-0" />
-                      <span className="truncate">{activeSelectedSpark.location}</span>
+            {(() => {
+              const collab = getSparkCollab(activeSelectedSpark);
+              const acceptedCollab = collab?.status === 'accepted' ? collab : null;
+              return (
+                <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center -space-x-2 shrink-0">
+                      <img
+                        src={
+                          usersById[activeSelectedSpark.author_id]?.avatar_url ||
+                          getUserAvatarFallback(usersById[activeSelectedSpark.author_id]?.handle || 'u')
+                        }
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover border-2 border-[#11121A] relative z-10"
+                      />
+                      {acceptedCollab && (
+                        <img
+                          src={
+                            acceptedCollab.avatarUrl ||
+                            getUserAvatarFallback(acceptedCollab.handle || 'u')
+                          }
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 rounded-full object-cover border-2 border-[#11121A]"
+                        />
+                      )}
                     </div>
-                  )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        @{usersById[activeSelectedSpark.author_id]?.handle || currentUser.handle}
+                        {acceptedCollab ? ` & @${acceptedCollab.handle}` : ''}
+                      </div>
+                      {activeSelectedSpark.location && (
+                        <div className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3 text-fuchsia-400 shrink-0" />
+                          <span className="truncate">{activeSelectedSpark.location}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSpark(null)}
+                    aria-label="Close post"
+                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedSpark(null)}
-                aria-label="Close post"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+              );
+            })()}
 
             <div className="flex-1 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
               <SparkVisualCard
@@ -722,7 +843,11 @@ export function Profile({
                             : 'text-zinc-300'
                         }`}
                       />
-                      <span className="font-mono-num">{activeSelectedSpark.likes.length}</span>
+                      <span className="font-mono-num">
+                        {isSparkLikeCountHidden(activeSelectedSpark, hideFeedLikes)
+                          ? 'Hidden'
+                          : activeSelectedSpark.likes.length}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -810,6 +935,137 @@ export function Profile({
                     )}
                   </button>
                 )}
+
+                {/* Creator Controls Bar */}
+                {isSparkAuthorOrCollab(activeSelectedSpark, currentUser.id) && (() => {
+                  const isPinned = pinnedSet.has(activeSelectedSpark.id);
+                  const sparkHiddenLikes = isSparkLikeCountHidden(activeSelectedSpark, false);
+                  const policy = getSparkCommentPolicy(activeSelectedSpark);
+                  const nextPolicy: SparkCommentPolicy =
+                    policy === 'everyone'
+                      ? 'followers'
+                      : policy === 'followers'
+                      ? 'off'
+                      : 'everyone';
+                  return (
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      {pinNotice && (
+                        <div className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-200">
+                          {pinNotice}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await togglePinSpark(activeSelectedSpark.id);
+                            if (res === 'limit') {
+                              showPinToast('You can pin up to 3 Sparks. Unpin one first.');
+                            } else if (res === 'pinned') {
+                              showPinToast('Pinned to top of your profile!');
+                            } else {
+                              showPinToast('Unpinned from profile.');
+                            }
+                          }}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1 transition-colors ${
+                            isPinned
+                              ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
+                              : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <Pin className="w-3 h-3" />
+                          <span>{isPinned ? 'Unpin' : 'Pin'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await toggleArchiveSpark(activeSelectedSpark.id);
+                            setSelectedSpark(null);
+                          }}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/[0.04] hover:bg-amber-500/15 border border-white/10 text-zinc-300 hover:text-amber-200 inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Archive className="w-3 h-3" />
+                          <span>Archive</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void updateSparkControls(activeSelectedSpark, {
+                              hideLikes: !sparkHiddenLikes,
+                            })
+                          }
+                          className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1 transition-colors ${
+                            sparkHiddenLikes
+                              ? 'bg-violet-500/20 border-violet-400/45 text-violet-200'
+                              : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {sparkHiddenLikes ? (
+                            <Eye className="w-3 h-3" />
+                          ) : (
+                            <EyeOff className="w-3 h-3" />
+                          )}
+                          <span>{sparkHiddenLikes ? 'Show Likes' : 'Hide Likes'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void updateSparkControls(activeSelectedSpark, {
+                              commentPolicy: nextPolicy,
+                            })
+                          }
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/[0.04] hover:bg-white/10 border border-white/10 text-zinc-300 inline-flex items-center gap-1 transition-colors"
+                        >
+                          <MessageSquareOff className="w-3 h-3 text-fuchsia-300" />
+                          <span>
+                            Comments:{' '}
+                            {policy === 'everyone'
+                              ? 'Everyone'
+                              : policy === 'followers'
+                              ? 'Followers'
+                              : 'Off'}
+                          </span>
+                        </button>
+
+                        {confirmDeleteSparkId === activeSelectedSpark.id ? (
+                          <div className="flex items-center gap-1 ml-auto">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deleteSpark(activeSelectedSpark.id);
+                                setConfirmDeleteSparkId(null);
+                                setSelectedSpark(null);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[11px] font-bold"
+                            >
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSparkId(null)}
+                              className="min-h-[34px] px-2 py-1 rounded-xl bg-white/10 text-zinc-300 text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteSparkId(activeSelectedSpark.id)}
+                            aria-label="Delete Spark"
+                            className="min-h-[34px] px-2.5 py-1 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 ml-auto"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -919,64 +1175,17 @@ export function Profile({
         </div>
       )}
 
-      {/* QR & Share Modal */}
-      {showQrModal && (
-        <div
-          onClick={() => setShowQrModal(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xs bg-[#11121A] border border-white/15 rounded-3xl p-6 text-center space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-white">Share GupShup Profile</span>
-              <button
-                type="button"
-                onClick={() => setShowQrModal(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <QRCodeCardModal
+        isOpen={showQrModal}
+        user={currentUser}
+        onClose={() => setShowQrModal(false)}
+      />
 
-            <div className="mx-auto w-44 h-44 rounded-2xl bg-white p-3 flex items-center justify-center">
-              <svg viewBox="0 0 21 21" className="w-full h-full text-zinc-950">
-                <rect x="0" y="0" width="7" height="7" fill="currentColor" />
-                <rect x="1" y="1" width="5" height="5" fill="#fff" />
-                <rect x="2" y="2" width="3" height="3" fill="currentColor" />
-                <rect x="14" y="0" width="7" height="7" fill="currentColor" />
-                <rect x="15" y="1" width="5" height="5" fill="#fff" />
-                <rect x="16" y="2" width="3" height="3" fill="currentColor" />
-                <rect x="0" y="14" width="7" height="7" fill="currentColor" />
-                <rect x="1" y="15" width="5" height="5" fill="#fff" />
-                <rect x="2" y="16" width="3" height="3" fill="currentColor" />
-                {Array.from({ length: 12 }, (_, i) => {
-                  const seed = currentUser.handle.charCodeAt(i % currentUser.handle.length) + i * 7;
-                  const x = 8 + (seed % 5);
-                  const y = 8 + ((seed * 3) % 5);
-                  return <rect key={i} x={x} y={y} width="1" height="1" fill="currentColor" />;
-                })}
-                <rect x="8" y="2" width="4" height="2" fill="currentColor" />
-                <rect x="14" y="9" width="5" height="2" fill="currentColor" />
-                <rect x="9" y="14" width="3" height="5" fill="currentColor" />
-                <rect x="14" y="14" width="4" height="4" fill="currentColor" />
-              </svg>
-            </div>
+      <ArchiveModal
+        isOpen={showArchive}
+        onClose={() => setShowArchive(false)}
+      />
 
-            <div className="text-xs text-zinc-400 truncate">@{currentUser.handle}</div>
-
-            <button
-              type="button"
-              onClick={handleCopyShareLink}
-              className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-2"
-            >
-              {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedLink ? 'Profile Link Copied!' : 'Copy Profile Link'}</span>
-            </button>
-          </div>
-        </div>
-      )}
       <CloseFriendsModal
         isOpen={showCloseFriends}
         onClose={() => setShowCloseFriends(false)}
@@ -1017,6 +1226,7 @@ export function Profile({
         onClose={() => setShowSettings(false)}
         onOpenEditProfile={onOpenEditProfile}
         onOpenQr={() => setShowQrModal(true)}
+        onOpenArchive={() => setShowArchive(true)}
         onOpenCloseFriends={() => setShowCloseFriends(true)}
         onOpenInsights={() => setShowInsights(true)}
         onOpenVibeRecap={() => setShowVibeRecap(true)}

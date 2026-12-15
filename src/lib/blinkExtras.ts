@@ -439,6 +439,15 @@ export function buildSparkResharePayload(
     };
   }
 
+  if (parsed.kind === 'carousel') {
+    return {
+      ...base,
+      sparkKind: 'photo',
+      imageUrl: parsed.slides[0]?.imageUrl || null,
+      caption: spark.caption,
+    };
+  }
+
   if (parsed.kind === 'text') {
     return {
       ...base,

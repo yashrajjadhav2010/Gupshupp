@@ -53,8 +53,10 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
   if (!currentUser) return null;
 
   const now = new Date();
+  const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
   const activeBlinks = blinks.filter(
     (b) =>
+      !mutedSet.has(b.author_id) &&
       new Date(b.expires_at) > now &&
       canViewerSeeBlink(b, currentUser.id, usersById[b.author_id])
   );

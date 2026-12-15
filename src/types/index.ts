@@ -83,6 +83,52 @@ export interface SparkCollection {
   createdAt: string;
 }
 
+export type SparkCommentPolicy = 'everyone' | 'followers' | 'off';
+
+export interface SparkPhotoTag {
+  userId: string;
+  handle: string;
+  displayName: string;
+  x: number;
+  y: number;
+}
+
+export interface SparkCarouselSlide {
+  imageUrl: string;
+  tags?: SparkPhotoTag[];
+}
+
+export interface SparkDraft {
+  id: string;
+  postKind: 'photo' | 'text' | 'poll' | 'thread';
+  slides?: SparkCarouselSlide[];
+  textContent?: string;
+  threadItems?: { id: string; text: string; imageUrl?: string | null }[];
+  pollQuestion?: string;
+  pollOptions?: string[];
+  allowMultiple?: boolean;
+  themeId?: string;
+  caption?: string;
+  location?: string;
+  musicTrack?: MusicTrack | null;
+  collabUserId?: string | null;
+  commentPolicy?: SparkCommentPolicy;
+  hideLikeCount?: boolean;
+  updatedAt: string;
+}
+
+export interface ScheduledSpark {
+  id: string;
+  imageUrl: string;
+  caption: string;
+  location?: string;
+  musicTrack?: MusicTrack | null;
+  scheduledFor: string;
+  previewKind: 'photo' | 'carousel' | 'text' | 'poll' | 'thread';
+  previewTitle: string;
+  createdAt: string;
+}
+
 export interface VaultSettings {
   hideLockedChats: boolean;
   autoLockMinutes: 0 | 1 | 5 | 15 | -1; // -1 = never
@@ -96,6 +142,13 @@ export interface VaultSettings {
   savedCollections?: SparkCollection[];
   amaEnabled?: boolean;
   amaPrompt?: string;
+  mutedUserIds?: string[];
+  restrictedUserIds?: string[];
+  pinnedSparkIds?: string[];
+  archivedSparkIds?: string[];
+  hideFeedLikeCounts?: boolean;
+  sparkDrafts?: SparkDraft[];
+  scheduledSparks?: ScheduledSpark[];
 }
 
 export interface UserProfile {
@@ -223,7 +276,16 @@ export interface ChatAmaBoxData {
   createdAt: string;
 }
 
-export type GameType = 'xo' | 'connect4' | 'ludo' | 'rps';
+export type GameType =
+  | 'xo'
+  | 'connect4'
+  | 'ludo'
+  | 'rps'
+  | 'memory'
+  | 'dots'
+  | 'trivia';
+
+export type GameVariant = 'classic' | 'infinite' | 'bo3' | 'bo5';
 
 export interface GameData {
   gameType: GameType;
@@ -234,6 +296,13 @@ export interface GameData {
   board: any;
   rpsChoices?: Record<string, 'rock' | 'paper' | 'scissors' | null>;
   scores?: Record<string, number>;
+  seriesWins?: Record<string, number>;
+  matchNumber?: number;
+  variant?: GameVariant;
+  vsBot?: boolean;
+  botDifficulty?: 'casual' | 'pro';
+  winningCells?: string[];
+  moveCount?: number;
   lastMoveSummary?: string;
 }
 

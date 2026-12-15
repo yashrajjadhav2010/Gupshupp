@@ -112,6 +112,11 @@ export function Sidebar({
     ).length;
   }, [chats, currentUser]);
 
+  const restrictedSet = useMemo(
+    () => new Set(currentUser?.vault_settings?.restrictedUserIds || []),
+    [currentUser?.vault_settings?.restrictedUserIds]
+  );
+
   const filteredChats = useMemo(() => {
     if (!currentUser) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -390,6 +395,7 @@ export function Sidebar({
               : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
             const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
             const unread = currentUser ? chat.unread_counts?.[currentUser.id] || 0 : 0;
+            const isRestrictedSender = Boolean(!chat.is_group && otherId && restrictedSet.has(otherId));
             const isPinned = currentUser ? chat.pinned_by?.includes(currentUser.id) : false;
             const isLocked = currentUser ? chat.locked_by?.includes(currentUser.id) : false;
             const typingUsers = typingByChat[chat.id] || [];
@@ -510,23 +516,29 @@ export function Sidebar({
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       <span
                         className={`text-xs truncate ${
-                          typingUsers.length > 0
+                          typingUsers.length > 0 && !isRestrictedSender
                             ? 'text-fuchsia-400 font-medium'
-                            : unread > 0
+                            : unread > 0 && !isRestrictedSender
                             ? 'text-zinc-200 font-semibold'
                             : 'text-zinc-400'
                         }`}
                       >
-                        {typingUsers.length > 0
+                        {typingUsers.length > 0 && !isRestrictedSender
                           ? 'typing...'
                           : chat.last_message_text || 'Start chatting'}
                       </span>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {unread > 0 && (
-                          <span className="px-2 min-w-[20px] h-5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
-                            {unread > 99 ? '99+' : unread}
+                        {isRestrictedSender ? (
+                          <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400 text-[10px] font-semibold">
+                            Restricted
                           </span>
+                        ) : (
+                          unread > 0 && (
+                            <span className="px-2 min-w-[20px] h-5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
+                              {unread > 99 ? '99+' : unread}
+                            </span>
+                          )
                         )}
                         <button
                           type="button"

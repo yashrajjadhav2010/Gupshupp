@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, Eye, EyeOff, Repeat2, Sparkles, X } from 'lucide-react';
+import { Bell, Check, Eye, EyeOff, Repeat2, Sparkles, Users, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { parseAmaNotification } from '../../lib/ama';
 import { isUserMentionedInBlink } from '../../lib/blinkExtras';
+import { getSparkCollab } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { BlinkStory } from '../../types';
 import { AnswerAmaModal, AmaAnswerSource } from '../blinks/AnswerAmaModal';
@@ -21,9 +22,11 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
     notifications,
     followRequests,
     blinks,
+    sparks,
     usersById,
     markAllNotificationsRead,
     respondFollowRequest,
+    respondSparkCollab,
     markAmaQuestionAnswered,
   } = useApp();
   const [repostBlink, setRepostBlink] = useState<BlinkStory | null>(null);
@@ -42,6 +45,10 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
   const incomingFollowReqs = followRequests.filter(
     (r) => r.target_id === currentUser.id && r.status === 'pending'
   );
+  const pendingCollabSparks = sparks.filter((s) => {
+    const collab = getSparkCollab(s);
+    return Boolean(collab && collab.status === 'pending' && collab.userId === currentUser.id);
+  });
   const nowMs = Date.now();
 
   return (
@@ -118,8 +125,63 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
             </div>
           )}
 
+          {/* Pending Co-Author Collab Invites */}
+          {pendingCollabSparks.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5" />
+                <span>Co-Author Collab Invites</span>
+              </div>
+              {pendingCollabSparks.map((sp) => {
+                const inviter = usersById[sp.author_id];
+                return (
+                  <div
+                    key={`collab_${sp.id}`}
+                    className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#0c0e14] border border-violet-500/30"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={inviter?.avatar_url || getUserAvatarFallback(inviter?.handle || 'u')}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          @{inviter?.handle || 'user'} invited you
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate">
+                          {sp.caption || 'Accept to show this Spark on both profiles'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void respondSparkCollab(sp, 'accepted')}
+                        className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-[11px] font-bold"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void respondSparkCollab(sp, 'declined')}
+                        className="p-2 rounded-xl bg-white/10 text-zinc-300"
+                        aria-label="Decline collab"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* General Notifications */}
-          {notifications.length === 0 && incomingFollowReqs.length === 0 ? (
+          {notifications.length === 0 &&
+          incomingFollowReqs.length === 0 &&
+          pendingCollabSparks.length === 0 ? (
             <div className="py-12 text-center text-xs text-zinc-500">
               You are all caught up!
             </div>
@@ -209,7 +271,14 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
                           <span>{actor?.display_name || 'Someone'}</span>
                           <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
                         </b>{' '}
-                        {n.message}
+                        {n.message.startsWith('whispered privately') ? (
+                          <span className="inline-flex items-center gap-1 text-fuchsia-300 font-medium">
+                            <EyeOff className="w-3 h-3 inline shrink-0" />
+                            <span>{n.message}</span>
+                          </span>
+                        ) : (
+                          n.message
+                        )}
                       </p>
                       <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">
                         {new Date(n.created_at).toLocaleString()}

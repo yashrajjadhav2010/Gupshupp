@@ -37,6 +37,9 @@ export function getSparkSearchableText(spark: Pick<SparkPost, 'image_url' | 'cap
   if (parsed.kind === 'text') {
     return `${parsed.text} ${spark.caption || ''}`.trim();
   }
+  if (parsed.kind === 'thread') {
+    return `${parsed.items.map((i) => i.text).join(' ')} ${spark.caption || ''}`.trim();
+  }
   if (parsed.kind === 'poll') {
     return `${parsed.poll.question} ${spark.caption || ''}`.trim();
   }
@@ -45,6 +48,8 @@ export function getSparkSearchableText(spark: Pick<SparkPost, 'image_url' | 'cap
     const nestedText =
       nested.kind === 'text'
         ? nested.text
+        : nested.kind === 'thread'
+        ? nested.items.map((i) => i.text).join(' ')
         : nested.kind === 'poll'
         ? nested.poll.question
         : '';

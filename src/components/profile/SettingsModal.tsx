@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
   ArrowLeft,
   Ban,
   BarChart3,
   Bookmark,
   ChevronRight,
   Edit3,
+  EyeOff,
   Globe,
   HardDrive,
   KeyRound,
@@ -15,10 +17,12 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Star,
   Trash2,
+  VolumeX,
   Wand2,
   Wifi,
   WifiOff,
@@ -35,6 +39,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onOpenEditProfile: () => void;
   onOpenQr: () => void;
+  onOpenArchive?: () => void;
   onOpenCloseFriends: () => void;
   onOpenInsights: () => void;
   onOpenVibeRecap?: () => void;
@@ -51,6 +56,7 @@ export function SettingsModal({
   onClose,
   onOpenEditProfile,
   onOpenQr,
+  onOpenArchive,
   onOpenCloseFriends,
   onOpenInsights,
   onOpenVibeRecap,
@@ -79,6 +85,9 @@ export function SettingsModal({
     refreshWorkspaceData,
     updateCurrentUser,
     toggleBlockUser,
+    toggleMuteUser,
+    toggleRestrictUser,
+    toggleHideFeedLikeCounts,
   } = useApp();
 
   const [cacheStats, setCacheStats] = useState<OfflineCacheStats | null>(null);
@@ -86,6 +95,8 @@ export function SettingsModal({
   const [clearingCache, setClearingCache] = useState(false);
   const [confirmClearCache, setConfirmClearCache] = useState(false);
   const [showBlockedList, setShowBlockedList] = useState(false);
+  const [showMutedList, setShowMutedList] = useState(false);
+  const [showRestrictedList, setShowRestrictedList] = useState(false);
   const [showStarredMessages, setShowStarredMessages] = useState(false);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
 
@@ -115,6 +126,10 @@ export function SettingsModal({
   if (!isOpen || !currentUser) return null;
 
   const closeFriendsCount = currentUser.vault_settings?.closeFriendsIds?.length || 0;
+  const archivedSparksCount = currentUser.vault_settings?.archivedSparkIds?.length || 0;
+  const hideFeedLikeCounts = Boolean(currentUser.vault_settings?.hideFeedLikeCounts);
+  const mutedIds = currentUser.vault_settings?.mutedUserIds || [];
+  const restrictedIds = currentUser.vault_settings?.restrictedUserIds || [];
   const myBlocked = blockedUsers.filter((b) => b.blocker_id === currentUser.id);
 
   const handleTogglePrivate = async () => {
@@ -293,6 +308,32 @@ export function SettingsModal({
                   <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
                 </button>
               )}
+
+              {onOpenArchive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenArchive();
+                  }}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
+                      <Archive className="w-4 h-4 text-amber-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Archive</div>
+                      <div className="text-xs text-zinc-400">
+                        {archivedSparksCount > 0
+                          ? `${archivedSparksCount} archived ${archivedSparksCount === 1 ? 'Spark' : 'Sparks'} & expired Blinks`
+                          : 'View archived Sparks & expired 24h Blinks'}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                </button>
+              )}
             </div>
           </section>
 
@@ -349,6 +390,187 @@ export function SettingsModal({
                   <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
                 </button>
               )}
+
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                    <EyeOff className="w-4 h-4 text-violet-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Hide Like Counts</div>
+                    <div className="text-xs text-zinc-400">
+                      Hide total like counts across Sparks, Explore &amp; Profiles
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={hideFeedLikeCounts}
+                  onClick={() => void toggleHideFeedLikeCounts()}
+                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                    hideFeedLikeCounts ? 'bg-fuchsia-600' : 'bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      hideFeedLikeCounts ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowMutedList((s) => !s)}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
+                      <VolumeX className="w-4 h-4 text-amber-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Muted Accounts</div>
+                      <div className="text-xs text-zinc-400">
+                        {mutedIds.length === 0
+                          ? 'No muted users'
+                          : `${mutedIds.length} muted ${mutedIds.length === 1 ? 'account' : 'accounts'}`}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform ${
+                      showMutedList ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+
+                {showMutedList && (
+                  <div className="px-4 pb-3.5 pt-1 space-y-2 border-t border-white/5 bg-[#0c0e14]">
+                    {mutedIds.length === 0 ? (
+                      <div className="py-3 text-center text-xs text-zinc-500">
+                        No muted accounts.
+                      </div>
+                    ) : (
+                      mutedIds.map((uid) => {
+                        const target = usersById[uid];
+                        if (!target) return null;
+                        return (
+                          <div
+                            key={uid}
+                            className="flex items-center justify-between gap-2 py-1.5"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={target.avatar_url || getUserAvatarFallback(target.handle)}
+                                alt={target.display_name}
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-8 rounded-full object-cover shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                                  <span className="truncate">{target.display_name}</span>
+                                  <VerificationBadge
+                                    tier={getUserVerificationTier(target)}
+                                    size="xs"
+                                  />
+                                </div>
+                                <div className="text-[11px] text-zinc-400 truncate">
+                                  @{target.handle}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void toggleMuteUser(target.id)}
+                              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 shrink-0"
+                            >
+                              Unmute
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowRestrictedList((s) => !s)}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                      <ShieldAlert className="w-4 h-4 text-violet-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Restricted Accounts</div>
+                      <div className="text-xs text-zinc-400">
+                        {restrictedIds.length === 0
+                          ? 'No restricted users'
+                          : `${restrictedIds.length} restricted ${restrictedIds.length === 1 ? 'account' : 'accounts'}`}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform ${
+                      showRestrictedList ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+
+                {showRestrictedList && (
+                  <div className="px-4 pb-3.5 pt-1 space-y-2 border-t border-white/5 bg-[#0c0e14]">
+                    {restrictedIds.length === 0 ? (
+                      <div className="py-3 text-center text-xs text-zinc-500">
+                        No restricted accounts.
+                      </div>
+                    ) : (
+                      restrictedIds.map((uid) => {
+                        const target = usersById[uid];
+                        if (!target) return null;
+                        return (
+                          <div
+                            key={uid}
+                            className="flex items-center justify-between gap-2 py-1.5"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={target.avatar_url || getUserAvatarFallback(target.handle)}
+                                alt={target.display_name}
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-8 rounded-full object-cover shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                                  <span className="truncate">{target.display_name}</span>
+                                  <VerificationBadge
+                                    tier={getUserVerificationTier(target)}
+                                    size="xs"
+                                  />
+                                </div>
+                                <div className="text-[11px] text-zinc-400 truncate">
+                                  @{target.handle}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void toggleRestrictUser(target.id)}
+                              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 shrink-0"
+                            >
+                              Unrestrict
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
 
               <div>
                 <button

@@ -1,27 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  Archive,
   Bookmark,
+  CalendarClock,
+  EyeOff,
   Flame,
   Heart,
   Layers,
   MapPin,
   MessageCircle,
+  MessageSquareOff,
+  MoreHorizontal,
   Music2,
   Pause,
+  Pin,
   Play,
   Plus,
   Repeat2,
   Send,
+  ShieldAlert,
+  Trash2,
+  Users,
   Volume2,
   VolumeX,
+  VolumeX as MuteIcon,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
-import { getSparkTheme, parseSparkContent } from '../../lib/sparkContent';
+import {
+  getSparkCommentPolicy,
+  getSparkPrimaryImageUrl,
+  getSparkTheme,
+  isSparkAuthorOrCollab,
+  isSparkLikeCountHidden,
+  parseSparkContent,
+} from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
-import { SparkPost } from '../../types';
+import { SparkCommentPolicy, SparkPost } from '../../types';
 import { CommentsSheet } from './CommentsSheet';
 import { RepostModal } from './RepostModal';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
@@ -51,6 +69,15 @@ export function SparkFeed({
     sparks,
     toggleSparkLike,
     voteSparkPoll,
+    respondSparkCollab,
+    updateSparkControls,
+    togglePinSpark,
+    toggleArchiveSpark,
+    deleteSpark,
+    toggleMuteUser,
+    toggleRestrictUser,
+    publishScheduledSparkNow,
+    cancelScheduledSpark,
     savedSparkIds,
     savedCollections,
     toggleSaveSpark,
@@ -60,6 +87,9 @@ export function SparkFeed({
   const [repostTargetSpark, setRepostTargetSpark] = useState<SparkPost | null>(null);
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
   const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
+  const [menuSpark, setMenuSpark] = useState<SparkPost | null>(null);
+  const [showScheduledSheet, setShowScheduledSheet] = useState(false);
+  const [actionToast, setActionToast] = useState('');
   const [saveToastSpark, setSaveToastSpark] = useState<SparkPost | null>(null);
   const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all');
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>('all');
@@ -69,6 +99,13 @@ export function SparkFeed({
   const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
   const saveToastTimerRef = useRef<number | null>(null);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const archivedIds = currentUser?.vault_settings?.archivedSparkIds || [];
+  const mutedUserIds = currentUser?.vault_settings?.mutedUserIds || [];
+  const pinnedIds = currentUser?.vault_settings?.pinnedSparkIds || [];
+  const restrictedUserIds = currentUser?.vault_settings?.restrictedUserIds || [];
+  const hideFeedLikeCounts = Boolean(currentUser?.vault_settings?.hideFeedLikeCounts);
+  const scheduledSparks = currentUser?.vault_settings?.scheduledSparks || [];
 
   const { repostCountById, myRepostedIds } = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -94,15 +131,35 @@ export function SparkFeed({
     }
   }, [savedCollections, selectedCollectionId]);
 
+  useEffect(() => {
+    if (!actionToast) return;
+    const t = window.setTimeout(() => setActionToast(''), 2500);
+    return () => window.clearTimeout(t);
+  }, [actionToast]);
+
   const visibleSparks = useMemo(() => {
-    if (feedFilter !== 'saved') return sparks;
+    const nonArchived = sparks.filter((s) => !archivedIds.includes(s.id));
+    if (feedFilter !== 'saved') {
+      return nonArchived.filter(
+        (s) => s.id === focusSparkId || !mutedUserIds.includes(s.author_id)
+      );
+    }
     if (selectedCollectionId === 'all') {
-      return sparks.filter((s) => savedSparkIds.includes(s.id));
+      return nonArchived.filter((s) => savedSparkIds.includes(s.id));
     }
     const col = savedCollections.find((c) => c.id === selectedCollectionId);
-    if (!col) return sparks.filter((s) => savedSparkIds.includes(s.id));
-    return sparks.filter((s) => col.sparkIds.includes(s.id));
-  }, [feedFilter, savedCollections, savedSparkIds, selectedCollectionId, sparks]);
+    if (!col) return nonArchived.filter((s) => savedSparkIds.includes(s.id));
+    return nonArchived.filter((s) => col.sparkIds.includes(s.id));
+  }, [
+    archivedIds,
+    feedFilter,
+    focusSparkId,
+    mutedUserIds,
+    savedCollections,
+    savedSparkIds,
+    selectedCollectionId,
+    sparks,
+  ]);
 
   const [activeSparkId, setActiveSparkId] = useState<string | null>(
     () => visibleSparks[0]?.id ?? null
@@ -116,7 +173,6 @@ export function SparkFeed({
     };
   }, []);
 
-  // Scroll to a specific Spark when navigated from a reshared Blink card
   useEffect(() => {
     if (!focusSparkId) return;
     setFeedFilter('all');
@@ -133,7 +189,6 @@ export function SparkFeed({
     return () => window.clearTimeout(timer);
   }, [focusSparkId, onClearFocusSpark]);
 
-  // Keep activeSparkId valid when switching filters or when a new Spark is posted at the top
   useEffect(() => {
     if (visibleSparks.length === 0) {
       setActiveSparkId(null);
@@ -147,7 +202,6 @@ export function SparkFeed({
     }
   }, [visibleSparks, activeSparkId]);
 
-  // Observe which Spark card is snapped in view
   useEffect(() => {
     const container = feedScrollRef.current;
     if (!container) return;
@@ -180,7 +234,6 @@ export function SparkFeed({
     return () => observer.disconnect();
   }, [visibleSparks.length, feedFilter, selectedCollectionId]);
 
-  // Auto-play the active Spark's attached music track
   const activeSpark = visibleSparks.find((s) => s.id === activeSparkId) || null;
   const activeTrack = activeSpark?.music_track || null;
 
@@ -207,7 +260,6 @@ export function SparkFeed({
     pause,
   ]);
 
-  // If browser autoplay policy blocked initial playback, start on the next user interaction
   useEffect(() => {
     if (
       !activeSpark ||
@@ -229,7 +281,6 @@ export function SparkFeed({
     };
   }, [activeSpark, activeTrack, isFeedMuted, manuallyPausedSparkId, isPlaying, playTrack]);
 
-  // Stop Spark audio when leaving the Sparks tab
   useEffect(() => {
     return () => {
       pause();
@@ -276,6 +327,15 @@ export function SparkFeed({
     }
   };
 
+  const liveMenuSpark = menuSpark ? sparks.find((s) => s.id === menuSpark.id) || menuSpark : null;
+  const menuSparkCanEdit = Boolean(liveMenuSpark && isSparkAuthorOrCollab(liveMenuSpark, currentUser.id));
+  const menuSparkIsOwner = Boolean(liveMenuSpark && liveMenuSpark.author_id === currentUser.id);
+  const menuSparkPinned = Boolean(liveMenuSpark && pinnedIds.includes(liveMenuSpark.id));
+  const menuSparkHideLikes = Boolean(liveMenuSpark && parseSparkContent(liveMenuSpark.image_url).hideLikes);
+  const menuSparkCommentPolicy: SparkCommentPolicy = liveMenuSpark
+    ? getSparkCommentPolicy(liveMenuSpark)
+    : 'everyone';
+
   return (
     <div className="relative flex-1 h-full bg-[#05030A] overflow-hidden flex flex-col">
       {/* Top Floating Bar */}
@@ -314,6 +374,18 @@ export function SparkFeed({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            {scheduledSparks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowScheduledSheet(true)}
+                title="Scheduled Sparks"
+                className="min-h-[38px] px-2.5 py-1.5 rounded-2xl bg-black/60 backdrop-blur-md border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-bold flex items-center gap-1"
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-fuchsia-400" />
+                <span>{scheduledSparks.length}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleToggleFeedMute}
@@ -390,7 +462,7 @@ export function SparkFeed({
             <p className="text-xs text-zinc-400 max-w-xs">
               {feedFilter === 'saved'
                 ? 'Tap the bookmark icon on any Spark to save it here for later.'
-                : 'Drop a photo, text post, or interactive creator poll with location and soundtrack.'}
+                : 'Drop a photo album, text post, or interactive creator poll with location and soundtrack.'}
             </p>
           </div>
           {feedFilter === 'saved' ? (
@@ -428,9 +500,19 @@ export function SparkFeed({
               parsedContent.kind === 'repost' ||
               parsedContent.kind === 'thread';
             const cardTheme =
-              parsedContent.kind === 'photo' ? null : getSparkTheme(parsedContent.themeId);
+              parsedContent.kind === 'photo' || parsedContent.kind === 'carousel'
+                ? null
+                : getSparkTheme(parsedContent.themeId);
+            const primaryCoverUrl = getSparkPrimaryImageUrl(spark.image_url);
+            const hideLikesHere = isSparkLikeCountHidden(spark, hideFeedLikeCounts);
+            const commentPolicy = getSparkCommentPolicy(spark);
             const repostCount = repostCountById[spark.id] || 0;
             const hasReposted = myRepostedIds.has(spark.id);
+            const collab = parsedContent.collab || null;
+            const acceptedCollab = collab?.status === 'accepted' ? collab : null;
+            const isPendingCollabForMe = Boolean(
+              collab && collab.status === 'pending' && collab.userId === currentUser.id
+            );
 
             return (
               <article
@@ -439,9 +521,9 @@ export function SparkFeed({
                 className="relative w-full h-[100dvh] snap-start snap-always flex items-center justify-center overflow-hidden bg-black"
               >
                 {/* Desktop blurred ambient backdrop */}
-                {parsedContent.kind === 'photo' ? (
+                {primaryCoverUrl && !isCardLayout ? (
                   <img
-                    src={optimizeCloudinaryUrl(parsedContent.imageUrl, { width: 400 })}
+                    src={optimizeCloudinaryUrl(primaryCoverUrl, { width: 400 })}
                     alt=""
                     aria-hidden="true"
                     loading="lazy"
@@ -485,6 +567,7 @@ export function SparkFeed({
                     onHashtagClick={onHashtagClick}
                     currentUserId={currentUser.id}
                     onVotePoll={(targetSpark, optId) => void voteSparkPoll(targetSpark, optId)}
+                    hideLikeCount={hideLikesHere}
                     variant="feed"
                     priority={index === 0}
                   />
@@ -497,6 +580,42 @@ export function SparkFeed({
                   <div className="pointer-events-none absolute top-16 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
                     {index + 1} / {visibleSparks.length}
                   </div>
+
+                  {/* Pending Co-Author Invite Action Bar */}
+                  {isPendingCollabForMe && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute top-24 md:top-12 left-3.5 right-3.5 z-25 rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-violet-500/45 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Users className="w-4 h-4 text-violet-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            Co-Author Invite
+                          </div>
+                          <div className="text-[11px] text-zinc-300 truncate">
+                            @{author?.handle || 'creator'} invited you to co-author
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void respondSparkCollab(spark, 'accepted')}
+                          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-[11px] font-bold active:scale-95 transition-transform"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void respondSparkCollab(spark, 'declined')}
+                          className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 text-[11px] font-semibold active:scale-95 transition-transform"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Double-tap Center Heart Burst */}
                   {burstSparkId === spark.id && (
@@ -511,7 +630,7 @@ export function SparkFeed({
                   )}
 
                   {/* Right Action Rail */}
-                  <div className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] md:bottom-8 z-20 flex flex-col items-center gap-3.5">
+                  <div className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] md:bottom-8 z-20 flex flex-col items-center gap-3">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -526,7 +645,7 @@ export function SparkFeed({
                         />
                       </span>
                       <span className="text-xs font-bold font-mono-num">
-                        {spark.likes.length}
+                        {hideLikesHere ? 'Hidden' : spark.likes.length}
                       </span>
                     </button>
 
@@ -539,10 +658,14 @@ export function SparkFeed({
                       className="flex flex-col items-center gap-1 text-white"
                     >
                       <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
-                        <MessageCircle className="w-5 h-5" />
+                        {commentPolicy === 'off' ? (
+                          <MessageSquareOff className="w-5 h-5 text-zinc-400" />
+                        ) : (
+                          <MessageCircle className="w-5 h-5" />
+                        )}
                       </span>
                       <span className="text-xs font-bold font-mono-num">
-                        {spark.comments_count}
+                        {commentPolicy === 'off' ? 'Off' : spark.comments_count}
                       </span>
                     </button>
 
@@ -597,40 +720,92 @@ export function SparkFeed({
                       </span>
                       <span className="text-[11px] font-semibold">Share</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuSpark(spark);
+                      }}
+                      aria-label="Spark options"
+                      className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center text-white hover:scale-110 transition-transform"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
                   </div>
 
-                  {/* Bottom Metadata (Photo & Poll keep full overlay; Text/Repost Posts keep only Music chip) */}
+                  {/* Bottom Metadata */}
                   {(!isCardLayout || spark.music_track) && (
                     <div className="absolute left-3.5 right-20 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-20 space-y-2.5 text-white">
                       {!isCardLayout && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => author && onViewProfile(author.id)}
-                            className="flex items-center gap-2.5 text-left"
-                          >
-                            <img
-                              src={
-                                author?.avatar_url ||
-                                getUserAvatarFallback(author?.handle || 'u')
-                              }
-                              alt={author?.display_name || 'Author'}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 rounded-full object-cover border border-white/25"
-                            />
-                            <div>
-                              <div className="text-sm font-bold flex items-center gap-1">
-                                <span>{author?.display_name || 'GupShup User'}</span>
+                          <div className="flex items-center gap-2.5 text-left">
+                            <div className="flex items-center -space-x-2.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => author && onViewProfile(author.id)}
+                                className="relative z-10 rounded-full focus:outline-none"
+                              >
+                                <img
+                                  src={
+                                    author?.avatar_url ||
+                                    getUserAvatarFallback(author?.handle || 'u')
+                                  }
+                                  alt={author?.display_name || 'Author'}
+                                  referrerPolicy="no-referrer"
+                                  className="w-10 h-10 rounded-full object-cover border-2 border-black/70"
+                                />
+                              </button>
+                              {acceptedCollab && (
+                                <button
+                                  type="button"
+                                  onClick={() => onViewProfile(acceptedCollab.userId)}
+                                  className="rounded-full focus:outline-none"
+                                >
+                                  <img
+                                    src={
+                                      acceptedCollab.avatarUrl ||
+                                      getUserAvatarFallback(acceptedCollab.handle || 'u')
+                                    }
+                                    alt={acceptedCollab.displayName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-10 h-10 rounded-full object-cover border-2 border-black/70"
+                                  />
+                                </button>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold flex items-center gap-1 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => author && onViewProfile(author.id)}
+                                  className="hover:underline text-left"
+                                >
+                                  {author?.display_name || 'GupShup User'}
+                                </button>
                                 <VerificationBadge
                                   tier={getUserVerificationTier(author)}
                                   size="sm"
                                 />
+                                {acceptedCollab && (
+                                  <>
+                                    <span className="text-white/60 font-semibold">&amp;</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onViewProfile(acceptedCollab.userId)}
+                                      className="text-fuchsia-200 hover:underline text-left"
+                                    >
+                                      {acceptedCollab.displayName}
+                                    </button>
+                                  </>
+                                )}
                               </div>
-                              <div className="text-xs text-white/75">
+                              <div className="text-xs text-white/75 truncate">
                                 @{author?.handle || 'user'}
+                                {acceptedCollab ? ` & @${acceptedCollab.handle}` : ''}
                               </div>
                             </div>
-                          </button>
+                          </div>
 
                           {spark.caption && (
                             <p className="text-sm leading-snug text-zinc-100">
@@ -697,6 +872,12 @@ export function SparkFeed({
         </div>
       )}
 
+      {actionToast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-[#11121A]/95 border border-fuchsia-500/40 text-xs font-bold text-white shadow-xl">
+          {actionToast}
+        </div>
+      )}
+
       {saveToastSpark && (
         <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-40 w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-amber-400/35 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
@@ -714,6 +895,227 @@ export function SparkFeed({
           >
             Save to Collection
           </button>
+        </div>
+      )}
+
+      {/* Spark Options / Controls Sheet */}
+      {liveMenuSpark && (
+        <div
+          onClick={() => setMenuSpark(null)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-sm font-bold text-white">Spark Controls</span>
+              <button
+                type="button"
+                onClick={() => setMenuSpark(null)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {menuSparkCanEdit ? (
+              <>
+                {menuSparkIsOwner && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await togglePinSpark(liveMenuSpark.id);
+                      setMenuSpark(null);
+                      setActionToast(
+                        res === 'limit'
+                          ? 'You can pin up to 3 Sparks on your profile'
+                          : res === 'pinned'
+                          ? 'Pinned to top of Profile'
+                          : 'Unpinned from Profile'
+                      );
+                    }}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-violet-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                  >
+                    <Pin className={`w-4 h-4 ${menuSparkPinned ? 'text-amber-400' : 'text-zinc-300'}`} />
+                    <span>{menuSparkPinned ? 'Unpin from Profile' : 'Pin to Profile (max 3)'}</span>
+                  </button>
+                )}
+
+                {menuSparkIsOwner && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await toggleArchiveSpark(liveMenuSpark.id);
+                      setMenuSpark(null);
+                      setActionToast('Moved to Archive');
+                    }}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-violet-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                  >
+                    <Archive className="w-4 h-4 text-sky-400" />
+                    <span>Archive Spark (Hide from Feed & Profile)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateSparkControls(liveMenuSpark, { hideLikes: !menuSparkHideLikes });
+                    setActionToast(menuSparkHideLikes ? 'Like count visible' : 'Like count hidden');
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-violet-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <EyeOff className="w-4 h-4 text-fuchsia-400" />
+                  <span>{menuSparkHideLikes ? 'Show Like Count' : 'Hide Like Count'}</span>
+                </button>
+
+                <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-zinc-400 flex items-center gap-1.5">
+                    <MessageSquareOff className="w-3.5 h-3.5" />
+                    <span>Who can comment</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['everyone', 'followers', 'off'] as const).map((policy) => (
+                      <button
+                        key={policy}
+                        type="button"
+                        onClick={async () => {
+                          await updateSparkControls(liveMenuSpark, { commentPolicy: policy });
+                          setActionToast(`Comments: ${policy}`);
+                        }}
+                        className={`py-2 rounded-xl text-[11px] font-bold capitalize border ${
+                          menuSparkCommentPolicy === policy
+                            ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200'
+                            : 'bg-[#11121A] border-white/10 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {policy}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {menuSparkIsOwner && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteSpark(liveMenuSpark.id);
+                      setMenuSpark(null);
+                      setActionToast('Spark deleted');
+                    }}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 hover:bg-rose-500/20 text-xs font-bold text-rose-300 flex items-center gap-2.5"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete Permanently</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const mutedNow = await toggleMuteUser(liveMenuSpark.author_id);
+                    setMenuSpark(null);
+                    setActionToast(
+                      mutedNow
+                        ? `Muted @${usersById[liveMenuSpark.author_id]?.handle || 'user'}`
+                        : 'Account unmuted'
+                    );
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <MuteIcon className="w-4 h-4 text-amber-400" />
+                  <span>
+                    {mutedUserIds.includes(liveMenuSpark.author_id)
+                      ? `Unmute @${usersById[liveMenuSpark.author_id]?.handle || 'user'}`
+                      : `Mute @${usersById[liveMenuSpark.author_id]?.handle || 'user'} (Hide Sparks & Blinks)`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const restrictedNow = await toggleRestrictUser(liveMenuSpark.author_id);
+                    setMenuSpark(null);
+                    setActionToast(
+                      restrictedNow
+                        ? `Restricted @${usersById[liveMenuSpark.author_id]?.handle || 'user'}`
+                        : 'Account unrestricted'
+                    );
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <ShieldAlert className="w-4 h-4 text-rose-400" />
+                  <span>
+                    {restrictedUserIds.includes(liveMenuSpark.author_id)
+                      ? `Unrestrict @${usersById[liveMenuSpark.author_id]?.handle || 'user'}`
+                      : `Restrict @${usersById[liveMenuSpark.author_id]?.handle || 'user'}`}
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Scheduled Sparks Quick Sheet */}
+      {showScheduledSheet && (
+        <div
+          onClick={() => setShowScheduledSheet(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <CalendarClock className="w-4 h-4 text-fuchsia-400" />
+                <span>Scheduled Sparks ({scheduledSparks.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScheduledSheet(false)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {scheduledSparks.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-2.5 p-3 rounded-2xl bg-[#0c0e14] border border-white/10"
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{item.previewTitle}</div>
+                    <div className="text-[11px] text-fuchsia-300 mt-0.5">
+                      Scheduled for {new Date(item.scheduledFor).toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await publishScheduledSparkNow(item.id);
+                      setShowScheduledSheet(false);
+                      setActionToast('Published Spark!');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[11px] font-bold shrink-0"
+                  >
+                    Post Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void cancelScheduledSpark(item.id)}
+                    aria-label="Cancel scheduled Spark"
+                    className="p-2 rounded-xl text-zinc-400 hover:text-rose-300 hover:bg-rose-500/15 shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

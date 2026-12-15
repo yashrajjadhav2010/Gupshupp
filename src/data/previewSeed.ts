@@ -11,6 +11,11 @@ import {
 } from '../types';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../services/avatarService';
 import { CURATED_TRACKS } from '../services/itunesService';
+import {
+  encodeSparkCarouselPayload,
+  encodeSparkPhotoPayload,
+} from '../lib/sparkContent';
+import { encodeSparkCommentBody } from '../lib/commentMeta';
 
 const now = Date.now();
 const minsAgo = (m: number) => new Date(now - m * 60_000).toISOString();
@@ -607,13 +612,42 @@ export const PREVIEW_SPARKS: SparkPost[] = [
   {
     id: 'spark_1',
     author_id: 'u_zara',
-    image_url: '/src/assets/images/spark_rooftop_neon_1797134320200.jpg',
+    image_url: encodeSparkPhotoPayload({
+      imageUrl: '/src/assets/images/spark_rooftop_neon_1797134320200.jpg',
+      collab: {
+        userId: PREVIEW_ME_ID,
+        handle: 'arjun_vibes',
+        displayName: 'Arjun Mehta',
+        avatarUrl: getUserAvatarFallback('arjun_vibes'),
+        status: 'accepted',
+      },
+    }),
     caption: 'City lights & warm string-light evenings with the whole crew ✨🌆',
     location: 'Skydeck Rooftop',
     music_track: CURATED_TRACKS[0],
     likes: [PREVIEW_ME_ID, 'u_kabir', 'u_mira'],
     comments_count: 2,
     created_at: minsAgo(90),
+  },
+  {
+    id: 'spark_collab_invite',
+    author_id: 'u_mira',
+    image_url: encodeSparkPhotoPayload({
+      imageUrl: '/src/assets/images/spark_skate_sunset_1797134319535.jpg',
+      collab: {
+        userId: PREVIEW_ME_ID,
+        handle: 'arjun_vibes',
+        displayName: 'Arjun Mehta',
+        avatarUrl: getUserAvatarFallback('arjun_vibes'),
+        status: 'pending',
+      },
+    }),
+    caption: 'Violet clouds reflecting off the promenade after the rain 🌊',
+    location: 'Marine Promenade',
+    music_track: CURATED_TRACKS[5],
+    likes: [PREVIEW_ME_ID, 'u_zara'],
+    comments_count: 0,
+    created_at: minsAgo(155),
   },
   {
     id: 'spark_2',
@@ -627,15 +661,43 @@ export const PREVIEW_SPARKS: SparkPost[] = [
     created_at: minsAgo(240),
   },
   {
-    id: 'spark_3',
-    author_id: 'u_mira',
-    image_url: '/src/assets/images/spark_skate_sunset_1797134319535.jpg',
-    caption: 'Violet clouds reflecting off the promenade after the rain 🌊',
-    location: 'Marine Promenade',
-    music_track: CURATED_TRACKS[5],
+    id: 'spark_carousel_1',
+    author_id: 'u_kabir',
+    image_url: encodeSparkCarouselPayload({
+      slides: [
+        {
+          imageUrl: '/src/assets/images/blink_concert_crowd_1797134318618.jpg',
+          tags: [
+            {
+              userId: PREVIEW_ME_ID,
+              handle: 'arjun_vibes',
+              displayName: 'Arjun Mehta',
+              x: 42,
+              y: 54,
+            },
+            {
+              userId: 'u_zara',
+              handle: 'zara_k',
+              displayName: 'Zara Kapoor',
+              x: 68,
+              y: 48,
+            },
+          ],
+        },
+        {
+          imageUrl: '/src/assets/images/spark_rooftop_neon_1797134320200.jpg',
+        },
+        {
+          imageUrl: '/src/assets/images/spark_skate_sunset_1797134319535.jpg',
+        },
+      ],
+    }),
+    caption: 'Swipe through last weekend’s rooftop festival photo dump 📸🔥 #weekendvibes #music',
+    location: 'Indie Tech Loft',
+    music_track: CURATED_TRACKS[0],
     likes: [PREVIEW_ME_ID, 'u_zara'],
     comments_count: 0,
-    created_at: minsAgo(420),
+    created_at: minsAgo(310),
   },
 ];
 
@@ -663,6 +725,17 @@ export const PREVIEW_SPARK_COMMENTS: Record<string, SparkComment[]> = {
       author_id: 'u_zara',
       text: 'The lighting on that turntable is chef’s kiss ✨',
       created_at: minsAgo(180),
+    },
+    {
+      id: 'sc_4',
+      spark_id: 'spark_2',
+      author_id: 'u_kabir',
+      text: encodeSparkCommentBody({
+        text: 'Secretly ordered the exact same turntable after seeing this 👀',
+        whisper: true,
+        likes: [],
+      }),
+      created_at: minsAgo(120),
     },
   ],
 };
@@ -695,6 +768,20 @@ export const PREVIEW_BLINKS: BlinkStory[] = [
     viewers_data: [],
     expires_at: hoursAhead(19),
     created_at: minsAgo(110),
+  },
+  {
+    id: 'blink_archived_me_1',
+    author_id: PREVIEW_ME_ID,
+    media_type: 'image',
+    image_url: '/src/assets/images/spark_skate_sunset_1797134319535.jpg',
+    text_content: 'Sunset skate throwback from last Friday 🌇',
+    mood_tag: '✨ Chill',
+    mentions: [],
+    music_track: CURATED_TRACKS[5],
+    likes: ['u_zara', 'u_mira'],
+    viewers_data: [],
+    expires_at: minsAgo(120),
+    created_at: minsAgo(1560),
   },
 ];
 

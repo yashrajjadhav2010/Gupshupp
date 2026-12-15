@@ -19,6 +19,7 @@ import {
 } from '../../lib/hashtags';
 import {
   formatSparkRelativeShort,
+  isSparkLikeCountHidden,
   parseSparkContent,
 } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -48,6 +49,7 @@ export function HashtagFeedModal({
     currentUser,
     users,
     usersById,
+    blockedUsers,
     sparks,
     toggleSparkLike,
     voteSparkPoll,
@@ -61,7 +63,20 @@ export function HashtagFeedModal({
 
   const matchingSparks = useMemo(() => {
     if (!normalizedTag) return [];
-    const list = filterSparksByHashtag(sparks, normalizedTag);
+    const myArchived = new Set(currentUser?.vault_settings?.archivedSparkIds || []);
+    const mutedSet = new Set(currentUser?.vault_settings?.mutedUserIds || []);
+    const blockedSet = new Set(
+      blockedUsers
+        .filter((b) => b.blocker_id === currentUser?.id)
+        .map((b) => b.blocked_id)
+    );
+    const list = filterSparksByHashtag(sparks, normalizedTag).filter((s) => {
+      if (myArchived.has(s.id) || mutedSet.has(s.author_id) || blockedSet.has(s.author_id)) {
+        return false;
+      }
+      const authorArchived = usersById[s.author_id]?.vault_settings?.archivedSparkIds || [];
+      return !authorArchived.includes(s.id);
+    });
     if (sortMode === 'recent') {
       return [...list].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -73,7 +88,7 @@ export function HashtagFeedModal({
       if (scoreA !== scoreB) return scoreB - scoreA;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
-  }, [normalizedTag, sortMode, sparks]);
+  }, [blockedUsers, currentUser?.id, currentUser?.vault_settings?.archivedSparkIds, currentUser?.vault_settings?.mutedUserIds, normalizedTag, sortMode, sparks, usersById]);
 
   const matchingNotes = useMemo(() => {
     if (!normalizedTag) return [];
@@ -391,7 +406,14 @@ export function HashtagFeedModal({
                                 isLiked ? 'fill-rose-500 text-rose-500' : 'text-zinc-400'
                               }`}
                             />
-                            <span className="font-mono-num">{spark.likes.length}</span>
+                            <span className="font-mono-num">
+                              {isSparkLikeCountHidden(
+                                spark,
+                                currentUser.vault_settings?.hideFeedLikeCounts
+                              )
+                                ? 'Hidden'
+                                : spark.likes.length}
+                            </span>
                           </button>
 
                           <button
