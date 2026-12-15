@@ -4,6 +4,7 @@ import {
   Check,
   Eye,
   Heart,
+  Layers,
   Loader2,
   MessageCircle,
   Music2,
@@ -16,8 +17,10 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import {
+  BlinkAddYoursChainSeed,
   blinkToHighlightItem,
   canViewerSeeBlink,
+  getBlinkAddYoursEntries,
   getBlinkDisplayMood,
   getBlinkMentionChips,
   getBlinkStickers,
@@ -42,6 +45,8 @@ interface StoryViewerModalProps {
   onViewProfile?: (userId: string) => void;
   onHashtagClick?: (tag: string) => void;
   onOpenSpark?: (sparkId: string) => void;
+  onJoinAddYours?: (seed: BlinkAddYoursChainSeed) => void;
+  onSwitchBlink?: (authorId: string, blinkId: string) => void;
 }
 
 export function StoryViewerModal({
@@ -51,6 +56,8 @@ export function StoryViewerModal({
   onViewProfile,
   onHashtagClick,
   onOpenSpark,
+  onJoinAddYours,
+  onSwitchBlink,
 }: StoryViewerModalProps) {
   const {
     currentUser,
@@ -89,6 +96,7 @@ export function StoryViewerModal({
   const [showComments, setShowComments] = useState(false);
   const [showHighlightPicker, setShowHighlightPicker] = useState(false);
   const [repostBlinkTarget, setRepostBlinkTarget] = useState<BlinkStory | null>(null);
+  const [inspectChain, setInspectChain] = useState<BlinkAddYoursChainSeed | null>(null);
   const [newHighlightName, setNewHighlightName] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
   const replyInputRef = useRef<HTMLInputElement | null>(null);
@@ -112,6 +120,7 @@ export function StoryViewerModal({
     showViewers ||
     showComments ||
     showHighlightPicker ||
+    Boolean(inspectChain) ||
     Boolean(repostBlinkTarget);
   const isThisSlideAudioActive = Boolean(
     hasSong && slideContextId && activeContextId === slideContextId
@@ -138,6 +147,7 @@ export function StoryViewerModal({
     setShowViewers(false);
     setShowComments(false);
     setShowHighlightPicker(false);
+    setInspectChain(null);
     setRepostBlinkTarget(null);
     if (authorId) {
       loadAuthorBlinks(authorId);
@@ -538,12 +548,15 @@ export function StoryViewerModal({
           </button>
         ))}
 
-        {/* Interactive Poll / Question Box / Emoji Slider Stickers */}
+        {/* Interactive Poll / Quiz / Link / Add Yours / Q&A / Slider / Countdown Stickers */}
         <BlinkStickerOverlay
           blink={currentStory}
           stickers={getBlinkStickers(currentStory.mentions)}
           currentUserId={currentUser.id}
           isOwner={isOwner}
+          allBlinks={blinks}
+          usersById={usersById}
+          mutedUserIds={currentUser.vault_settings?.mutedUserIds || []}
           onPauseChange={(shouldPause) => setPaused(shouldPause)}
           onInteract={(stickerId, action) =>
             interactWithBlinkSticker(currentStory, stickerId, action)
@@ -560,6 +573,11 @@ export function StoryViewerModal({
             }
             onClose();
           }}
+          onJoinAddYours={(seed) => {
+            setInspectChain(null);
+            onJoinAddYours?.(seed);
+          }}
+          onInspectAddYoursChain={(seed) => setInspectChain(seed)}
         />
 
         {/* Footer Actions & Quick Reply */}
@@ -815,6 +833,148 @@ export function StoryViewerModal({
         source={repostBlinkTarget ? { kind: 'blink', blink: repostBlinkTarget } : null}
         onClose={() => setRepostBlinkTarget(null)}
       />
+
+      {inspectChain && (() => {
+        const chainEntries = getBlinkAddYoursEntries(
+          blinks,
+          inspectChain.chainId,
+          currentUser.id,
+          usersById,
+          currentUser.vault_settings?.mutedUserIds || []
+        );
+        return (
+          <div
+            onClick={() => setInspectChain(null)}
+            className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[80dvh] flex flex-col shadow-2xl"
+            >
+              <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1 shrink-0" />
+              <div className="flex items-start justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span>Add Yours Chain · {chainEntries.length} active</span>
+                  </div>
+                  <h3 className="text-sm font-extrabold text-white mt-0.5 leading-snug">
+                    {inspectChain.prompt}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Started by @{inspectChain.starterHandle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectChain(null)}
+                  aria-label="Close chain"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                {chainEntries.map((entry) => {
+                  const participant = usersById[entry.blink.author_id];
+                  const isCurrent = entry.blink.id === currentStory.id;
+                  return (
+                    <button
+                      key={entry.blink.id}
+                      type="button"
+                      onClick={() => {
+                        setInspectChain(null);
+                        if (entry.blink.author_id === authorId) {
+                          const sameIdx = authorStories.findIndex((s) => s.id === entry.blink.id);
+                          if (sameIdx >= 0) setIndex(sameIdx);
+                        } else if (onSwitchBlink) {
+                          onSwitchBlink(entry.blink.author_id, entry.blink.id);
+                        }
+                      }}
+                      className={`w-full p-2.5 rounded-2xl border flex items-center gap-3 text-left transition-colors ${
+                        isCurrent
+                          ? 'bg-fuchsia-500/15 border-fuchsia-500/40'
+                          : 'bg-[#0c0e14] border-white/10 hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div
+                        className={`w-11 h-14 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border border-white/15 ${
+                          entry.blink.media_type === 'text'
+                            ? `bg-gradient-to-br ${
+                                entry.blink.gradient_style || 'from-violet-600 to-fuchsia-600'
+                              }`
+                            : 'bg-black'
+                        }`}
+                      >
+                        {entry.blink.media_type === 'image' && entry.blink.image_url ? (
+                          <img
+                            src={optimizeCloudinaryUrl(entry.blink.image_url, { width: 160 })}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span className="text-[9px] font-bold text-white px-1 text-center line-clamp-2">
+                            {entry.blink.text_content || 'Blink'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <img
+                            src={
+                              participant?.avatar_url ||
+                              getUserAvatarFallback(participant?.handle || 'u')
+                            }
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-5 h-5 rounded-full object-cover shrink-0"
+                          />
+                          <span className="text-xs font-bold text-white truncate">
+                            {participant?.display_name || 'GupShup User'}
+                          </span>
+                          <VerificationBadge
+                            tier={getUserVerificationTier(participant)}
+                            size="xs"
+                          />
+                        </div>
+                        <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                          @{participant?.handle || 'user'} ·{' '}
+                          {new Date(entry.blink.created_at).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      </div>
+
+                      <span className="text-[11px] font-bold text-fuchsia-300 shrink-0">
+                        {isCurrent ? 'Viewing' : 'Open'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onJoinAddYours && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const seed = inspectChain;
+                    setInspectChain(null);
+                    onJoinAddYours(seed);
+                  }}
+                  className="w-full min-h-[44px] py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Yours to This Chain</span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

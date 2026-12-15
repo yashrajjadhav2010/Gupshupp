@@ -1,9 +1,11 @@
 import {
   PollData,
+  SparkAudience,
   SparkCarouselSlide,
   SparkCommentPolicy,
   SparkPhotoTag,
   SparkPost,
+  UserProfile,
 } from '../types';
 
 export const SPARK_PAYLOAD_PREFIX = 'gupshup:spark:v1:';
@@ -89,6 +91,7 @@ export interface SparkControlsMeta {
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }
 
 export interface RepostedSparkSnapshot {
@@ -107,9 +110,11 @@ export type ParsedSparkContent =
       kind: 'photo';
       imageUrl: string;
       photoTags?: SparkPhotoTag[];
+      altText?: string;
       collab?: SparkCollabMeta | null;
       hideLikes?: boolean;
       commentPolicy?: SparkCommentPolicy;
+      audience?: SparkAudience;
     }
   | {
       kind: 'carousel';
@@ -117,6 +122,7 @@ export type ParsedSparkContent =
       collab?: SparkCollabMeta | null;
       hideLikes?: boolean;
       commentPolicy?: SparkCommentPolicy;
+      audience?: SparkAudience;
     }
   | {
       kind: 'text';
@@ -126,6 +132,7 @@ export type ParsedSparkContent =
       collab?: SparkCollabMeta | null;
       hideLikes?: boolean;
       commentPolicy?: SparkCommentPolicy;
+      audience?: SparkAudience;
     }
   | {
       kind: 'poll';
@@ -134,6 +141,7 @@ export type ParsedSparkContent =
       collab?: SparkCollabMeta | null;
       hideLikes?: boolean;
       commentPolicy?: SparkCommentPolicy;
+      audience?: SparkAudience;
     }
   | {
       kind: 'repost';
@@ -143,6 +151,7 @@ export type ParsedSparkContent =
       collab?: SparkCollabMeta | null;
       hideLikes?: boolean;
       commentPolicy?: SparkCommentPolicy;
+      audience?: SparkAudience;
     }
   | {
       kind: 'thread';
@@ -151,6 +160,7 @@ export type ParsedSparkContent =
       collab?: SparkCollabMeta | null;
       hideLikes?: boolean;
       commentPolicy?: SparkCommentPolicy;
+      audience?: SparkAudience;
     };
 
 export function getSparkTheme(themeId?: string): SparkTheme {
@@ -207,6 +217,14 @@ function sanitizeCommentPolicy(raw: any): SparkCommentPolicy {
   return 'everyone';
 }
 
+function sanitizeAudience(raw: any): SparkAudience {
+  return raw === 'close_friends' ? 'close_friends' : 'everyone';
+}
+
+function sanitizeAltText(raw: any): string {
+  return typeof raw === 'string' ? raw.trim().slice(0, 220) : '';
+}
+
 function buildMetaFields(payload: SparkControlsMeta): Record<string, any> {
   return {
     ...(payload.collab ? { collab: payload.collab } : {}),
@@ -214,21 +232,27 @@ function buildMetaFields(payload: SparkControlsMeta): Record<string, any> {
     ...(payload.commentPolicy && payload.commentPolicy !== 'everyone'
       ? { commentPolicy: payload.commentPolicy }
       : {}),
+    ...(payload.audience === 'close_friends' ? { audience: 'close_friends' } : {}),
   };
 }
 
 export function encodeSparkPhotoPayload(payload: {
   imageUrl: string;
   photoTags?: SparkPhotoTag[];
+  altText?: string;
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }): string {
   const tags = sanitizePhotoTags(payload.photoTags);
+  const altText = sanitizeAltText(payload.altText);
   const hasMeta =
     Boolean(payload.collab) ||
     tags.length > 0 ||
+    Boolean(altText) ||
     Boolean(payload.hideLikes) ||
+    payload.audience === 'close_friends' ||
     (payload.commentPolicy && payload.commentPolicy !== 'everyone');
 
   if (!hasMeta) return payload.imageUrl;
@@ -236,6 +260,7 @@ export function encodeSparkPhotoPayload(payload: {
     kind: 'photo',
     imageUrl: payload.imageUrl,
     ...(tags.length > 0 ? { photoTags: tags } : {}),
+    ...(altText ? { altText } : {}),
     ...buildMetaFields(payload),
   })}`;
 }
@@ -245,15 +270,18 @@ export function encodeSparkCarouselPayload(payload: {
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }): string {
   const cleanedSlides = payload.slides
     .filter((s) => typeof s.imageUrl === 'string' && s.imageUrl.trim().length > 0)
     .slice(0, 10)
     .map((s) => {
       const tags = sanitizePhotoTags(s.tags);
+      const alt = sanitizeAltText(s.alt);
       return {
         imageUrl: s.imageUrl,
         ...(tags.length > 0 ? { tags } : {}),
+        ...(alt ? { alt } : {}),
       };
     });
 
@@ -261,9 +289,11 @@ export function encodeSparkCarouselPayload(payload: {
     return encodeSparkPhotoPayload({
       imageUrl: cleanedSlides[0].imageUrl,
       photoTags: cleanedSlides[0].tags,
+      altText: cleanedSlides[0].alt,
       collab: payload.collab,
       hideLikes: payload.hideLikes,
       commentPolicy: payload.commentPolicy,
+      audience: payload.audience,
     });
   }
 
@@ -281,6 +311,7 @@ export function encodeSparkTextPayload(payload: {
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }): string {
   return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
     kind: 'text',
@@ -297,6 +328,7 @@ export function encodeSparkPollPayload(payload: {
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }): string {
   return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
     kind: 'poll',
@@ -313,6 +345,7 @@ export function encodeSparkRepostPayload(payload: {
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }): string {
   return `${SPARK_PAYLOAD_PREFIX}${JSON.stringify({
     kind: 'repost',
@@ -329,6 +362,7 @@ export function encodeSparkThreadPayload(payload: {
   collab?: SparkCollabMeta | null;
   hideLikes?: boolean;
   commentPolicy?: SparkCommentPolicy;
+  audience?: SparkAudience;
 }): string {
   const cleaned = payload.items
     .map((item, idx) => ({
@@ -360,24 +394,31 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
     const collab = sanitizeCollab(raw?.collab);
     const hideLikes = Boolean(raw?.hideLikes);
     const commentPolicy = sanitizeCommentPolicy(raw?.commentPolicy);
+    const audience = sanitizeAudience(raw?.audience);
 
     if (raw?.kind === 'photo' && typeof raw.imageUrl === 'string') {
       return {
         kind: 'photo',
         imageUrl: raw.imageUrl,
         photoTags: sanitizePhotoTags(raw.photoTags),
+        altText: sanitizeAltText(raw.altText) || undefined,
         collab,
         hideLikes,
         commentPolicy,
+        audience,
       };
     }
     if (raw?.kind === 'carousel' && Array.isArray(raw.slides) && raw.slides.length > 0) {
       const slides: SparkCarouselSlide[] = raw.slides
         .filter((s: any) => s && typeof s.imageUrl === 'string' && s.imageUrl.trim())
-        .map((s: any) => ({
-          imageUrl: String(s.imageUrl),
-          tags: sanitizePhotoTags(s.tags),
-        }));
+        .map((s: any) => {
+          const alt = sanitizeAltText(s.alt);
+          return {
+            imageUrl: String(s.imageUrl),
+            tags: sanitizePhotoTags(s.tags),
+            ...(alt ? { alt } : {}),
+          };
+        });
       if (slides.length > 0) {
         return {
           kind: 'carousel',
@@ -385,6 +426,7 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
           collab,
           hideLikes,
           commentPolicy,
+          audience,
         };
       }
     }
@@ -404,6 +446,7 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         collab,
         hideLikes,
         commentPolicy,
+        audience,
       };
     }
     if (raw?.kind === 'poll' && raw.poll && Array.isArray(raw.poll.options)) {
@@ -423,6 +466,7 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         collab,
         hideLikes,
         commentPolicy,
+        audience,
       };
     }
     if (raw?.kind === 'repost' && raw.repost && typeof raw.repost.originalSparkId === 'string') {
@@ -434,6 +478,7 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
         collab,
         hideLikes,
         commentPolicy,
+        audience,
         repost: {
           originalSparkId: String(r.originalSparkId),
           originalAuthorId: String(r.originalAuthorId || ''),
@@ -462,6 +507,7 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
           collab,
           hideLikes,
           commentPolicy,
+          audience,
         };
       }
     }
@@ -502,6 +548,33 @@ export function getSparkCommentPolicy(spark: Pick<SparkPost, 'image_url'>): Spar
   return parseSparkContent(spark.image_url).commentPolicy || 'everyone';
 }
 
+export function getSparkAudience(spark: Pick<SparkPost, 'image_url'>): SparkAudience {
+  return parseSparkContent(spark.image_url).audience || 'everyone';
+}
+
+export function canViewerSeeSpark(
+  spark: Pick<SparkPost, 'author_id' | 'image_url'>,
+  viewerId?: string | null,
+  author?: UserProfile | null
+): boolean {
+  const audience = getSparkAudience(spark);
+  if (audience !== 'close_friends') return true;
+  if (!viewerId) return false;
+  if (isSparkAuthorOrCollab(spark, viewerId)) return true;
+  const closeFriends = author?.vault_settings?.closeFriendsIds || [];
+  return closeFriends.includes(viewerId);
+}
+
+export function getSparkPhotoAlt(
+  spark: Pick<SparkPost, 'image_url'>,
+  slideIndex = 0
+): string {
+  const parsed = parseSparkContent(spark.image_url);
+  if (parsed.kind === 'photo') return parsed.altText || '';
+  if (parsed.kind === 'carousel') return parsed.slides[slideIndex]?.alt || '';
+  return '';
+}
+
 export function isSparkLikeCountHidden(
   spark: Pick<SparkPost, 'image_url'>,
   viewerHideAll?: boolean
@@ -525,6 +598,7 @@ export function updateSparkControlsInImageUrl(
     collab?: SparkCollabMeta | null;
     hideLikes?: boolean;
     commentPolicy?: SparkCommentPolicy;
+    audience?: SparkAudience;
   }
 ): string {
   const parsed = parseSparkContent(imageUrl);
@@ -532,14 +606,18 @@ export function updateSparkControlsInImageUrl(
   const nextHideLikes = patch.hideLikes !== undefined ? patch.hideLikes : Boolean(parsed.hideLikes);
   const nextPolicy =
     patch.commentPolicy !== undefined ? patch.commentPolicy : parsed.commentPolicy || 'everyone';
+  const nextAudience: SparkAudience =
+    patch.audience !== undefined ? patch.audience : parsed.audience || 'everyone';
 
   if (parsed.kind === 'photo') {
     return encodeSparkPhotoPayload({
       imageUrl: parsed.imageUrl,
       photoTags: parsed.photoTags,
+      altText: parsed.altText,
       collab: nextCollab,
       hideLikes: nextHideLikes,
       commentPolicy: nextPolicy,
+      audience: nextAudience,
     });
   }
   if (parsed.kind === 'carousel') {
@@ -548,6 +626,7 @@ export function updateSparkControlsInImageUrl(
       collab: nextCollab,
       hideLikes: nextHideLikes,
       commentPolicy: nextPolicy,
+      audience: nextAudience,
     });
   }
   if (parsed.kind === 'text') {
@@ -558,6 +637,7 @@ export function updateSparkControlsInImageUrl(
       collab: nextCollab,
       hideLikes: nextHideLikes,
       commentPolicy: nextPolicy,
+      audience: nextAudience,
     });
   }
   if (parsed.kind === 'poll') {
@@ -567,6 +647,7 @@ export function updateSparkControlsInImageUrl(
       collab: nextCollab,
       hideLikes: nextHideLikes,
       commentPolicy: nextPolicy,
+      audience: nextAudience,
     });
   }
   if (parsed.kind === 'thread') {
@@ -576,6 +657,7 @@ export function updateSparkControlsInImageUrl(
       collab: nextCollab,
       hideLikes: nextHideLikes,
       commentPolicy: nextPolicy,
+      audience: nextAudience,
     });
   }
   return encodeSparkRepostPayload({
@@ -585,6 +667,7 @@ export function updateSparkControlsInImageUrl(
     collab: nextCollab,
     hideLikes: nextHideLikes,
     commentPolicy: nextPolicy,
+    audience: nextAudience,
   });
 }
 

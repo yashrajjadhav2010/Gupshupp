@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react';
-import { Loader2, X } from 'lucide-react';
+import { Coffee, Loader2, X } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
 import { StoryViewerModal } from './components/blinks/StoryViewerModal';
+import { BlinkAddYoursChainSeed } from './lib/blinkExtras';
 import { CallHistoryModal } from './components/calls/CallHistoryModal';
 import { CallOverlayModal } from './components/calls/CallOverlayModal';
 import { ChatArea } from './components/chat/ChatArea';
@@ -37,6 +38,7 @@ import { CallProvider } from './contexts/CallContext';
 import { MusicPlayerProvider } from './contexts/MusicPlayerContext';
 import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
 import { canAccessAdminPanel } from './lib/admin';
+import { ensureSeedScreenTimeForPreview, recordActiveSeconds } from './lib/safetyFilters';
 import { requestBrowserNotifications } from './services/soundService';
 
 interface GupShupShellProps {
@@ -61,6 +63,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     vaultUnlocked,
     setVaultUnlocked,
     openOrCreateDirectChat,
+    setBreakReminderMinutes,
   } = useApp();
 
   const isOwnerAdmin = canAccessAdminPanel({
@@ -79,6 +82,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showCreateSpark, setShowCreateSpark] = useState(false);
   const [showBlinkCreator, setShowBlinkCreator] = useState(false);
+  const [addYoursSeed, setAddYoursSeed] = useState<BlinkAddYoursChainSeed | null>(null);
   const [blinkViewerAuthorId, setBlinkViewerAuthorId] = useState<string | null>(null);
   const [blinkViewerInitialId, setBlinkViewerInitialId] = useState<string | null>(null);
   const [focusSparkId, setFocusSparkId] = useState<string | null>(null);
@@ -96,9 +100,33 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [pendingLockedChatId, setPendingLockedChatId] = useState<string | null>(null);
   const [showLockedChats, setShowLockedChats] = useState(false);
   const [showVaultSettings, setShowVaultSettings] = useState(false);
+  const [showBreakPrompt, setShowBreakPrompt] = useState(false);
+  const continuousSecondsRef = useRef(0);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
   const handledDeepLinkRef = useRef(false);
+
+  const breakReminderMinutes = currentUser?.vault_settings?.breakReminderMinutes ?? 0;
+
+  // Track active daily usage & continuous session for Take a Break reminder
+  useEffect(() => {
+    if (!currentUser) return;
+    if (isPreviewMode) {
+      ensureSeedScreenTimeForPreview(currentUser.id);
+    }
+    const tick = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      recordActiveSeconds(currentUser.id, 15);
+      continuousSecondsRef.current += 15;
+      if (
+        breakReminderMinutes > 0 &&
+        continuousSecondsRef.current >= breakReminderMinutes * 60
+      ) {
+        setShowBreakPrompt(true);
+      }
+    }, 15000);
+    return () => window.clearInterval(tick);
+  }, [breakReminderMinutes, currentUser, isPreviewMode]);
 
   // Support ?u=<handle> deep links from QR cards & shared profile links
   useEffect(() => {
@@ -401,7 +429,11 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       />
       <StoryCreatorModal
         isOpen={showBlinkCreator}
-        onClose={() => setShowBlinkCreator(false)}
+        initialAddYoursChain={addYoursSeed}
+        onClose={() => {
+          setShowBlinkCreator(false);
+          setAddYoursSeed(null);
+        }}
       />
       <StoryViewerModal
         authorId={blinkViewerAuthorId}
@@ -415,6 +447,16 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         onOpenSpark={(sparkId) => {
           setFocusSparkId(sparkId);
           setActiveTab('sparks');
+        }}
+        onJoinAddYours={(seed) => {
+          setBlinkViewerAuthorId(null);
+          setBlinkViewerInitialId(null);
+          setAddYoursSeed(seed);
+          setShowBlinkCreator(true);
+        }}
+        onSwitchBlink={(targetAuthorId, targetBlinkId) => {
+          setBlinkViewerAuthorId(targetAuthorId);
+          setBlinkViewerInitialId(targetBlinkId);
         }}
       />
       <ChatSettingsModal
@@ -515,6 +557,67 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         onViewProfile={(uid) => setViewProfileUserId(uid)}
       />
       <CallOverlayModal />
+
+      {/* Take a Break Wellbeing Prompt */}
+      {showBreakPrompt && (
+        <div
+          onClick={() => {
+            continuousSecondsRef.current = 0;
+            setShowBreakPrompt(false);
+          }}
+          className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-[#11121A] border border-emerald-500/35 p-6 text-center space-y-4 shadow-2xl"
+          >
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center">
+              <Coffee className="w-7 h-7 text-emerald-300" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-extrabold text-white">Time for a quick break?</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                You&apos;ve been active for {breakReminderMinutes || 20} minutes. Stretch, hydrate, or rest your eyes for a moment.
+              </p>
+            </div>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  continuousSecondsRef.current = 0;
+                  setShowBreakPrompt(false);
+                }}
+                className="w-full min-h-[44px] rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-bold"
+              >
+                Got it · Snooze timer
+              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    continuousSecondsRef.current = 0;
+                    setShowBreakPrompt(false);
+                    void setBreakReminderMinutes(0);
+                  }}
+                  className="min-h-[40px] rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-zinc-300"
+                >
+                  Turn off reminders
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    continuousSecondsRef.current = 0;
+                    setShowBreakPrompt(false);
+                  }}
+                  className="min-h-[40px] rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-zinc-200"
+                >
+                  Keep browsing
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

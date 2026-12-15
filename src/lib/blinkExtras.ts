@@ -38,6 +38,13 @@ export interface BlinkQuestionResponse {
   createdAt: string;
 }
 
+export interface BlinkAddYoursChainSeed {
+  chainId: string;
+  prompt: string;
+  starterUserId: string;
+  starterHandle: string;
+}
+
 export type BlinkSticker =
   | {
       kind: 'sticker';
@@ -78,7 +85,61 @@ export type BlinkSticker =
       targetAt: string;
       emoji?: string;
       subscribers: string[];
+    }
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'quiz';
+      x: number;
+      y: number;
+      question: string;
+      options: BlinkPollStickerOption[];
+      correctOptionId: string;
+    }
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'link';
+      x: number;
+      y: number;
+      url: string;
+      label: string;
+      clicks: number;
+    }
+  | {
+      kind: 'sticker';
+      stickerId: string;
+      stickerType: 'add_yours';
+      x: number;
+      y: number;
+      chainId: string;
+      prompt: string;
+      starterUserId: string;
+      starterHandle: string;
     };
+
+export function normalizeStickerHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function getUrlDisplayHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return rawUrl;
+  }
+}
 
 export interface SparkReshareBlinkPayload {
   kind: 'spark_reshare';
@@ -147,13 +208,49 @@ export function isBlinkStickerEntry(entry: any): entry is BlinkSticker {
       (entry.stickerType === 'poll' ||
         entry.stickerType === 'question' ||
         entry.stickerType === 'slider' ||
-        entry.stickerType === 'countdown')
+        entry.stickerType === 'countdown' ||
+        entry.stickerType === 'quiz' ||
+        entry.stickerType === 'link' ||
+        entry.stickerType === 'add_yours')
   );
 }
 
 export function getBlinkStickers(mentions?: Array<any> | null): BlinkSticker[] {
   if (!Array.isArray(mentions)) return [];
   return mentions.filter(isBlinkStickerEntry);
+}
+
+export function getBlinkAddYoursEntries(
+  blinks: BlinkStory[],
+  chainId: string,
+  viewerId: string | null | undefined,
+  usersById?: Record<string, UserProfile>,
+  mutedUserIds: string[] = []
+): { blink: BlinkStory; sticker: Extract<BlinkSticker, { stickerType: 'add_yours' }> }[] {
+  if (!chainId) return [];
+  const muted = new Set(mutedUserIds);
+  const now = new Date();
+  const entries: {
+    blink: BlinkStory;
+    sticker: Extract<BlinkSticker, { stickerType: 'add_yours' }>;
+  }[] = [];
+
+  for (const blink of blinks) {
+    if (muted.has(blink.author_id)) continue;
+    if (new Date(blink.expires_at) <= now) continue;
+    if (!canViewerSeeBlink(blink, viewerId, usersById?.[blink.author_id])) continue;
+    const match = getBlinkStickers(blink.mentions).find(
+      (s): s is Extract<BlinkSticker, { stickerType: 'add_yours' }> =>
+        s.stickerType === 'add_yours' && s.chainId === chainId
+    );
+    if (match) {
+      entries.push({ blink, sticker: match });
+    }
+  }
+
+  return entries.sort(
+    (a, b) => new Date(b.blink.created_at).getTime() - new Date(a.blink.created_at).getTime()
+  );
 }
 
 export function getBlinkMentionChips(mentions?: Array<any> | null) {

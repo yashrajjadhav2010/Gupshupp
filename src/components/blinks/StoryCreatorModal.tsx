@@ -1,10 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AtSign,
   BarChart3,
   CalendarClock,
   Camera,
+  CheckCircle2,
   Globe,
+  HelpCircle,
+  Layers,
+  Link2,
   Loader2,
   MessageSquare,
   Music2,
@@ -19,7 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { BlinkSticker } from '../../lib/blinkExtras';
+import {
+  BlinkAddYoursChainSeed,
+  BlinkSticker,
+  getUrlDisplayHost,
+  normalizeStickerHttpUrl,
+} from '../../lib/blinkExtras';
 import { BLINK_GRADIENTS } from '../../lib/constants';
 import {
   applyMentionSuggestion,
@@ -38,12 +47,24 @@ import { CloseFriendsModal } from './CloseFriendsModal';
 interface StoryCreatorModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialAddYoursChain?: BlinkAddYoursChainSeed | null;
 }
+
+const ADD_YOURS_IDEAS = [
+  'Show your workspace right now',
+  'Last photo in your camera roll',
+  'Coffee or matcha check',
+  'Tonight’s soundtrack',
+];
 
 const MOOD_TAGS = ['✨ Vibing', '🔥 Lit', '☕ Chill', '🎧 Music', '🚀 Grinding', '🌙 Late Night'];
 const MENTION_STYLES: BlinkMention['style'][] = ['rainbow', 'frosted', 'minimal', 'solid'];
 
-export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
+export function StoryCreatorModal({
+  isOpen,
+  onClose,
+  initialAddYoursChain,
+}: StoryCreatorModalProps) {
   const { currentUser, users, createBlink } = useApp();
   const [mediaType, setMediaType] = useState<'image' | 'text'>('text');
   const [imageUrl, setImageUrl] = useState('');
@@ -57,10 +78,13 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const [stickers, setStickers] = useState<BlinkSticker[]>([]);
   const [showStickerTray, setShowStickerTray] = useState(false);
   const [stickerDraftTab, setStickerDraftTab] = useState<
-    'poll' | 'question' | 'slider' | 'countdown'
+    'poll' | 'quiz' | 'question' | 'slider' | 'countdown' | 'link' | 'add_yours'
   >('poll');
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>(['Yes', 'No']);
+  const [quizQuestion, setQuizQuestion] = useState('');
+  const [quizOptions, setQuizOptions] = useState<string[]>(['', '']);
+  const [quizCorrectIdx, setQuizCorrectIdx] = useState(0);
   const [questionPrompt, setQuestionPrompt] = useState('Ask me anything!');
   const [sliderPrompt, setSliderPrompt] = useState('Rate this vibe!');
   const [sliderEmoji, setSliderEmoji] = useState('🔥');
@@ -72,6 +96,9 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   });
   const [countdownTime, setCountdownTime] = useState('20:00');
+  const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [linkLabelInput, setLinkLabelInput] = useState('');
+  const [addYoursPrompt, setAddYoursPrompt] = useState('');
   const [showMentionPicker, setShowMentionPicker] = useState(false);
   const [mentionSearch, setMentionSearch] = useState('');
   const [mentionStyle, setMentionStyle] = useState<BlinkMention['style']>('rainbow');
@@ -86,9 +113,35 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const draggingItemRef = useRef<{ kind: 'mention' | 'sticker'; index: number } | null>(null);
 
+  useEffect(() => {
+    if (!isOpen || !initialAddYoursChain) return;
+    setStickers((prev) => {
+      const alreadyHasChain = prev.some(
+        (s) => s.stickerType === 'add_yours' && s.chainId === initialAddYoursChain.chainId
+      );
+      if (alreadyHasChain) return prev;
+      const withoutOtherChains = prev.filter((s) => s.stickerType !== 'add_yours');
+      return [
+        ...withoutOtherChains.slice(0, 2),
+        {
+          kind: 'sticker',
+          stickerId: `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          stickerType: 'add_yours',
+          x: 50,
+          y: 66,
+          chainId: initialAddYoursChain.chainId,
+          prompt: initialAddYoursChain.prompt,
+          starterUserId: initialAddYoursChain.starterUserId,
+          starterHandle: initialAddYoursChain.starterHandle,
+        },
+      ];
+    });
+  }, [initialAddYoursChain, isOpen]);
+
   if (!isOpen || !currentUser) return null;
 
   const closeFriendsCount = currentUser.vault_settings?.closeFriendsIds?.length || 0;
+  const normalizedLinkUrl = normalizeStickerHttpUrl(linkUrlInput);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -154,6 +207,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
   };
 
   const handleAddInteractiveSticker = () => {
+    if (stickers.length >= 3) return;
     const id = `stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const y = Math.min(76, 56 + (stickers.length % 2) * 16);
     if (stickerDraftTab === 'poll') {
@@ -174,6 +228,37 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
       ]);
       setPollQuestion('');
       setPollOptions(['Yes', 'No']);
+      setShowStickerTray(false);
+    } else if (stickerDraftTab === 'quiz') {
+      const q = quizQuestion.trim();
+      const validPairs = quizOptions
+        .map((text, origIdx) => ({ text: text.trim(), origIdx }))
+        .filter((item) => Boolean(item.text))
+        .slice(0, 4);
+      if (!q || validPairs.length < 2) return;
+      const mapped = validPairs.map((item, i) => ({
+        id: `qo_${i}_${Date.now()}`,
+        text: item.text,
+        votes: [],
+        isCorrect: item.origIdx === quizCorrectIdx,
+      }));
+      const correct = mapped.find((m) => m.isCorrect) || mapped[0];
+      setStickers((prev) => [
+        ...prev,
+        {
+          kind: 'sticker',
+          stickerId: id,
+          stickerType: 'quiz',
+          x: 50,
+          y,
+          question: q.slice(0, 90),
+          options: mapped.map(({ id: oid, text, votes }) => ({ id: oid, text, votes })),
+          correctOptionId: correct.id,
+        },
+      ]);
+      setQuizQuestion('');
+      setQuizOptions(['', '']);
+      setQuizCorrectIdx(0);
       setShowStickerTray(false);
     } else if (stickerDraftTab === 'question') {
       const prompt = questionPrompt.trim();
@@ -208,7 +293,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         },
       ]);
       setShowStickerTray(false);
-    } else {
+    } else if (stickerDraftTab === 'countdown') {
       const title = countdownTitle.trim();
       const target = new Date(`${countdownDate}T${countdownTime}`);
       if (!title || Number.isNaN(target.getTime())) return;
@@ -227,6 +312,45 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
         },
       ]);
       setCountdownTitle('');
+      setShowStickerTray(false);
+    } else if (stickerDraftTab === 'link') {
+      if (!normalizedLinkUrl) return;
+      const label = (linkLabelInput.trim() || getUrlDisplayHost(normalizedLinkUrl)).slice(0, 36);
+      setStickers((prev) => [
+        ...prev,
+        {
+          kind: 'sticker',
+          stickerId: id,
+          stickerType: 'link',
+          x: 50,
+          y,
+          url: normalizedLinkUrl,
+          label,
+          clicks: 0,
+        },
+      ]);
+      setLinkUrlInput('');
+      setLinkLabelInput('');
+      setShowStickerTray(false);
+    } else {
+      const prompt = addYoursPrompt.trim();
+      if (!prompt) return;
+      const chainId = `chain_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setStickers((prev) => [
+        ...prev.filter((s) => s.stickerType !== 'add_yours'),
+        {
+          kind: 'sticker',
+          stickerId: id,
+          stickerType: 'add_yours',
+          x: 50,
+          y,
+          chainId,
+          prompt: prompt.slice(0, 80),
+          starterUserId: currentUser.id,
+          starterHandle: currentUser.handle,
+        },
+      ]);
+      setAddYoursPrompt('');
       setShowStickerTray(false);
     }
   };
@@ -302,6 +426,17 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {initialAddYoursChain && (
+          <div className="rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs text-fuchsia-200">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Layers className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="truncate">
+                Adding to <strong>@{initialAddYoursChain.starterHandle}</strong>&apos;s prompt chain
+              </span>
+            </span>
+          </div>
+        )}
 
         {uploadError && (
           <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
@@ -534,6 +669,9 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
               {(
                 [
                   { id: 'poll', label: 'Poll', icon: BarChart3 },
+                  { id: 'quiz', label: 'Quiz', icon: HelpCircle },
+                  { id: 'add_yours', label: 'Add Yours', icon: Layers },
+                  { id: 'link', label: 'Link', icon: Link2 },
                   { id: 'question', label: 'Q&A', icon: MessageSquare },
                   { id: 'slider', label: 'Slider', icon: SlidersHorizontal },
                   { id: 'countdown', label: 'Event', icon: CalendarClock },
@@ -546,7 +684,7 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                     key={t.id}
                     type="button"
                     onClick={() => setStickerDraftTab(t.id)}
-                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition-colors ${
+                    className={`min-h-[34px] py-1.5 px-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
                       active
                         ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
                         : 'text-zinc-400 hover:text-zinc-200'
@@ -604,6 +742,133 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                     </button>
                   )}
                 </div>
+              </div>
+            )}
+
+            {stickerDraftTab === 'quiz' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={quizQuestion}
+                  onChange={(e) => setQuizQuestion(e.target.value.slice(0, 90))}
+                  placeholder="Quiz question (e.g., Guess my favorite album)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                />
+                <div className="space-y-1.5">
+                  {quizOptions.map((opt, idx) => {
+                    const isCorrect = quizCorrectIdx === idx;
+                    return (
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQuizCorrectIdx(idx)}
+                          title="Mark as correct answer"
+                          aria-label={`Mark option ${idx + 1} as correct`}
+                          className={`min-w-[32px] min-h-[32px] rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+                            isCorrect
+                              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                              : 'bg-white/5 border-white/10 text-zinc-500 hover:text-zinc-200'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                        </button>
+                        <input
+                          type="text"
+                          value={opt}
+                          onChange={(e) =>
+                            setQuizOptions((prev) =>
+                              prev.map((v, i) => (i === idx ? e.target.value.slice(0, 40) : v))
+                            )
+                          }
+                          placeholder={isCorrect ? `Option ${idx + 1} (Correct answer)` : `Option ${idx + 1}`}
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-[#11121A] border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                        />
+                        {quizOptions.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuizOptions((prev) => prev.filter((_, i) => i !== idx));
+                              if (quizCorrectIdx >= idx) {
+                                setQuizCorrectIdx((c) => Math.max(0, c - 1));
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-white/5 text-zinc-400 hover:text-rose-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div className="flex items-center justify-between gap-2">
+                    {quizOptions.length < 4 ? (
+                      <button
+                        type="button"
+                        onClick={() => setQuizOptions((prev) => [...prev, ''])}
+                        className="text-[11px] font-semibold text-fuchsia-300 hover:text-fuchsia-200 inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add option</span>
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="text-[10px] text-emerald-300/90">
+                      Tap check icon to set answer
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {stickerDraftTab === 'add_yours' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={addYoursPrompt}
+                  onChange={(e) => setAddYoursPrompt(e.target.value.slice(0, 80))}
+                  placeholder="Start a chain prompt (e.g., Show your sunset view)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {ADD_YOURS_IDEAS.map((idea) => (
+                    <button
+                      key={idea}
+                      type="button"
+                      onClick={() => setAddYoursPrompt(idea)}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-fuchsia-500/20 border border-white/10 text-[10px] font-semibold text-zinc-300 transition-colors"
+                    >
+                      {idea}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  Friends can tap Add Yours on your Blink to join this shared prompt chain.
+                </p>
+              </div>
+            )}
+
+            {stickerDraftTab === 'link' && (
+              <div className="space-y-2">
+                <input
+                  type="url"
+                  value={linkUrlInput}
+                  onChange={(e) => setLinkUrlInput(e.target.value.slice(0, 260))}
+                  placeholder="Paste URL (e.g., open.spotify.com/... or gupshup.app)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                />
+                <input
+                  type="text"
+                  value={linkLabelInput}
+                  onChange={(e) => setLinkLabelInput(e.target.value.slice(0, 36))}
+                  placeholder="Custom label (optional, e.g. Listen Now)"
+                  className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                />
+                {linkUrlInput.trim() && !normalizedLinkUrl && (
+                  <p className="text-[11px] text-rose-300">
+                    Enter a valid http/https website address.
+                  </p>
+                )}
               </div>
             )}
 
@@ -698,6 +963,14 @@ export function StoryCreatorModal({ isOpen, onClose }: StoryCreatorModalProps) {
                 stickers.length >= 3 ||
                 (stickerDraftTab === 'poll'
                   ? !pollQuestion.trim() || pollOptions.filter((o) => o.trim()).length < 2
+                  : stickerDraftTab === 'quiz'
+                  ? !quizQuestion.trim() ||
+                    quizOptions.filter((o) => o.trim()).length < 2 ||
+                    !quizOptions[quizCorrectIdx]?.trim()
+                  : stickerDraftTab === 'add_yours'
+                  ? !addYoursPrompt.trim()
+                  : stickerDraftTab === 'link'
+                  ? !normalizedLinkUrl
                   : stickerDraftTab === 'question'
                   ? !questionPrompt.trim()
                   : stickerDraftTab === 'slider'

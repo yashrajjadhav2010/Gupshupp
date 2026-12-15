@@ -4,6 +4,7 @@ import {
   Archive,
   Bookmark,
   CalendarClock,
+  Download,
   EyeOff,
   Flame,
   Heart,
@@ -20,6 +21,7 @@ import {
   Repeat2,
   Send,
   ShieldAlert,
+  Star,
   Trash2,
   Users,
   Volume2,
@@ -30,6 +32,8 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import {
+  canViewerSeeSpark,
+  getSparkAudience,
   getSparkCommentPolicy,
   getSparkPrimaryImageUrl,
   getSparkTheme,
@@ -76,6 +80,7 @@ export function SparkFeed({
     deleteSpark,
     toggleMuteUser,
     toggleRestrictUser,
+    toggleFavoriteUser,
     publishScheduledSparkNow,
     cancelScheduledSpark,
     savedSparkIds,
@@ -91,7 +96,7 @@ export function SparkFeed({
   const [showScheduledSheet, setShowScheduledSheet] = useState(false);
   const [actionToast, setActionToast] = useState('');
   const [saveToastSpark, setSaveToastSpark] = useState<SparkPost | null>(null);
-  const [feedFilter, setFeedFilter] = useState<'all' | 'saved'>('all');
+  const [feedFilter, setFeedFilter] = useState<'all' | 'favorites' | 'close_friends' | 'saved'>('all');
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>('all');
   const [burstSparkId, setBurstSparkId] = useState<string | null>(null);
   const [isFeedMuted, setIsFeedMuted] = useState(false);
@@ -102,6 +107,7 @@ export function SparkFeed({
 
   const archivedIds = currentUser?.vault_settings?.archivedSparkIds || [];
   const mutedUserIds = currentUser?.vault_settings?.mutedUserIds || [];
+  const favoriteUserIds = currentUser?.vault_settings?.favoriteUserIds || [];
   const pinnedIds = currentUser?.vault_settings?.pinnedSparkIds || [];
   const restrictedUserIds = currentUser?.vault_settings?.restrictedUserIds || [];
   const hideFeedLikeCounts = Boolean(currentUser?.vault_settings?.hideFeedLikeCounts);
@@ -138,20 +144,37 @@ export function SparkFeed({
   }, [actionToast]);
 
   const visibleSparks = useMemo(() => {
-    const nonArchived = sparks.filter((s) => !archivedIds.includes(s.id));
+    const viewerId = currentUser?.id || '';
+    const allowed = sparks.filter(
+      (s) =>
+        !archivedIds.includes(s.id) &&
+        canViewerSeeSpark(s, viewerId, usersById[s.author_id])
+    );
+    if (feedFilter === 'favorites') {
+      return allowed.filter(
+        (s) => !mutedUserIds.includes(s.author_id) && favoriteUserIds.includes(s.author_id)
+      );
+    }
+    if (feedFilter === 'close_friends') {
+      return allowed.filter(
+        (s) => !mutedUserIds.includes(s.author_id) && getSparkAudience(s) === 'close_friends'
+      );
+    }
     if (feedFilter !== 'saved') {
-      return nonArchived.filter(
+      return allowed.filter(
         (s) => s.id === focusSparkId || !mutedUserIds.includes(s.author_id)
       );
     }
     if (selectedCollectionId === 'all') {
-      return nonArchived.filter((s) => savedSparkIds.includes(s.id));
+      return allowed.filter((s) => savedSparkIds.includes(s.id));
     }
     const col = savedCollections.find((c) => c.id === selectedCollectionId);
-    if (!col) return nonArchived.filter((s) => savedSparkIds.includes(s.id));
-    return nonArchived.filter((s) => col.sparkIds.includes(s.id));
+    if (!col) return allowed.filter((s) => savedSparkIds.includes(s.id));
+    return allowed.filter((s) => col.sparkIds.includes(s.id));
   }, [
     archivedIds,
+    currentUser?.id,
+    favoriteUserIds,
     feedFilter,
     focusSparkId,
     mutedUserIds,
@@ -159,6 +182,7 @@ export function SparkFeed({
     savedSparkIds,
     selectedCollectionId,
     sparks,
+    usersById,
   ]);
 
   const [activeSparkId, setActiveSparkId] = useState<string | null>(
@@ -349,11 +373,11 @@ export function SparkFeed({
               </h2>
             </div>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 shrink-0">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 overflow-x-auto no-scrollbar max-w-full">
               <button
                 type="button"
                 onClick={() => setFeedFilter('all')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
                   feedFilter === 'all' ? 'bg-white/15 text-white' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -361,8 +385,32 @@ export function SparkFeed({
               </button>
               <button
                 type="button"
+                onClick={() => setFeedFilter('favorites')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 inline-flex items-center gap-1 ${
+                  feedFilter === 'favorites'
+                    ? 'bg-amber-400/20 text-amber-200'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Star className="w-3 h-3 text-amber-400" />
+                <span>Favorites</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedFilter('close_friends')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 inline-flex items-center gap-1 ${
+                  feedFilter === 'close_friends'
+                    ? 'bg-emerald-500/25 text-emerald-200'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Star className="w-3 h-3 text-emerald-400 fill-emerald-400" />
+                <span>Close Friends</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setFeedFilter('saved')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
                   feedFilter === 'saved'
                     ? 'bg-white/15 text-white'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -451,21 +499,35 @@ export function SparkFeed({
           <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-violet-600/20 to-fuchsia-600/20 border border-white/10 flex items-center justify-center">
             {feedFilter === 'saved' ? (
               <Bookmark className="w-7 h-7 text-fuchsia-400" />
+            ) : feedFilter === 'favorites' ? (
+              <Star className="w-7 h-7 text-amber-400" />
+            ) : feedFilter === 'close_friends' ? (
+              <Star className="w-7 h-7 text-emerald-400 fill-emerald-400" />
             ) : (
               <Flame className="w-8 h-8 text-fuchsia-400" />
             )}
           </div>
           <div className="space-y-1">
             <h3 className="text-lg font-bold text-white">
-              {feedFilter === 'saved' ? 'No saved Sparks yet' : 'No Sparks yet'}
+              {feedFilter === 'saved'
+                ? 'No saved Sparks yet'
+                : feedFilter === 'favorites'
+                ? 'No Favorites Sparks yet'
+                : feedFilter === 'close_friends'
+                ? 'No Close Friends Sparks yet'
+                : 'No Sparks yet'}
             </h3>
             <p className="text-xs text-zinc-400 max-w-xs">
               {feedFilter === 'saved'
                 ? 'Tap the bookmark icon on any Spark to save it here for later.'
+                : feedFilter === 'favorites'
+                ? 'Star creators from their profile or the Spark menu to see their posts here first.'
+                : feedFilter === 'close_friends'
+                ? 'Sparks shared privately with Close Friends will show up right here.'
                 : 'Drop a photo album, text post, or interactive creator poll with location and soundtrack.'}
             </p>
           </div>
-          {feedFilter === 'saved' ? (
+          {feedFilter !== 'all' ? (
             <button
               type="button"
               onClick={() => setFeedFilter('all')}
@@ -969,6 +1031,48 @@ export function SparkFeed({
                   <span>{menuSparkHideLikes ? 'Show Like Count' : 'Hide Like Count'}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const nextAud =
+                      getSparkAudience(liveMenuSpark) === 'close_friends'
+                        ? 'everyone'
+                        : 'close_friends';
+                    await updateSparkControls(liveMenuSpark, { audience: nextAud });
+                    setActionToast(
+                      nextAud === 'close_friends'
+                        ? 'Audience: Close Friends only'
+                        : 'Audience: Everyone'
+                    );
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-emerald-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      getSparkAudience(liveMenuSpark) === 'close_friends'
+                        ? 'text-emerald-400 fill-emerald-400'
+                        : 'text-zinc-300'
+                    }`}
+                  />
+                  <span>
+                    {getSparkAudience(liveMenuSpark) === 'close_friends'
+                      ? 'Switch Audience to Everyone'
+                      : 'Restrict to Close Friends Only'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareSpark(liveMenuSpark);
+                    setMenuSpark(null);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-fuchsia-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <Download className="w-4 h-4 text-sky-400" />
+                  <span>Download Watermarked Card / Save</span>
+                </button>
+
                 <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-3 space-y-2">
                   <div className="text-[11px] font-bold text-zinc-400 flex items-center gap-1.5">
                     <MessageSquareOff className="w-3.5 h-3.5" />
@@ -1012,6 +1116,43 @@ export function SparkFeed({
               </>
             ) : (
               <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const favNow = await toggleFavoriteUser(liveMenuSpark.author_id);
+                    setMenuSpark(null);
+                    setActionToast(
+                      favNow
+                        ? `Added @${usersById[liveMenuSpark.author_id]?.handle || 'user'} to Favorites`
+                        : 'Removed from Favorites'
+                    );
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-amber-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      favoriteUserIds.includes(liveMenuSpark.author_id)
+                        ? 'text-amber-400 fill-amber-400'
+                        : 'text-amber-300'
+                    }`}
+                  />
+                  <span>
+                    {favoriteUserIds.includes(liveMenuSpark.author_id)
+                      ? `Remove @${usersById[liveMenuSpark.author_id]?.handle || 'user'} from Favorites`
+                      : `Add @${usersById[liveMenuSpark.author_id]?.handle || 'user'} to Favorites`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareSpark(liveMenuSpark);
+                    setMenuSpark(null);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-fuchsia-400/50 text-xs font-semibold text-white flex items-center gap-2.5"
+                >
+                  <Download className="w-4 h-4 text-sky-400" />
+                  <span>Download Watermarked Card / Save</span>
+                </button>
                 <button
                   type="button"
                   onClick={async () => {

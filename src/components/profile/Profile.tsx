@@ -3,6 +3,7 @@ import {
   Archive,
   BarChart3,
   Bookmark,
+  Clock,
   Edit3,
   ExternalLink,
   Eye,
@@ -51,6 +52,8 @@ import { RepostModal } from '../sparks/RepostModal';
 import { SaveToCollectionModal } from '../sparks/SaveToCollectionModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import {
+  canViewerSeeSpark,
+  getSparkAudience,
   getSparkCollab,
   getSparkCommentPolicy,
   getSparkPhotoTags,
@@ -63,6 +66,7 @@ import { ArchiveModal } from './ArchiveModal';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
 import { QRCodeCardModal } from './QRCodeCardModal';
 import { SettingsModal } from './SettingsModal';
+import { TimeSpentModal } from './TimeSpentModal';
 import { VibeRecapModal } from './VibeRecapModal';
 
 interface ProfileProps {
@@ -113,6 +117,7 @@ export function Profile({
   const [showQrModal, setShowQrModal] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showTimeSpent, setShowTimeSpent] = useState(false);
   const [showCloseFriends, setShowCloseFriends] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [showVibeRecap, setShowVibeRecap] = useState(false);
@@ -135,8 +140,13 @@ export function Profile({
     : null;
 
   const savedSparks = useMemo(
-    () => sparks.filter((s) => savedSparkIds.includes(s.id)),
-    [savedSparkIds, sparks]
+    () =>
+      sparks.filter(
+        (s) =>
+          savedSparkIds.includes(s.id) &&
+          (!currentUser || canViewerSeeSpark(s, currentUser.id, usersById[s.author_id]))
+      ),
+    [currentUser, savedSparkIds, sparks, usersById]
   );
 
   const activeCollection = useMemo(
@@ -193,8 +203,10 @@ export function Profile({
     const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
     return sparks.filter((s) => {
       if (archivedSet.has(s.id) || mutedSet.has(s.author_id)) return false;
-      const authorArchived = usersById[s.author_id]?.vault_settings?.archivedSparkIds || [];
+      const author = usersById[s.author_id];
+      const authorArchived = author?.vault_settings?.archivedSparkIds || [];
       if (authorArchived.includes(s.id)) return false;
+      if (!canViewerSeeSpark(s, currentUser.id, author)) return false;
       return getSparkPhotoTags(s).some((t) => t.userId === currentUser.id);
     });
   }, [archivedSet, currentUser, sparks, usersById]);
@@ -257,6 +269,15 @@ export function Profile({
             >
               <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
               <span>Recap</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowTimeSpent(true)}
+              title="Time Spent & Activity"
+              aria-label="Time Spent and Activity"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
+            >
+              <Clock className="w-4 h-4 text-emerald-300" />
             </button>
             <button
               type="button"
@@ -1012,6 +1033,42 @@ export function Profile({
 
                         <button
                           type="button"
+                          onClick={() => {
+                            const nextAudience =
+                              getSparkAudience(activeSelectedSpark) === 'close_friends'
+                                ? 'everyone'
+                                : 'close_friends';
+                            void updateSparkControls(activeSelectedSpark, {
+                              audience: nextAudience,
+                            });
+                            showPinToast(
+                              nextAudience === 'close_friends'
+                                ? 'Audience set to Close Friends'
+                                : 'Audience set to Everyone'
+                            );
+                          }}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1 transition-colors ${
+                            getSparkAudience(activeSelectedSpark) === 'close_friends'
+                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                              : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <Star
+                            className={`w-3 h-3 ${
+                              getSparkAudience(activeSelectedSpark) === 'close_friends'
+                                ? 'fill-emerald-400 text-emerald-400'
+                                : ''
+                            }`}
+                          />
+                          <span>
+                            {getSparkAudience(activeSelectedSpark) === 'close_friends'
+                              ? 'Close Friends'
+                              : 'Everyone'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() =>
                             void updateSparkControls(activeSelectedSpark, {
                               commentPolicy: nextPolicy,
@@ -1234,11 +1291,18 @@ export function Profile({
           setProfileTab('saved');
           setActiveCollectionId('all');
         }}
+        onOpenTimeSpent={() => setShowTimeSpent(true)}
         onOpenVaultSettings={onOpenVaultSettings}
         canOpenAdminPanel={canOpenAdminPanel}
         onOpenAdminPanel={onOpenAdminPanel}
         onOpenAuthSetup={onOpenAuthSetup}
         onSignOut={onSignOut}
+      />
+
+      <TimeSpentModal
+        isOpen={showTimeSpent}
+        onClose={() => setShowTimeSpent(false)}
+        onViewProfile={onViewProfile}
       />
 
       <VibeRecapModal isOpen={showVibeRecap} onClose={() => setShowVibeRecap(false)} />

@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bookmark,
   CalendarClock,
+  Captions,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   EyeOff,
   Flame,
   FolderOpen,
+  Globe,
   ImagePlus,
   Layers,
   ListTree,
@@ -25,6 +27,7 @@ import {
   Send,
   Sliders,
   Sparkles,
+  Star,
   Tag,
   Trash2,
   UserPlus,
@@ -48,6 +51,7 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import {
   MusicTrack,
+  SparkAudience,
   SparkCarouselSlide,
   SparkCommentPolicy,
   SparkDraft,
@@ -129,6 +133,8 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
 
   // Controls, Drafts & Scheduling state
   const [showControls, setShowControls] = useState(false);
+  const [audience, setAudience] = useState<SparkAudience>('everyone');
+  const [showAltEditor, setShowAltEditor] = useState(false);
   const [hideLikeCount, setHideLikeCount] = useState(false);
   const [commentPolicy, setCommentPolicy] = useState<SparkCommentPolicy>('everyone');
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -470,6 +476,8 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
     setShowCollabPicker(false);
     setCollabSearch('');
     setShowControls(false);
+    setAudience('everyone');
+    setShowAltEditor(false);
     setHideLikeCount(false);
     setCommentPolicy('everyone');
     setScheduleEnabled(false);
@@ -499,6 +507,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
         collab: collabMeta,
         hideLikes: hideLikeCount,
         commentPolicy,
+        audience,
       });
     }
     if (postKind === 'thread') {
@@ -508,6 +517,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
         collab: collabMeta,
         hideLikes: hideLikeCount,
         commentPolicy,
+        audience,
       });
     }
     if (postKind === 'poll') {
@@ -516,6 +526,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
         collab: collabMeta,
         hideLikes: hideLikeCount,
         commentPolicy,
+        audience,
         poll: {
           question: pollQuestion.trim(),
           allowMultiple,
@@ -533,14 +544,17 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
         collab: collabMeta,
         hideLikes: hideLikeCount,
         commentPolicy,
+        audience,
       });
     }
     return encodeSparkPhotoPayload({
       imageUrl: slides[0]?.imageUrl || '',
       photoTags: slides[0]?.tags || [],
+      altText: slides[0]?.alt?.trim() || undefined,
       collab: collabMeta,
       hideLikes: hideLikeCount,
       commentPolicy,
+      audience,
     });
   };
 
@@ -562,6 +576,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
       collabUserId: collabUser?.id || null,
       commentPolicy,
       hideLikeCount,
+      audience,
     });
     if (saved) {
       setActiveDraftId(saved.id);
@@ -592,6 +607,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
     setCollabUser(draft.collabUserId ? users.find((u) => u.id === draft.collabUserId) || null : null);
     setCommentPolicy(draft.commentPolicy || 'everyone');
     setHideLikeCount(Boolean(draft.hideLikeCount));
+    setAudience(draft.audience === 'close_friends' ? 'close_friends' : 'everyone');
     setActiveDraftId(draft.id);
     setDrawerTab('none');
     setStatusToast('Draft loaded');
@@ -1034,6 +1050,19 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                     <span>{taggingMode ? 'Done Tagging' : `Tag People${totalTagsCount ? ` (${totalTagsCount})` : ''}`}</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => setShowAltEditor((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                      showAltEditor || Boolean(activeSlide?.alt?.trim())
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                        : 'bg-white/[0.06] hover:bg-white/10 border-white/10 text-white'
+                    }`}
+                  >
+                    <Captions className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>{activeSlide?.alt?.trim() ? 'Alt Text ✓' : 'Alt Text'}</span>
+                  </button>
+
                   {slides.length > 1 && (
                     <div className="ml-auto flex items-center gap-1">
                       <button
@@ -1057,6 +1086,35 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                     </div>
                   )}
                 </div>
+
+                {/* Per-Slide Alt Text Editor */}
+                {showAltEditor && activeSlide && (
+                  <div className="rounded-2xl bg-[#0a0c12] border border-emerald-500/35 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-emerald-300">
+                        Alt text {slides.length > 1 ? `(Slide ${activeSlideIdx + 1})` : ''}
+                      </span>
+                      <span className="text-zinc-500 font-mono-num">
+                        {(activeSlide.alt || '').length}/220
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={220}
+                      value={activeSlide.alt || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSlides((prev) =>
+                          prev.map((s, idx) =>
+                            idx === activeSlideIdx ? { ...s, alt: val } : s
+                          )
+                        );
+                      }}
+                      placeholder="Describe this photo for screen readers & ALT badge..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                )}
 
                 {/* Inline People Tag Picker when user taps on image */}
                 {taggingMode && pendingTagPoint && (
@@ -1715,6 +1773,36 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
           </button>
         </div>
 
+        {/* Audience Selector: Everyone vs Close Friends */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0c0e14] border border-white/10">
+          <button
+            type="button"
+            onClick={() => setAudience('everyone')}
+            className={`min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+              audience === 'everyone'
+                ? 'bg-white/[0.12] text-white border border-white/15'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5 text-sky-300" />
+            <span>Everyone</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAudience('close_friends')}
+            className={`min-h-[38px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+              audience === 'close_friends'
+                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Star className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
+            <span>
+              Close Friends ({(currentUser?.vault_settings?.closeFriendsIds || []).length})
+            </span>
+          </button>
+        </div>
+
         {/* Post Controls & Schedule */}
         <div className="rounded-2xl bg-[#0c0e14] border border-white/10 overflow-hidden">
           <button
@@ -1727,7 +1815,10 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
               <span>Controls, Privacy & Schedule</span>
             </span>
             <span className="flex items-center gap-1.5 text-[10px] text-zinc-400">
-              {(hideLikeCount || commentPolicy !== 'everyone' || scheduleEnabled) && (
+              {(hideLikeCount ||
+                commentPolicy !== 'everyone' ||
+                scheduleEnabled ||
+                audience === 'close_friends') && (
                 <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-bold">
                   Custom
                 </span>

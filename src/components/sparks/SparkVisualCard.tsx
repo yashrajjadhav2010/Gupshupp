@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   BarChart3,
+  Captions,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -9,12 +10,14 @@ import {
   MapPin,
   MessageSquareText,
   Repeat2,
+  Star,
   Tag,
   Users,
 } from 'lucide-react';
 import {
   formatSparkRelativeShort,
   formatSparkTweetTime,
+  getSparkAudience,
   getSparkTheme,
   parseSparkContent,
   SparkCollabMeta,
@@ -51,34 +54,88 @@ export function SparkVisualCard({
   const [threadExpanded, setThreadExpanded] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [showPhotoTags, setShowPhotoTags] = useState(false);
+  const [showAltPopover, setShowAltPopover] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const parsed = parseSparkContent(spark.image_url);
   const acceptedCollab: SparkCollabMeta | null =
     parsed.collab?.status === 'accepted' ? parsed.collab : null;
+  const isCloseFriends = getSparkAudience(spark) === 'close_friends';
 
-  const renderTaggedOverlay = (tags: SparkPhotoTag[]) => {
-    if (!tags || tags.length === 0 || variant === 'tile') return null;
+  const renderPhotoTopControls = (tags: SparkPhotoTag[], customAlt?: string) => {
+    const cleanAlt = customAlt?.trim() || '';
+    if (variant === 'tile') return null;
+    if ((!tags || tags.length === 0) && !cleanAlt && !isCloseFriends) return null;
+
     return (
       <>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowPhotoTags((v) => !v);
-          }}
-          aria-label={showPhotoTags ? 'Hide tagged people' : 'View tagged people'}
+        <div
           className={`absolute left-3.5 ${
             variant === 'lightbox' ? 'bottom-3' : 'top-16 md:top-4'
-          } z-20 px-2.5 py-1.5 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
-            showPhotoTags
-              ? 'bg-fuchsia-600/85 border-fuchsia-300 text-white'
-              : 'bg-black/65 border-white/20 text-white hover:bg-black/80'
-          }`}
+          } z-20 flex flex-wrap items-center gap-1.5`}
         >
-          <Tag className="w-3 h-3" />
-          <span>{tags.length}</span>
-        </button>
+          {isCloseFriends && (
+            <span className="px-2.5 py-1 rounded-full bg-emerald-600/90 backdrop-blur-md border border-emerald-300/40 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow">
+              <Star className="w-3 h-3 fill-white" />
+              <span>Close Friends</span>
+            </span>
+          )}
+
+          {tags && tags.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowPhotoTags((v) => !v);
+              }}
+              aria-label={showPhotoTags ? 'Hide tagged people' : 'View tagged people'}
+              className={`px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                showPhotoTags
+                  ? 'bg-fuchsia-600/85 border-fuchsia-300 text-white'
+                  : 'bg-black/65 border-white/20 text-white hover:bg-black/80'
+              }`}
+            >
+              <Tag className="w-3 h-3" />
+              <span>{tags.length}</span>
+            </button>
+          )}
+
+          {cleanAlt && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowAltPopover((v) => !v);
+              }}
+              aria-label="View image alt text"
+              className={`px-2 py-1 rounded-full backdrop-blur-md border text-[10px] font-extrabold tracking-wide flex items-center gap-1 transition-colors ${
+                showAltPopover
+                  ? 'bg-emerald-600/90 border-emerald-300 text-white'
+                  : 'bg-black/65 border-white/20 text-white hover:bg-black/80'
+              }`}
+            >
+              <Captions className="w-3 h-3" />
+              <span>ALT</span>
+            </button>
+          )}
+        </div>
+
+        {showAltPopover && cleanAlt && (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowAltPopover(false);
+            }}
+            className={`absolute left-3.5 right-14 sm:max-w-xs ${
+              variant === 'lightbox' ? 'bottom-12' : 'top-28 md:top-14'
+            } z-30 p-3 rounded-2xl bg-[#0e1018]/95 backdrop-blur-xl border border-emerald-400/40 text-xs text-zinc-100 leading-relaxed shadow-2xl`}
+          >
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 mb-1">
+              Image Description (ALT)
+            </div>
+            <p className="break-words">{cleanAlt}</p>
+          </div>
+        )}
 
         {showPhotoTags &&
           tags.map((tag) => (
@@ -102,11 +159,12 @@ export function SparkVisualCard({
   if (parsed.kind === 'photo') {
     const width = variant === 'tile' ? 420 : variant === 'lightbox' ? 960 : 1080;
     const tags = parsed.photoTags || [];
+    const customAlt = parsed.altText?.trim() || '';
     return (
       <div className="relative w-full h-full">
         <img
           src={optimizeCloudinaryUrl(parsed.imageUrl, { width })}
-          alt={spark.caption || 'Spark photo'}
+          alt={customAlt || spark.caption || 'Spark photo'}
           loading={priority ? 'eager' : 'lazy'}
           referrerPolicy="no-referrer"
           className={
@@ -117,6 +175,14 @@ export function SparkVisualCard({
               : 'w-full h-full object-cover'
           }
         />
+        {variant === 'tile' && isCloseFriends && (
+          <span
+            title="Close Friends"
+            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600/90 backdrop-blur-md flex items-center justify-center text-white shadow"
+          >
+            <Star className="w-3 h-3 fill-white" />
+          </span>
+        )}
         {variant === 'tile' && acceptedCollab && (
           <span
             title={`Collab with @${acceptedCollab.handle}`}
@@ -134,7 +200,7 @@ export function SparkVisualCard({
             <span>{tags.length}</span>
           </span>
         )}
-        {renderTaggedOverlay(tags)}
+        {renderPhotoTopControls(tags, customAlt)}
       </div>
     );
   }
@@ -150,7 +216,7 @@ export function SparkVisualCard({
         <div className="relative w-full h-full">
           <img
             src={optimizeCloudinaryUrl(slides[0]?.imageUrl, { width })}
-            alt={spark.caption || 'Spark album'}
+            alt={slides[0]?.alt?.trim() || spark.caption || 'Spark album'}
             loading={priority ? 'eager' : 'lazy'}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -162,6 +228,14 @@ export function SparkVisualCard({
             <Layers className="w-3 h-3 text-fuchsia-300" />
             <span>{slides.length}</span>
           </span>
+          {isCloseFriends && (
+            <span
+              title="Close Friends"
+              className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600/90 backdrop-blur-md flex items-center justify-center text-white shadow"
+            >
+              <Star className="w-3 h-3 fill-white" />
+            </span>
+          )}
           {acceptedCollab && (
             <span
               title={`Collab with @${acceptedCollab.handle}`}
@@ -193,9 +267,11 @@ export function SparkVisualCard({
             if (dx < 0 && safeIdx < slides.length - 1) {
               setSlideIdx(safeIdx + 1);
               setShowPhotoTags(false);
+              setShowAltPopover(false);
             } else if (dx > 0 && safeIdx > 0) {
               setSlideIdx(safeIdx - 1);
               setShowPhotoTags(false);
+              setShowAltPopover(false);
             }
           }
         }}
@@ -208,7 +284,10 @@ export function SparkVisualCard({
             <div key={`${slide.imageUrl}_${idx}`} className="w-full h-full shrink-0">
               <img
                 src={optimizeCloudinaryUrl(slide.imageUrl, { width })}
-                alt={spark.caption ? `${spark.caption} (${idx + 1})` : `Slide ${idx + 1}`}
+                alt={
+                  slide.alt?.trim() ||
+                  (spark.caption ? `${spark.caption} (${idx + 1})` : `Slide ${idx + 1}`)
+                }
                 loading={idx === 0 && priority ? 'eager' : 'lazy'}
                 referrerPolicy="no-referrer"
                 className={
@@ -233,8 +312,8 @@ export function SparkVisualCard({
           </span>
         </div>
 
-        {/* Tag People Overlay for Current Slide */}
-        {renderTaggedOverlay(currentSlide?.tags || [])}
+        {/* Tag People & Alt Text Overlay for Current Slide */}
+        {renderPhotoTopControls(currentSlide?.tags || [], currentSlide?.alt)}
 
         {/* Prev / Next Navigation */}
         {safeIdx > 0 && (

@@ -84,6 +84,7 @@ export interface SparkCollection {
 }
 
 export type SparkCommentPolicy = 'everyone' | 'followers' | 'off';
+export type SparkAudience = 'everyone' | 'close_friends';
 
 export interface SparkPhotoTag {
   userId: string;
@@ -96,6 +97,7 @@ export interface SparkPhotoTag {
 export interface SparkCarouselSlide {
   imageUrl: string;
   tags?: SparkPhotoTag[];
+  alt?: string;
 }
 
 export interface SparkDraft {
@@ -114,6 +116,7 @@ export interface SparkDraft {
   collabUserId?: string | null;
   commentPolicy?: SparkCommentPolicy;
   hideLikeCount?: boolean;
+  audience?: SparkAudience;
   updatedAt: string;
 }
 
@@ -136,6 +139,9 @@ export interface VaultSettings {
   biometricsEnabled: boolean;
   biometricCredentialId?: string;
   closeFriendsIds?: string[];
+  favoriteUserIds?: string[];
+  hiddenWords?: string[];
+  breakReminderMinutes?: 0 | 10 | 20 | 30 | 60;
   blinkHighlights?: BlinkHighlight[];
   starredMessages?: StarredMessageEntry[];
   savedSparkIds?: string[];

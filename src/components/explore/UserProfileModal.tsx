@@ -23,6 +23,7 @@ import {
   Share2,
   ShieldAlert,
   Sparkles,
+  Star,
   Tag,
   UserCheck,
   UserPlus,
@@ -52,6 +53,7 @@ import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import {
+  canViewerSeeSpark,
   encodeSparkPollPayload,
   getSparkCollab,
   getSparkPhotoTags,
@@ -101,6 +103,7 @@ export function UserProfileModal({
     toggleBlockUser,
     toggleMuteUser,
     toggleRestrictUser,
+    toggleFavoriteUser,
     openOrCreateDirectChat,
     toggleSparkLike,
     voteSparkPoll,
@@ -174,14 +177,23 @@ export function UserProfileModal({
 
   const userSparks = useMemo(() => {
     if (!activeUserId) return [];
+    const viewerId = currentUser?.id || '';
     const map = new Map<string, SparkPost>();
     for (const s of fetchedSparks) {
-      if (isSparkAuthorOrCollab(s, activeUserId) && !userArchivedSet.has(s.id)) {
+      if (
+        isSparkAuthorOrCollab(s, activeUserId) &&
+        !userArchivedSet.has(s.id) &&
+        canViewerSeeSpark(s, viewerId, usersById[s.author_id] || activeProfileUser)
+      ) {
         map.set(s.id, s);
       }
     }
     for (const s of sparks) {
-      if (isSparkAuthorOrCollab(s, activeUserId) && !userArchivedSet.has(s.id)) {
+      if (
+        isSparkAuthorOrCollab(s, activeUserId) &&
+        !userArchivedSet.has(s.id) &&
+        canViewerSeeSpark(s, viewerId, usersById[s.author_id] || activeProfileUser)
+      ) {
         map.set(s.id, s);
       }
     }
@@ -193,17 +205,20 @@ export function UserProfileModal({
       if (bPin !== -1) return 1;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
-  }, [activeUserId, fetchedSparks, sparks, userArchivedSet, userPinnedIds]);
+  }, [activeProfileUser, activeUserId, currentUser?.id, fetchedSparks, sparks, userArchivedSet, userPinnedIds, usersById]);
 
   const taggedSparks = useMemo(() => {
     if (!activeUserId) return [];
+    const viewerId = currentUser?.id || '';
     return sparks.filter((s) => {
       if (userArchivedSet.has(s.id)) return false;
-      const authorArchived = usersById[s.author_id]?.vault_settings?.archivedSparkIds || [];
+      const author = usersById[s.author_id];
+      const authorArchived = author?.vault_settings?.archivedSparkIds || [];
       if (authorArchived.includes(s.id)) return false;
+      if (!canViewerSeeSpark(s, viewerId, author)) return false;
       return getSparkPhotoTags(s).some((t) => t.userId === activeUserId);
     });
-  }, [activeUserId, sparks, userArchivedSet, usersById]);
+  }, [activeUserId, currentUser?.id, sparks, userArchivedSet, usersById]);
 
   const activeSelectedSpark = selectedSpark
     ? userSparks.find((s) => s.id === selectedSpark.id) ||
@@ -221,6 +236,7 @@ export function UserProfileModal({
         collab: parsed.collab || null,
         hideLikes: parsed.hideLikes,
         commentPolicy: parsed.commentPolicy,
+        audience: parsed.audience,
       });
       setFetchedSparks((prev) =>
         prev.map((s) => (s.id === targetSpark.id ? { ...s, image_url: nextUrl } : s))
@@ -251,6 +267,7 @@ export function UserProfileModal({
   );
   const isMuted = Boolean(currentUser.vault_settings?.mutedUserIds?.includes(user.id));
   const isRestricted = Boolean(currentUser.vault_settings?.restrictedUserIds?.includes(user.id));
+  const isFavorite = Boolean(currentUser.vault_settings?.favoriteUserIds?.includes(user.id));
   const hideFeedLikes = Boolean(currentUser.vault_settings?.hideFeedLikeCounts);
 
   const followers = follows.filter((f) => f.following_id === user.id);
@@ -348,6 +365,19 @@ export function UserProfileModal({
             </button>
             {!isMe && (
               <>
+                <button
+                  type="button"
+                  onClick={() => void toggleFavoriteUser(user.id)}
+                  title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                  aria-label={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                  className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border active:scale-95 transition-all ${
+                    isFavorite
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                      : 'bg-[#11121A] border-white/10 hover:bg-white/10 text-zinc-300'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`} />
+                </button>
                 <button
                   type="button"
                   onClick={() => void toggleMuteUser(user.id)}

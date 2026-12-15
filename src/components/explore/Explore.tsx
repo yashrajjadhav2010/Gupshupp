@@ -28,6 +28,7 @@ import {
   normalizeHashtag,
 } from '../../lib/hashtags';
 import {
+  canViewerSeeSpark,
   getSparkCollab,
   isSparkLikeCountHidden,
 } from '../../lib/sparkContent';
@@ -99,14 +100,15 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
   );
 
   const visibleSparks = useMemo(() => {
+    const viewerId = currentUser?.id || '';
     return sparks.filter((s) => {
       if (myArchivedIds.has(s.id)) return false;
       if (blockedIds.has(s.author_id) || mutedIds.has(s.author_id)) return false;
       const author = usersById[s.author_id];
       if (author?.vault_settings?.archivedSparkIds?.includes(s.id)) return false;
-      return true;
+      return canViewerSeeSpark(s, viewerId, author);
     });
-  }, [blockedIds, mutedIds, myArchivedIds, sparks, usersById]);
+  }, [blockedIds, currentUser?.id, mutedIds, myArchivedIds, sparks, usersById]);
 
   const trendingHashtags = useMemo(
     () => computeTrendingHashtags(visibleSparks, users, 16),

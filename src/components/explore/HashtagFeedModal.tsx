@@ -18,6 +18,7 @@ import {
   normalizeHashtag,
 } from '../../lib/hashtags';
 import {
+  canViewerSeeSpark,
   formatSparkRelativeShort,
   isSparkLikeCountHidden,
   parseSparkContent,
@@ -70,12 +71,15 @@ export function HashtagFeedModal({
         .filter((b) => b.blocker_id === currentUser?.id)
         .map((b) => b.blocked_id)
     );
+    const viewerId = currentUser?.id || '';
     const list = filterSparksByHashtag(sparks, normalizedTag).filter((s) => {
       if (myArchived.has(s.id) || mutedSet.has(s.author_id) || blockedSet.has(s.author_id)) {
         return false;
       }
-      const authorArchived = usersById[s.author_id]?.vault_settings?.archivedSparkIds || [];
-      return !authorArchived.includes(s.id);
+      const author = usersById[s.author_id];
+      const authorArchived = author?.vault_settings?.archivedSparkIds || [];
+      if (authorArchived.includes(s.id)) return false;
+      return canViewerSeeSpark(s, viewerId, author);
     });
     if (sortMode === 'recent') {
       return [...list].sort(

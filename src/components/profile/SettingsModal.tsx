@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bookmark,
   ChevronRight,
+  Clock,
   Edit3,
   EyeOff,
   Globe,
@@ -13,6 +14,7 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -26,8 +28,15 @@ import {
   Wand2,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import {
+  ensureSeedScreenTimeForPreview,
+  formatDurationSeconds,
+  getWeeklyScreenTime,
+  parseHiddenWordInput,
+} from '../../lib/safetyFilters';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { formatBytesCompact, OfflineCacheStats } from '../../services/offlineCacheService';
 import { StarredMessagesModal } from '../chat/StarredMessagesModal';
@@ -44,6 +53,7 @@ interface SettingsModalProps {
   onOpenInsights: () => void;
   onOpenVibeRecap?: () => void;
   onOpenSavedCollections?: () => void;
+  onOpenTimeSpent?: () => void;
   onOpenVaultSettings?: () => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
@@ -61,6 +71,7 @@ export function SettingsModal({
   onOpenInsights,
   onOpenVibeRecap,
   onOpenSavedCollections,
+  onOpenTimeSpent,
   onOpenVaultSettings,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
@@ -88,6 +99,7 @@ export function SettingsModal({
     toggleMuteUser,
     toggleRestrictUser,
     toggleHideFeedLikeCounts,
+    updateHiddenWords,
   } = useApp();
 
   const [cacheStats, setCacheStats] = useState<OfflineCacheStats | null>(null);
@@ -97,6 +109,8 @@ export function SettingsModal({
   const [showBlockedList, setShowBlockedList] = useState(false);
   const [showMutedList, setShowMutedList] = useState(false);
   const [showRestrictedList, setShowRestrictedList] = useState(false);
+  const [showHiddenWords, setShowHiddenWords] = useState(false);
+  const [hiddenWordDraft, setHiddenWordDraft] = useState('');
   const [showStarredMessages, setShowStarredMessages] = useState(false);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
 
@@ -258,9 +272,39 @@ export function SettingsModal({
           {/* Section 1.5: Saved & Starred */}
           <section className="space-y-2">
             <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-              Saved &amp; starred
+              Saved &amp; activity
             </div>
             <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              {onOpenTimeSpent && (() => {
+                if (isPreviewMode) ensureSeedScreenTimeForPreview(currentUser.id);
+                const todaySec = getWeeklyScreenTime(currentUser.id).todaySeconds;
+                const favCount = (currentUser.vault_settings?.favoriteUserIds || []).length;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenTimeSpent();
+                    }}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                        <Clock className="w-4 h-4 text-emerald-300" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white">
+                          Time Spent &amp; Your Activity
+                        </div>
+                        <div className="text-xs text-zinc-400">
+                          Today: {formatDurationSeconds(todaySec)} · {favCount} Favorites · Break alerts
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setShowStarredMessages(true)}
@@ -418,6 +462,91 @@ export function SettingsModal({
                     }`}
                   />
                 </button>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowHiddenWords((s) => !s)}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
+                      <Shield className="w-4 h-4 text-amber-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white">Hidden Words Filter</div>
+                      <div className="text-xs text-zinc-400">
+                        {(currentUser.vault_settings?.hiddenWords || []).length === 0
+                          ? 'Auto-hide comments & requests with custom words'
+                          : `${(currentUser.vault_settings?.hiddenWords || []).length} filtered keywords active`}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-500 shrink-0 transition-transform ${
+                      showHiddenWords ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+
+                {showHiddenWords && (() => {
+                  const words = currentUser.vault_settings?.hiddenWords || [];
+                  const handleAddHiddenWords = (e: React.FormEvent) => {
+                    e.preventDefault();
+                    const parsed = parseHiddenWordInput(hiddenWordDraft);
+                    if (parsed.length === 0) return;
+                    void updateHiddenWords([...words, ...parsed]);
+                    setHiddenWordDraft('');
+                  };
+                  return (
+                    <div className="px-4 pb-3.5 pt-2.5 space-y-2.5 border-t border-white/5 bg-[#0c0e14]">
+                      <form onSubmit={handleAddHiddenWords} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={hiddenWordDraft}
+                          onChange={(e) => setHiddenWordDraft(e.target.value)}
+                          placeholder="Add words or phrases (comma-separated)..."
+                          className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!hiddenWordDraft.trim()}
+                          className="min-h-[38px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/40 text-xs font-bold text-amber-200 inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                      </form>
+                      {words.length === 0 ? (
+                        <div className="text-[11px] text-zinc-500">
+                          Comments &amp; message requests containing these words will be hidden automatically.
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {words.map((word) => (
+                            <span
+                              key={word}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.06] border border-white/10 text-xs text-zinc-200"
+                            >
+                              <span>{word}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void updateHiddenWords(words.filter((w) => w !== word))
+                                }
+                                aria-label={`Remove ${word}`}
+                                className="text-zinc-400 hover:text-rose-300"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>

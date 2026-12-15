@@ -8,17 +8,25 @@ import {
   Heart,
   Lock,
   MessageSquareOff,
+  Pin,
   Send,
+  Shield,
   ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { parseSparkCommentBody } from '../../lib/commentMeta';
-import { getSparkCommentPolicy, isSparkAuthorOrCollab } from '../../lib/sparkContent';
+import { containsHiddenWord } from '../../lib/safetyFilters';
+import {
+  getSparkCollab,
+  getSparkCommentPolicy,
+  isSparkAuthorOrCollab,
+} from '../../lib/sparkContent';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { SparkComment, SparkPost, UserProfile } from '../../types';
+import { GifPicker } from '../chat/GifPicker';
 import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -45,6 +53,7 @@ export function CommentsSheet({
     approveRestrictedComment,
     deleteSparkComment,
     toggleSparkCommentLike,
+    togglePinSparkComment,
   } = useApp();
   const [text, setText] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
@@ -56,6 +65,14 @@ export function CommentsSheet({
     isWhisper?: boolean;
   } | null>(null);
   const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
+  const [showHiddenDrawer, setShowHiddenDrawer] = useState(false);
+  const [pinNotice, setPinNotice] = useState('');
+  const [showGifPicker, setShowGifPicker] = useState(false);
+  const [pendingGif, setPendingGif] = useState<{
+    url: string;
+    previewUrl: string;
+    title: string;
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -64,17 +81,28 @@ export function CommentsSheet({
       setReplyTarget(null);
       setWhisperMode(false);
       setViewFilter('all');
+      setShowHiddenDrawer(false);
+      setPinNotice('');
+      setShowGifPicker(false);
+      setPendingGif(null);
     }
   }, [spark?.id]);
+
+  useEffect(() => {
+    if (!pinNotice) return;
+    const t = window.setTimeout(() => setPinNotice(''), 2500);
+    return () => window.clearTimeout(t);
+  }, [pinNotice]);
 
   const rawComments = spark ? sparkCommentsBySpark[spark.id] || [] : [];
   const isCreatorOrCollab = Boolean(
     spark && currentUser && isSparkAuthorOrCollab(spark, currentUser.id)
   );
   const myRestrictedIds = currentUser?.vault_settings?.restrictedUserIds || [];
+  const hiddenWords = currentUser?.vault_settings?.hiddenWords || [];
 
-  const visibleComments = useMemo(() => {
-    return rawComments.filter((c) => {
+  const { visibleComments, hiddenWordFiltered } = useMemo(() => {
+    const allowed = rawComments.filter((c) => {
       const parsed = parseSparkCommentBody(c.text);
       const isRestrictedForViewer =
         parsed.restricted || (isCreatorOrCollab && myRestrictedIds.includes(c.author_id));
@@ -86,7 +114,20 @@ export function CommentsSheet({
       if (!currentUser) return false;
       return isCreatorOrCollab || c.author_id === currentUser.id;
     });
-  }, [currentUser, isCreatorOrCollab, myRestrictedIds, rawComments]);
+
+    const clean: SparkComment[] = [];
+    const filtered: { comment: SparkComment; parsed: ReturnType<typeof parseSparkCommentBody> }[] = [];
+    for (const c of allowed) {
+      const parsed = parseSparkCommentBody(c.text);
+      const isMine = Boolean(currentUser && c.author_id === currentUser.id);
+      if (!isMine && containsHiddenWord(parsed.text, hiddenWords)) {
+        filtered.push({ comment: c, parsed });
+      } else {
+        clean.push(c);
+      }
+    }
+    return { visibleComments: clean, hiddenWordFiltered: filtered };
+  }, [currentUser, hiddenWords, isCreatorOrCollab, myRestrictedIds, rawComments]);
 
   const whisperCount = useMemo(
     () => visibleComments.filter((c) => parseSparkCommentBody(c.text).whisper).length,
@@ -117,6 +158,10 @@ export function CommentsSheet({
         roots.push(entry);
       }
     }
+
+    // Sort pinned comments to top while preserving order within each group
+    roots.sort((a, b) => Number(b.parsed.pinned) - Number(a.parsed.pinned));
+
     return { topLevelComments: roots, repliesByParent: byParent };
   }, [viewFilter, visibleComments]);
 
@@ -124,6 +169,8 @@ export function CommentsSheet({
 
   const commentPolicy = getSparkCommentPolicy(spark);
   const sparkAuthor = usersById[spark.author_id];
+  const sparkCollab = getSparkCollab(spark);
+  const acceptedCollabId = sparkCollab?.status === 'accepted' ? sparkCollab.userId : null;
   const isFollower = Boolean(
     currentUser &&
       follows.some((f) => f.follower_id === currentUser.id && f.following_id === spark.author_id)
@@ -208,16 +255,18 @@ export function CommentsSheet({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || !canComment) return;
+    if ((!text.trim() && !pendingGif) || !canComment) return;
     const parentId = replyTarget?.parentId || null;
     const sendAsWhisper = Boolean(whisperMode || replyTarget?.isWhisper);
-    await addSparkComment(spark.id, text, parentId, sendAsWhisper);
+    await addSparkComment(spark.id, text, parentId, sendAsWhisper, pendingGif?.url || null);
     if (parentId) {
       setExpandedThreads((prev) => ({ ...prev, [parentId]: true }));
     }
     setText('');
     setCursorPos(0);
     setReplyTarget(null);
+    setPendingGif(null);
+    setShowGifPicker(false);
   };
 
   const renderCommentRow = (
@@ -228,6 +277,15 @@ export function CommentsSheet({
   ) => {
     const author = usersById[c.author_id];
     const liked = Boolean(currentUser && parsed.likes.includes(currentUser.id));
+    const isCommentByCreatorOrCollab =
+      c.author_id === spark.author_id || (Boolean(acceptedCollabId) && c.author_id === acceptedCollabId);
+    const creatorLikerId = parsed.likes.includes(spark.author_id)
+      ? spark.author_id
+      : acceptedCollabId && parsed.likes.includes(acceptedCollabId)
+      ? acceptedCollabId
+      : null;
+    const showLikedByCreator = Boolean(creatorLikerId && !isCommentByCreatorOrCollab);
+    const creatorLiker = creatorLikerId ? usersById[creatorLikerId] : null;
     const isRestrictedComment = parsed.restricted;
     const canDeleteThis = Boolean(
       currentUser && (c.author_id === currentUser.id || isCreatorOrCollab)
@@ -241,6 +299,8 @@ export function CommentsSheet({
             ? 'rounded-2xl bg-amber-950/25 border border-amber-500/30 px-3 py-2.5'
             : parsed.whisper
             ? 'rounded-2xl bg-fuchsia-950/25 border border-fuchsia-500/25 px-3 py-2.5'
+            : parsed.pinned && !isReply
+            ? 'rounded-2xl bg-violet-950/25 border border-violet-500/25 px-3 py-2.5'
             : ''
         }`}
       >
@@ -268,6 +328,12 @@ export function CommentsSheet({
             </button>
             <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
             <span className="text-zinc-500 font-normal">@{author?.handle}</span>
+            {parsed.pinned && !isReply && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-violet-300 ml-1">
+                <Pin className="w-2.5 h-2.5" />
+                <span>Pinned</span>
+              </span>
+            )}
             {parsed.whisper && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-fuchsia-300 ml-1">
                 <EyeOff className="w-3 h-3" />
@@ -281,14 +347,27 @@ export function CommentsSheet({
               </span>
             )}
           </div>
-          <p className="text-xs text-zinc-200 mt-0.5 break-words leading-relaxed">
-            <MentionText
-              text={parsed.text}
-              onMentionClick={onViewProfile ? handleOpenProfile : undefined}
-              onHashtagClick={onHashtagClick ? handleOpenHashtag : undefined}
-            />
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
+          {parsed.text && (
+            <p className="text-xs text-zinc-200 mt-0.5 break-words leading-relaxed">
+              <MentionText
+                text={parsed.text}
+                onMentionClick={onViewProfile ? handleOpenProfile : undefined}
+                onHashtagClick={onHashtagClick ? handleOpenHashtag : undefined}
+              />
+            </p>
+          )}
+          {parsed.gifUrl && (
+            <div className="mt-1.5 w-44 max-w-full rounded-2xl overflow-hidden border border-white/10 bg-[#0c0e14]">
+              <img
+                src={parsed.gifUrl}
+                alt="GIF comment"
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="w-full max-h-40 object-cover"
+              />
+            </div>
+          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
             {author?.handle && canComment && (
               <button
                 type="button"
@@ -302,6 +381,42 @@ export function CommentsSheet({
               <span className="font-mono-num">
                 {parsed.likes.length} {parsed.likes.length === 1 ? 'like' : 'likes'}
               </span>
+            )}
+            {showLikedByCreator && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300">
+                <span className="relative inline-flex shrink-0">
+                  <img
+                    src={
+                      creatorLiker?.avatar_url ||
+                      getUserAvatarFallback(creatorLiker?.handle || 'creator')
+                    }
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="w-4 h-4 rounded-full object-cover border border-white/15"
+                  />
+                  <Heart className="w-2.5 h-2.5 fill-rose-500 text-rose-500 absolute -bottom-0.5 -right-0.5" />
+                </span>
+                <span>Liked by creator</span>
+              </span>
+            )}
+            {isCreatorOrCollab && !isReply && !parsed.whisper && !isRestrictedComment && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await togglePinSparkComment(spark.id, c);
+                  if (res === 'limit') {
+                    setPinNotice('You can pin up to 3 comments per Spark');
+                  } else if (res === 'pinned') {
+                    setPinNotice('Comment pinned to top');
+                  }
+                }}
+                className={`inline-flex items-center gap-1 font-semibold transition-colors ${
+                  parsed.pinned ? 'text-violet-300 hover:text-zinc-300' : 'text-zinc-400 hover:text-violet-300'
+                }`}
+              >
+                <Pin className="w-3 h-3" />
+                <span>{parsed.pinned ? 'Unpin' : 'Pin'}</span>
+              </button>
             )}
             {isRestrictedComment && isCreatorOrCollab && (
               <button
@@ -390,6 +505,12 @@ export function CommentsSheet({
           </button>
         </div>
 
+        {pinNotice && (
+          <div className="mt-2 px-3 py-1.5 rounded-xl bg-violet-500/15 border border-violet-500/35 text-[11px] font-semibold text-violet-200 text-center">
+            {pinNotice}
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto py-3 space-y-3.5">
           {topLevelComments.length === 0 ? (
             <div className="py-10 text-center text-xs text-zinc-500">
@@ -446,6 +567,29 @@ export function CommentsSheet({
               );
             })
           )}
+
+          {hiddenWordFiltered.length > 0 && (
+            <div className="pt-2 border-t border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => setShowHiddenDrawer((v) => !v)}
+                className="w-full py-2 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 text-[11px] font-semibold text-zinc-400 flex items-center justify-between"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Hidden by word filter ({hiddenWordFiltered.length})</span>
+                </span>
+                {showHiddenDrawer ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+              {showHiddenDrawer && (
+                <div className="mt-2 space-y-2.5 opacity-80">
+                  {hiddenWordFiltered.map(({ comment, parsed }) =>
+                    renderCommentRow(comment, parsed, parsed.parentId || comment.id, false)
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {activeMention && canComment && (
@@ -491,6 +635,60 @@ export function CommentsSheet({
           </div>
         )}
 
+        {showGifPicker && canComment && (
+          <div className="mb-2 h-60 rounded-2xl bg-[#0c0e14] border border-white/15 p-2.5 flex flex-col">
+            <div className="flex items-center justify-between pb-1.5 shrink-0">
+              <span className="text-[11px] font-bold text-zinc-300">Choose a GIF</span>
+              <button
+                type="button"
+                onClick={() => setShowGifPicker(false)}
+                aria-label="Close GIF picker"
+                className="text-zinc-400 hover:text-white p-1 rounded-lg"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              <GifPicker
+                mode="gifs"
+                onSelect={(item) => {
+                  setPendingGif({
+                    url: item.gifUrl,
+                    previewUrl: item.previewUrl,
+                    title: item.title,
+                  });
+                  setShowGifPicker(false);
+                  inputRef.current?.focus();
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {pendingGif && canComment && (
+          <div className="mb-1.5 px-2.5 py-2 rounded-2xl bg-[#0c0e14] border border-fuchsia-500/35 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={pendingGif.previewUrl}
+                alt={pendingGif.title}
+                referrerPolicy="no-referrer"
+                className="w-12 h-9 rounded-lg object-cover border border-white/10 shrink-0"
+              />
+              <span className="text-[11px] font-semibold text-fuchsia-200 truncate">
+                GIF attached · add caption or send
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingGif(null)}
+              aria-label="Remove GIF"
+              className="text-zinc-400 hover:text-rose-300 p-1 rounded-lg shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {!canComment ? (
           <div className="pt-3 border-t border-white/10 flex items-center justify-center gap-2 text-xs text-zinc-400 py-2">
             <MessageSquareOff className="w-4 h-4 text-zinc-500 shrink-0" />
@@ -523,6 +721,19 @@ export function CommentsSheet({
             </button>
             <button
               type="button"
+              onClick={() => setShowGifPicker((v) => !v)}
+              title="Attach GIF comment"
+              aria-label="Attach GIF comment"
+              className={`min-w-[40px] min-h-[44px] flex items-center justify-center rounded-2xl border text-[11px] font-extrabold active:scale-95 transition-all shrink-0 ${
+                showGifPicker || pendingGif
+                  ? 'bg-violet-600/30 border-violet-400/60 text-violet-200'
+                  : 'bg-[#0c0e14] border-white/10 hover:border-violet-500/40 text-zinc-300 hover:text-violet-200'
+              }`}
+            >
+              GIF
+            </button>
+            <button
+              type="button"
               onClick={handleInsertAt}
               title="Mention someone"
               aria-label="Mention someone"
@@ -545,14 +756,17 @@ export function CommentsSheet({
                   ? 'Whisper privately to the creator...'
                   : replyTarget
                   ? `Reply to @${replyTarget.handle}...`
+                  : pendingGif
+                  ? 'Optional caption for GIF...'
                   : 'Add a comment... (@ to mention)'
               }
               className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
             />
             <button
               type="submit"
+              disabled={!text.trim() && !pendingGif}
               aria-label="Post comment"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white active:scale-95 transition-transform shrink-0"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white active:scale-95 transition-transform shrink-0"
             >
               <Send className="w-4 h-4" />
             </button>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, ChevronRight, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { Check, ChevronRight, Download, ImageDown, Loader2, Send, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getSparkPrimaryImageUrl, getSparkSummaryText, parseSparkContent } from '../../lib/sparkContent';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
@@ -10,6 +10,10 @@ import {
   getChatVerificationTier,
   VerificationBadge,
 } from '../common/VerificationBadge';
+import {
+  downloadCleanSparkPhoto,
+  generateWatermarkedSparkCard,
+} from './WatermarkShareService';
 
 interface SharePostModalProps {
   spark: SparkPost | null;
@@ -21,10 +25,51 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [showShareToBlink, setShowShareToBlink] = useState(false);
+  const [downloadingCard, setDownloadingCard] = useState(false);
+  const [downloadStatus, setDownloadStatus] = useState('');
 
   if (!spark || !currentUser) return null;
 
   const visibleChats = chats.filter((c) => !c.deleted_by?.includes(currentUser.id));
+  const sparkParsed = parseSparkContent(spark.image_url);
+  const primaryPhoto =
+    sparkParsed.kind === 'photo'
+      ? sparkParsed.imageUrl
+      : sparkParsed.kind === 'carousel'
+      ? sparkParsed.slides[0]?.imageUrl
+      : '';
+  const sparkAuthor = usersById[spark.author_id];
+
+  const handleDownloadWatermarked = async () => {
+    if (downloadingCard) return;
+    setDownloadingCard(true);
+    setDownloadStatus('');
+    try {
+      const { dataUrl, filename } = await generateWatermarkedSparkCard(spark, sparkAuthor);
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setDownloadStatus('Watermarked card saved!');
+      window.setTimeout(() => setDownloadStatus(''), 2500);
+    } catch {
+      setDownloadStatus('Could not export card right now');
+    } finally {
+      setDownloadingCard(false);
+    }
+  };
+
+  const handleDownloadCleanPhoto = async () => {
+    if (!primaryPhoto) return;
+    await downloadCleanSparkPhoto(
+      primaryPhoto,
+      `gupshup-photo-${sparkAuthor?.handle || 'spark'}.jpg`
+    );
+    setDownloadStatus('Photo download started');
+    window.setTimeout(() => setDownloadStatus(''), 2500);
+  };
 
   const toggle = (id: string) => {
     setSelectedIds((prev) =>
@@ -107,6 +152,42 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
           </div>
           <ChevronRight className="w-4 h-4 text-fuchsia-300 shrink-0" />
         </button>
+
+        {/* Download / Watermark Share Row */}
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={downloadingCard}
+            onClick={() => void handleDownloadWatermarked()}
+            className={`min-h-[42px] px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-white flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all ${
+              primaryPhoto ? '' : 'sm:col-span-2'
+            }`}
+          >
+            {downloadingCard ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-fuchsia-400" />
+            ) : (
+              <Download className="w-3.5 h-3.5 text-fuchsia-400" />
+            )}
+            <span>Download Watermarked Card</span>
+          </button>
+
+          {primaryPhoto && (
+            <button
+              type="button"
+              onClick={() => void handleDownloadCleanPhoto()}
+              className="min-h-[42px] px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all"
+            >
+              <ImageDown className="w-3.5 h-3.5 text-sky-400" />
+              <span>Save Photo</span>
+            </button>
+          )}
+        </div>
+
+        {downloadStatus && (
+          <div className="mt-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300 text-center shrink-0">
+            {downloadStatus}
+          </div>
+        )}
 
         <div className="pt-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
           Send to Chat

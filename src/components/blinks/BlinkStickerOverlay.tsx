@@ -5,16 +5,28 @@ import {
   BellRing,
   CalendarClock,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   EyeOff,
+  HelpCircle,
+  Layers,
+  Link2,
   MessageSquare,
+  Plus,
   Send,
   X,
 } from 'lucide-react';
-import { BlinkSticker } from '../../lib/blinkExtras';
+import {
+  BlinkAddYoursChainSeed,
+  BlinkSticker,
+  getBlinkAddYoursEntries,
+  getUrlDisplayHost,
+  normalizeStickerHttpUrl,
+} from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
-import { BlinkStory } from '../../types';
+import { BlinkStory, UserProfile } from '../../types';
 import { formatCountdownParts } from '../chat/EventMessageBubble';
 
 interface BlinkStickerOverlayProps {
@@ -22,6 +34,9 @@ interface BlinkStickerOverlayProps {
   stickers: BlinkSticker[];
   currentUserId: string;
   isOwner: boolean;
+  allBlinks?: BlinkStory[];
+  usersById?: Record<string, UserProfile>;
+  mutedUserIds?: string[];
   onPauseChange: (paused: boolean) => void;
   onInteract: (
     stickerId: string,
@@ -30,8 +45,12 @@ interface BlinkStickerOverlayProps {
       | { type: 'slider_score'; value: number }
       | { type: 'question_reply'; text: string; anonymous?: boolean }
       | { type: 'countdown_toggle' }
+      | { type: 'quiz_answer'; optionId: string }
+      | { type: 'link_click' }
   ) => Promise<void>;
   onReplyToResponder?: (userId: string, quoteText: string) => void;
+  onJoinAddYours?: (seed: BlinkAddYoursChainSeed) => void;
+  onInspectAddYoursChain?: (seed: BlinkAddYoursChainSeed) => void;
 }
 
 export function BlinkStickerOverlay({
@@ -39,9 +58,14 @@ export function BlinkStickerOverlay({
   stickers,
   currentUserId,
   isOwner,
+  allBlinks = [],
+  usersById = {},
+  mutedUserIds = [],
   onPauseChange,
   onInteract,
   onReplyToResponder,
+  onJoinAddYours,
+  onInspectAddYoursChain,
 }: BlinkStickerOverlayProps) {
   const [questionDrafts, setQuestionDrafts] = useState<Record<string, string>>({});
   const [anonBySticker, setAnonBySticker] = useState<Record<string, boolean>>({});
@@ -125,6 +149,243 @@ export function BlinkStickerOverlay({
                     {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}
                   </div>
                 )}
+              </div>
+            </div>
+          );
+        }
+
+        if (sticker.stickerType === 'quiz') {
+          const totalAnswers = sticker.options.reduce((sum, o) => sum + (o.votes?.length || 0), 0);
+          const pickedOption = sticker.options.find((o) => o.votes?.includes(currentUserId));
+          const hasAnswered = Boolean(pickedOption);
+          const showKey = hasAnswered || isOwner;
+          const isCorrectPick = pickedOption?.id === sticker.correctOptionId;
+          const letters = ['A', 'B', 'C', 'D'];
+
+          return (
+            <div
+              key={`${blink.id}_${sticker.stickerId}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-30 w-[244px] max-w-[84%] rounded-2xl bg-[#11121A]/92 backdrop-blur-xl border border-white/20 shadow-2xl overflow-hidden"
+            >
+              <div className="px-3.5 py-2.5 bg-gradient-to-r from-indigo-600/90 via-violet-600/90 to-fuchsia-600/90 flex items-center gap-1.5">
+                <HelpCircle className="w-3.5 h-3.5 text-white shrink-0" />
+                <span className="text-xs font-extrabold text-white leading-snug break-words">
+                  {sticker.question}
+                </span>
+              </div>
+              <div className="p-2.5 space-y-1.5">
+                {sticker.options.map((opt, idx) => {
+                  const count = opt.votes?.length || 0;
+                  const pct = totalAnswers > 0 ? Math.round((count / totalAnswers) * 100) : 0;
+                  const isPicked = pickedOption?.id === opt.id;
+                  const isCorrectOpt = opt.id === sticker.correctOptionId;
+
+                  let rowStyle = 'border-white/15 bg-white/[0.06] hover:bg-white/[0.12]';
+                  let fillStyle = 'bg-white/15';
+                  if (showKey) {
+                    if (isCorrectOpt) {
+                      rowStyle = 'border-emerald-400/70 bg-emerald-500/20';
+                      fillStyle = 'bg-emerald-500/35';
+                    } else if (isPicked) {
+                      rowStyle = 'border-rose-400/70 bg-rose-500/20';
+                      fillStyle = 'bg-rose-500/35';
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={hasAnswered}
+                      onClick={() =>
+                        void onInteract(sticker.stickerId, {
+                          type: 'quiz_answer',
+                          optionId: opt.id,
+                        })
+                      }
+                      className={`relative w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border text-left overflow-hidden transition-all active:scale-[0.98] disabled:cursor-default ${rowStyle}`}
+                    >
+                      {showKey && (
+                        <div
+                          style={{ width: `${pct}%` }}
+                          className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-300 ${fillStyle}`}
+                        />
+                      )}
+                      <div className="relative z-10 flex items-center justify-between gap-2 text-xs font-bold text-white">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-5 h-5 rounded-lg text-[10px] font-extrabold flex items-center justify-center shrink-0 ${
+                              showKey && isCorrectOpt
+                                ? 'bg-emerald-400 text-zinc-950'
+                                : showKey && isPicked
+                                ? 'bg-rose-400 text-zinc-950'
+                                : 'bg-white/15 text-white'
+                            }`}
+                          >
+                            {showKey && isCorrectOpt ? (
+                              <Check className="w-3 h-3" />
+                            ) : showKey && isPicked ? (
+                              <X className="w-3 h-3" />
+                            ) : (
+                              letters[idx] || idx + 1
+                            )}
+                          </span>
+                          <span className="truncate">{opt.text}</span>
+                        </span>
+                        {showKey && (
+                          <span className="text-[11px] font-mono-num text-white/90 shrink-0">
+                            {pct}%
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+                {showKey && (
+                  <div className="flex items-center justify-between text-[10px] pt-0.5 px-0.5">
+                    <span
+                      className={`font-bold ${
+                        hasAnswered
+                          ? isCorrectPick
+                            ? 'text-emerald-300'
+                            : 'text-rose-300'
+                          : 'text-emerald-300/90'
+                      }`}
+                    >
+                      {hasAnswered
+                        ? isCorrectPick
+                          ? 'Spot on!'
+                          : 'Not quite!'
+                        : 'Answer key active'}
+                    </span>
+                    <span className="font-mono-num text-zinc-400">
+                      {totalAnswers} {totalAnswers === 1 ? 'answer' : 'answers'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        }
+
+        if (sticker.stickerType === 'link') {
+          const safeUrl = normalizeStickerHttpUrl(sticker.url);
+          if (!safeUrl) return null;
+          const host = getUrlDisplayHost(safeUrl);
+
+          return (
+            <div
+              key={`${blink.id}_${sticker.stickerId}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-30 max-w-[82%]"
+            >
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => void onInteract(sticker.stickerId, { type: 'link_click' })}
+                className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 hover:bg-white text-zinc-950 shadow-2xl border border-white flex items-center gap-2.5 active:scale-95 transition-transform"
+              >
+                <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white flex items-center justify-center shrink-0">
+                  <Link2 className="w-3.5 h-3.5" />
+                </span>
+                <span className="min-w-0 text-left">
+                  <span className="block text-xs font-extrabold text-zinc-950 truncate leading-tight">
+                    {sticker.label}
+                  </span>
+                  <span className="block text-[10px] font-semibold text-zinc-500 truncate leading-tight">
+                    {host}
+                    {isOwner && (sticker.clicks || 0) > 0
+                      ? ` · ${sticker.clicks} ${sticker.clicks === 1 ? 'tap' : 'taps'}`
+                      : ''}
+                  </span>
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+              </a>
+            </div>
+          );
+        }
+
+        if (sticker.stickerType === 'add_yours') {
+          const chainSeed: BlinkAddYoursChainSeed = {
+            chainId: sticker.chainId,
+            prompt: sticker.prompt,
+            starterUserId: sticker.starterUserId,
+            starterHandle: sticker.starterHandle,
+          };
+          const chainEntries = getBlinkAddYoursEntries(
+            allBlinks,
+            sticker.chainId,
+            currentUserId,
+            usersById,
+            mutedUserIds
+          );
+          const participantCount = Math.max(1, chainEntries.length);
+
+          return (
+            <div
+              key={`${blink.id}_${sticker.stickerId}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-30 w-[244px] max-w-[84%] rounded-2xl bg-[#11121A]/92 backdrop-blur-xl border border-white/25 shadow-2xl overflow-hidden"
+            >
+              <div className="px-3.5 py-2.5 bg-gradient-to-r from-amber-500/90 via-pink-600/90 to-violet-600/90 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-white uppercase tracking-wide">
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>Add Yours</span>
+                </span>
+                <span className="text-[10px] font-mono-num font-bold text-white/90">
+                  {participantCount} {participantCount === 1 ? 'entry' : 'entries'}
+                </span>
+              </div>
+
+              <div className="p-3 space-y-2.5">
+                <div className="text-xs font-extrabold text-white leading-snug break-words">
+                  {sticker.prompt}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onInspectAddYoursChain?.(chainSeed)}
+                    className="flex items-center gap-1.5 min-w-0 hover:opacity-90 text-left"
+                  >
+                    <div className="flex items-center -space-x-2 shrink-0">
+                      {chainEntries.slice(0, 4).map((entry) => {
+                        const u = usersById[entry.blink.author_id];
+                        return (
+                          <img
+                            key={entry.blink.id}
+                            src={u?.avatar_url || getUserAvatarFallback(u?.handle || 'u')}
+                            alt={u?.display_name || 'Participant'}
+                            referrerPolicy="no-referrer"
+                            className="w-6 h-6 rounded-full object-cover border-2 border-[#11121A]"
+                          />
+                        );
+                      })}
+                    </div>
+                    <span className="text-[10px] font-semibold text-zinc-300 underline decoration-white/25 underline-offset-2 truncate">
+                      See chain
+                    </span>
+                  </button>
+
+                  {onJoinAddYours && (
+                    <button
+                      type="button"
+                      onClick={() => onJoinAddYours(chainSeed)}
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 text-zinc-950 text-[11px] font-extrabold inline-flex items-center gap-1 active:scale-95 transition-transform shrink-0 shadow"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Yours</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -558,6 +819,60 @@ export function BlinkStickerPreviewChip({
             <span className="py-1 rounded-md bg-white/10">12h</span>
             <span className="py-1 rounded-md bg-white/10">30m</span>
             <span className="py-1 rounded-md bg-white/10">00s</span>
+          </div>
+        </div>
+      )}
+
+      {sticker.stickerType === 'quiz' && (
+        <div className="p-2.5 space-y-1.5">
+          <div className="text-[11px] font-extrabold text-indigo-200 pr-5 truncate flex items-center gap-1">
+            <HelpCircle className="w-3 h-3 shrink-0" />
+            <span className="truncate">{sticker.question}</span>
+          </div>
+          <div className="space-y-1">
+            {sticker.options.slice(0, 3).map((o, idx) => (
+              <div
+                key={o.id}
+                className={`px-2 py-1 rounded-lg text-[10px] font-semibold truncate flex items-center gap-1.5 ${
+                  o.id === sticker.correctOptionId
+                    ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                    : 'bg-white/10 text-white'
+                }`}
+              >
+                <span className="opacity-70">{['A', 'B', 'C', 'D'][idx]}</span>
+                <span className="truncate">{o.text}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {sticker.stickerType === 'link' && (
+        <div className="p-2.5 pr-7 bg-white/95 text-zinc-950 flex items-center gap-2">
+          <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white flex items-center justify-center shrink-0">
+            <Link2 className="w-3 h-3" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-extrabold truncate">{sticker.label}</div>
+            <div className="text-[9px] font-semibold text-zinc-500 truncate">
+              {getUrlDisplayHost(sticker.url)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sticker.stickerType === 'add_yours' && (
+        <div className="p-2.5 space-y-1.5">
+          <div className="text-[10px] font-extrabold text-amber-300 uppercase tracking-wide flex items-center gap-1 pr-5">
+            <Layers className="w-3 h-3 shrink-0" />
+            <span>Add Yours</span>
+          </div>
+          <div className="text-[11px] font-bold text-white leading-snug line-clamp-2">
+            {sticker.prompt}
+          </div>
+          <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white text-zinc-950 text-[10px] font-extrabold">
+            <Plus className="w-2.5 h-2.5" />
+            <span>Add Yours</span>
           </div>
         </div>
       )}

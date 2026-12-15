@@ -23,6 +23,7 @@ import {
   PollData,
   ReplyPreview,
   ScheduledSpark,
+  SparkAudience,
   SparkCollection,
   SparkComment,
   SparkCommentPolicy,
@@ -83,6 +84,7 @@ import {
   isBlinkStickerEntry,
 } from '../lib/blinkExtras';
 import { encodeSparkCommentBody, parseSparkCommentBody } from '../lib/commentMeta';
+import { normalizeHiddenWordList } from '../lib/safetyFilters';
 import {
   AMA_NOTIFICATION_ENTITY_ID,
   DEFAULT_AMA_PROMPT,
@@ -241,6 +243,9 @@ interface AppContextValue {
   toggleBlockUser: (targetUserId: string) => Promise<void>;
   toggleMuteUser: (targetUserId: string) => Promise<boolean>;
   toggleRestrictUser: (targetUserId: string) => Promise<boolean>;
+  toggleFavoriteUser: (targetUserId: string) => Promise<boolean>;
+  updateHiddenWords: (words: string[]) => Promise<void>;
+  setBreakReminderMinutes: (minutes: 0 | 10 | 20 | 30 | 60) => Promise<void>;
   createSpark: (payload: {
     imageUrl: string;
     caption: string;
@@ -249,7 +254,7 @@ interface AppContextValue {
   }) => Promise<SparkPost | null>;
   updateSparkControls: (
     spark: SparkPost,
-    patch: { hideLikes?: boolean; commentPolicy?: SparkCommentPolicy }
+    patch: { hideLikes?: boolean; commentPolicy?: SparkCommentPolicy; audience?: SparkAudience }
   ) => Promise<void>;
   deleteSpark: (sparkId: string) => Promise<void>;
   togglePinSpark: (sparkId: string) => Promise<'pinned' | 'unpinned' | 'limit'>;
@@ -274,11 +279,16 @@ interface AppContextValue {
     sparkId: string,
     text: string,
     parentId?: string | null,
-    whisper?: boolean
+    whisper?: boolean,
+    gifUrl?: string | null
   ) => Promise<void>;
   approveRestrictedComment: (sparkId: string, comment: SparkComment) => Promise<void>;
   deleteSparkComment: (sparkId: string, comment: SparkComment) => Promise<void>;
   toggleSparkCommentLike: (sparkId: string, comment: SparkComment) => Promise<void>;
+  togglePinSparkComment: (
+    sparkId: string,
+    comment: SparkComment
+  ) => Promise<'pinned' | 'unpinned' | 'limit'>;
   createBlink: (payload: {
     mediaType: 'image' | 'text';
     imageUrl?: string;
@@ -301,6 +311,8 @@ interface AppContextValue {
       | { type: 'slider_score'; value: number }
       | { type: 'question_reply'; text: string; anonymous?: boolean }
       | { type: 'countdown_toggle' }
+      | { type: 'quiz_answer'; optionId: string }
+      | { type: 'link_click' }
   ) => Promise<void>;
   loadBlinkComments: (blinkId: string) => Promise<void>;
   addBlinkComment: (blinkId: string, text: string) => Promise<void>;
@@ -3150,7 +3162,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateSparkControls = useCallback(
     async (
       spark: SparkPost,
-      patch: { hideLikes?: boolean; commentPolicy?: SparkCommentPolicy }
+      patch: { hideLikes?: boolean; commentPolicy?: SparkCommentPolicy; audience?: SparkAudience }
     ) => {
       if (!authUserId || !isSparkAuthorOrCollab(spark, authUserId)) return;
       const nextImageUrl = updateSparkControlsInImageUrl(spark.image_url, patch);
@@ -3338,6 +3350,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         collab: parsed.collab || null,
         hideLikes: parsed.hideLikes,
         commentPolicy: parsed.commentPolicy,
+        audience: parsed.audience,
       });
 
       setSparks((prev) =>
@@ -3370,8 +3383,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addSparkComment = useCallback(
-    async (sparkId: string, text: string, parentId?: string | null, whisper = false) => {
-      if (!authUserId || !text.trim()) return;
+    async (
+      sparkId: string,
+      text: string,
+      parentId?: string | null,
+      whisper = false,
+      gifUrl?: string | null
+    ) => {
+      const cleanGif =
+        typeof gifUrl === 'string' && /^https?:\/\//i.test(gifUrl.trim()) ? gifUrl.trim() : null;
+      if (!authUserId || (!text.trim() && !cleanGif)) return;
       const spark = sparks.find((s) => s.id === sparkId);
       if (
         spark &&
@@ -3411,6 +3432,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         likes: [],
         whisper: isWhisper,
         restricted: isRestrictedAuthor,
+        gifUrl: cleanGif,
       });
 
       if (isPreviewMode) {
@@ -3462,6 +3484,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             spark?.author_id,
             collab?.status === 'accepted' ? collab.userId : null,
           ].filter((id): id is string => Boolean(id && id !== authUserId));
+          const previewSnippet = cleanText
+            ? `"${cleanText.slice(0, 38)}"`
+            : cleanGif
+            ? 'a GIF'
+            : 'your Spark';
 
           for (const recId of recipientTargets) {
             if (notifiedIds.has(recId)) continue;
@@ -3472,8 +3499,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               type: 'spark_comment',
               entity_id: sparkId,
               message: isWhisper
-                ? `whispered privately on your Spark: "${cleanText.slice(0, 38)}"`
-                : `${parentId ? 'replied' : 'commented'}: "${cleanText.slice(0, 40)}"`,
+                ? `whispered privately on your Spark: ${previewSnippet}`
+                : `${parentId ? 'replied' : 'commented'}: ${previewSnippet}`,
             });
           }
 
@@ -3509,6 +3536,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         likes: parsed.likes,
         whisper: parsed.whisper,
         restricted: false,
+        pinned: parsed.pinned,
+        gifUrl: parsed.gifUrl,
       });
 
       setSparkCommentsBySpark((prev) => ({
@@ -3583,6 +3612,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         likes: nextLikes,
         whisper: parsed.whisper,
         restricted: parsed.restricted,
+        pinned: parsed.pinned,
+        gifUrl: parsed.gifUrl,
       });
 
       setSparkCommentsBySpark((prev) => ({
@@ -3603,12 +3634,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             actor_id: authUserId,
             type: 'spark_like',
             entity_id: sparkId,
-            message: `liked your comment: "${parsed.text.slice(0, 32)}"`,
+            message: parsed.text
+              ? `liked your comment: "${parsed.text.slice(0, 32)}"`
+              : 'liked your GIF comment',
           });
         }
       }
     },
     [authUserId, isPreviewMode]
+  );
+
+  const togglePinSparkComment = useCallback(
+    async (
+      sparkId: string,
+      comment: SparkComment
+    ): Promise<'pinned' | 'unpinned' | 'limit'> => {
+      if (!authUserId) return 'unpinned';
+      const spark = sparks.find((s) => s.id === sparkId);
+      if (!spark || !isSparkAuthorOrCollab(spark, authUserId)) return 'unpinned';
+
+      const parsed = parseSparkCommentBody(comment.text);
+      if (parsed.parentId || parsed.whisper || parsed.restricted) return 'unpinned';
+
+      const existingComments = sparkCommentsBySpark[sparkId] || [];
+      const currentPinnedCount = existingComments.filter(
+        (c) => c.id !== comment.id && parseSparkCommentBody(c.text).pinned
+      ).length;
+
+      if (!parsed.pinned && currentPinnedCount >= 3) {
+        return 'limit';
+      }
+
+      const nextPinned = !parsed.pinned;
+      const nextStoredText = encodeSparkCommentBody({
+        text: parsed.text,
+        parentId: parsed.parentId,
+        likes: parsed.likes,
+        whisper: parsed.whisper,
+        restricted: parsed.restricted,
+        pinned: nextPinned,
+        gifUrl: parsed.gifUrl,
+      });
+
+      setSparkCommentsBySpark((prev) => ({
+        ...prev,
+        [sparkId]: (prev[sparkId] || []).map((c) =>
+          c.id === comment.id ? { ...c, text: nextStoredText } : c
+        ),
+      }));
+
+      if (!isPreviewMode) {
+        await supabase
+          .from('spark_comments')
+          .update({ text: nextStoredText })
+          .eq('id', comment.id);
+      }
+      return nextPinned ? 'pinned' : 'unpinned';
+    },
+    [authUserId, isPreviewMode, sparkCommentsBySpark, sparks]
   );
 
   const createBlink = useCallback(
@@ -3758,6 +3841,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         | { type: 'slider_score'; value: number }
         | { type: 'question_reply'; text: string; anonymous?: boolean }
         | { type: 'countdown_toggle' }
+        | { type: 'quiz_answer'; optionId: string }
+        | { type: 'link_click' }
     ) => {
       if (!authUserId || !currentUser) return;
       const existingEntries = (blink.mentions || []) as any[];
@@ -3776,6 +3861,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return { ...opt, votes: withoutMe };
           });
           return { ...entry, options: nextOptions } as BlinkSticker;
+        }
+
+        if (action.type === 'quiz_answer' && entry.stickerType === 'quiz') {
+          const alreadyAnswered = entry.options.some((opt) =>
+            (opt.votes || []).includes(authUserId)
+          );
+          if (alreadyAnswered) return entry;
+          changed = true;
+          const nextOptions = entry.options.map((opt) =>
+            opt.id === action.optionId
+              ? { ...opt, votes: [...(opt.votes || []), authUserId] }
+              : opt
+          );
+          return { ...entry, options: nextOptions } as BlinkSticker;
+        }
+
+        if (action.type === 'link_click' && entry.stickerType === 'link') {
+          changed = true;
+          return {
+            ...entry,
+            clicks: (entry.clicks || 0) + 1,
+          } as BlinkSticker;
         }
 
         if (action.type === 'slider_score' && entry.stickerType === 'slider') {
@@ -3975,6 +4082,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         : [...existing, targetUserId];
       await updateVaultSettings({ restrictedUserIds: next });
       return !isRestricted;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const toggleFavoriteUser = useCallback(
+    async (targetUserId: string): Promise<boolean> => {
+      if (!currentUser || !targetUserId || targetUserId === currentUser.id) return false;
+      const existing = currentUser.vault_settings?.favoriteUserIds || [];
+      const isFav = existing.includes(targetUserId);
+      const next = isFav
+        ? existing.filter((id) => id !== targetUserId)
+        : [...existing, targetUserId];
+      await updateVaultSettings({ favoriteUserIds: next });
+      return !isFav;
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const updateHiddenWords = useCallback(
+    async (words: string[]) => {
+      if (!currentUser) return;
+      await updateVaultSettings({ hiddenWords: normalizeHiddenWordList(words) });
+    },
+    [currentUser, updateVaultSettings]
+  );
+
+  const setBreakReminderMinutes = useCallback(
+    async (minutes: 0 | 10 | 20 | 30 | 60) => {
+      if (!currentUser) return;
+      await updateVaultSettings({ breakReminderMinutes: minutes });
     },
     [currentUser, updateVaultSettings]
   );
@@ -4793,6 +4930,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleBlockUser,
         toggleMuteUser,
         toggleRestrictUser,
+        toggleFavoriteUser,
+        updateHiddenWords,
+        setBreakReminderMinutes,
         createSpark,
         updateSparkControls,
         deleteSpark,
@@ -4814,6 +4954,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         approveRestrictedComment,
         deleteSparkComment,
         toggleSparkCommentLike,
+        togglePinSparkComment,
         createBlink,
         markBlinkViewed,
         toggleBlinkLike,
