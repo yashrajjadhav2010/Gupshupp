@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { Bot, Check, Dices, RotateCcw, Trophy, Volume2, VolumeX, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bot, Check, Dices, RotateCcw, Shield, Sparkles, Trophy, Volume2, VolumeX, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
 import { isGameSfxMuted, playGameSfx, setGameSfxMuted } from '../../lib/gameAudio';
 import {
   applyConnect4Move,
@@ -17,7 +18,9 @@ import {
   MemoryBoardState,
   TriviaBoardState,
 } from '../../lib/gameEngine';
+import { AVATAR_FRAMES, REWARD_BADGES, RewardGrantSummary } from '../../lib/rewards';
 import { GameData, Message, UserProfile } from '../../types';
+import { RewardsHubModal } from './RewardsHubModal';
 
 interface GameArenaModalProps {
   message: Message | null;
@@ -182,7 +185,11 @@ export function GameArenaModal({
   onClose,
   onUpdateMove,
 }: GameArenaModalProps) {
+  const { recordGameMatchOutcome } = useApp();
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => isGameSfxMuted());
+  const [matchReward, setMatchReward] = useState<RewardGrantSummary | null>(null);
+  const [showRewardsHub, setShowRewardsHub] = useState(false);
+  const rewardedKeysRef = useRef<Set<string>>(new Set());
 
   const game = message?.game_data || null;
   const memoryBoard =
@@ -192,6 +199,35 @@ export function GameArenaModal({
   const memoryFlippedLen = memoryBoard?.flipped?.length || 0;
   const rpsKey = game?.gameType === 'rps' ? JSON.stringify(game.rpsChoices || {}) : '';
   const triviaKey = game?.gameType === 'trivia' ? JSON.stringify(triviaBoard?.picks || {}) : '';
+
+  useEffect(() => {
+    if (!message || !game || game.status !== 'finished') {
+      setMatchReward(null);
+      return;
+    }
+    if (!game.players.includes(currentUserId)) return;
+    const matchKey = `${message.id}_m${game.matchNumber || 1}`;
+    if (rewardedKeysRef.current.has(matchKey)) return;
+    rewardedKeysRef.current.add(matchKey);
+
+    const outcome: 'win' | 'loss' | 'draw' =
+      game.winnerId === 'draw'
+        ? 'draw'
+        : game.winnerId === currentUserId
+        ? 'win'
+        : 'loss';
+
+    void recordGameMatchOutcome({
+      matchKey,
+      gameType: game.gameType,
+      outcome,
+      vsBot: Boolean(game.vsBot),
+    }).then((summary) => {
+      if (summary.grantedXp > 0 || summary.shieldsEarned > 0) {
+        setMatchReward(summary);
+      }
+    });
+  }, [currentUserId, game, message, recordGameMatchOutcome]);
 
   // Auto-clear Memory mismatch after 850ms so both players see the pair briefly
   useEffect(() => {
@@ -510,6 +546,49 @@ export function GameArenaModal({
             </button>
           )}
         </div>
+
+        {/* Post-Match Rewards Card */}
+        {isFinished && matchReward && matchReward.grantedXp > 0 && (
+          <div className="rounded-2xl bg-gradient-to-r from-amber-500/15 via-fuchsia-500/15 to-violet-500/15 border border-amber-400/35 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5 font-mono-num">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>+{matchReward.grantedXp} XP Earned</span>
+                {matchReward.leveledUpTo && (
+                  <span className="text-emerald-300">· Level {matchReward.leveledUpTo}!</span>
+                )}
+                {matchReward.shieldsEarned > 0 && (
+                  <span className="text-sky-300 inline-flex items-center gap-0.5">
+                    · <Shield className="w-3 h-3" /> +{matchReward.shieldsEarned} Shield
+                  </span>
+                )}
+              </div>
+              {(matchReward.newlyUnlockedBadges.length > 0 ||
+                matchReward.newlyUnlockedFrames.length > 0 ||
+                matchReward.newlyUnlockedThemes.length > 0) && (
+                <div className="text-[11px] text-zinc-200 truncate">
+                  Unlocked:{' '}
+                  {[
+                    ...matchReward.newlyUnlockedBadges.map(
+                      (id) => REWARD_BADGES.find((b) => b.id === id)?.name || id
+                    ),
+                    ...matchReward.newlyUnlockedFrames.map(
+                      (id) => AVATAR_FRAMES.find((f) => f.id === id)?.name || id
+                    ),
+                    ...matchReward.newlyUnlockedThemes.map(() => 'New Chat Theme'),
+                  ].join(' · ')}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRewardsHub(true)}
+              className="min-h-[34px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white shrink-0"
+            >
+              Rewards
+            </button>
+          </div>
+        )}
 
         {/* 1. XO Board (Classic + Infinite 3-Piece) */}
         {game.gameType === 'xo' &&
@@ -1004,6 +1083,8 @@ export function GameArenaModal({
           <div className="text-center text-xs text-zinc-400">{game.lastMoveSummary}</div>
         )}
       </div>
+
+      <RewardsHubModal isOpen={showRewardsHub} onClose={() => setShowRewardsHub(false)} />
     </div>
   );
 }

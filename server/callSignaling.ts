@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
+import { sendPushToUsers } from './pushRoutes.ts';
 
 export type ServerCallStatus =
   | 'ringing'
@@ -833,6 +834,17 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
           if (!calleeSockets || calleeSockets.size === 0) {
             const callId = crypto.randomUUID();
             const nowIso = new Date().toISOString();
+            const callerProfile = userProfiles.get(userId) || authData.profile;
+            void sendPushToUsers([calleeId], {
+              category: 'calls',
+              title: `Missed voice call from ${callerProfile.display_name}`,
+              body: `Tap to open your chat with @${callerProfile.handle}`,
+              maskedTitle: 'GupShup Voice Call',
+              maskedBody: 'Someone tried calling you on GupShup',
+              chatId: chatId || undefined,
+              tab: 'chats',
+              tag: `gupshup-call-${callId}`,
+            });
             recordCallHistory(
               {
                 id: callId,
@@ -892,6 +904,18 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
             chatId,
             caller: callerProfile,
             startedAt,
+          });
+
+          void sendPushToUsers([calleeId], {
+            category: 'calls',
+            title: `${callerProfile.display_name} is calling`,
+            body: 'Incoming GupShup voice call — tap to answer',
+            maskedTitle: 'Incoming Voice Call',
+            maskedBody: 'Tap to open GupShup',
+            chatId: chatId || undefined,
+            tab: 'chats',
+            tag: `gupshup-call-${callId}`,
+            requireInteraction: true,
           });
 
           ack?.({

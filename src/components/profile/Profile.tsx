@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
+  Award,
   BarChart3,
   Bookmark,
   Clock,
@@ -28,6 +29,7 @@ import {
   Star,
   Tag,
   Trash2,
+  Trophy,
   UserMinus,
   X,
 } from 'lucide-react';
@@ -61,6 +63,12 @@ import {
   isSparkLikeCountHidden,
 } from '../../lib/sparkContent';
 import { DEFAULT_AMA_PROMPT, parseAmaNotification } from '../../lib/ama';
+import {
+  getAvatarFrameRingClass,
+  getLevelProgress,
+  getRewardBadgeDef,
+} from '../../lib/rewards';
+import { RewardsHubModal } from '../games/RewardsHubModal';
 import { AmaInboxModal } from './AmaInboxModal';
 import { ArchiveModal } from './ArchiveModal';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
@@ -109,6 +117,7 @@ export function Profile({
     toggleArchiveSpark,
     updateSparkControls,
     deleteSpark,
+    userRewards,
   } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
@@ -121,6 +130,7 @@ export function Profile({
   const [showCloseFriends, setShowCloseFriends] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [showVibeRecap, setShowVibeRecap] = useState(false);
+  const [showRewardsHub, setShowRewardsHub] = useState(false);
   const [showAmaInbox, setShowAmaInbox] = useState(false);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
@@ -331,7 +341,11 @@ export function Profile({
                   )}
                   alt={currentUser.display_name}
                   referrerPolicy="no-referrer"
-                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] ring-2 ring-fuchsia-500/60 shadow-xl"
+                  className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl ${
+                    userRewards.equippedFrame && userRewards.equippedFrame !== 'none'
+                      ? getAvatarFrameRingClass(userRewards.equippedFrame)
+                      : 'ring-2 ring-fuchsia-500/60'
+                  }`}
                 />
                 <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
               </div>
@@ -384,9 +398,28 @@ export function Profile({
                 const displayBadges = (currentUser.badges || []).filter(
                   (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
                 );
-                return displayBadges.length ? (
-                  <div className="text-[11px] text-zinc-400">{displayBadges.join(' · ')}</div>
-                ) : null;
+                const levelInfo = getLevelProgress(userRewards.xp);
+                const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
+                return (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400">
+                    <button
+                      type="button"
+                      onClick={() => setShowRewardsHub(true)}
+                      className="inline-flex items-center gap-1 font-semibold text-amber-300 hover:text-amber-200 transition-colors font-mono-num"
+                    >
+                      <Award className="w-3 h-3" />
+                      <span>
+                        Lv.{levelInfo.level} {levelInfo.title}
+                      </span>
+                    </button>
+                    {equippedBadgeDef && (
+                      <span>
+                        · {equippedBadgeDef.emoji} {equippedBadgeDef.name}
+                      </span>
+                    )}
+                    {displayBadges.length > 0 && <span>· {displayBadges.join(' · ')}</span>}
+                  </div>
+                );
               })()}
 
               {currentUser.bio && (
@@ -474,6 +507,19 @@ export function Profile({
                   {(currentUser.vault_settings?.closeFriendsIds?.length || 0) > 0
                     ? ` (${currentUser.vault_settings?.closeFriendsIds?.length})`
                     : ''}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRewardsHub(true)}
+                className="col-span-2 min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/25 text-amber-200 text-xs font-bold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Streak &amp; Lounge Rewards</span>
+                </span>
+                <span className="text-[11px] text-amber-300/90 font-mono-num">
+                  {userRewards.xp} XP · {userRewards.streakShields} Shields
                 </span>
               </button>
             </div>
@@ -1318,6 +1364,8 @@ export function Profile({
       />
 
       <AmaInboxModal isOpen={showAmaInbox} onClose={() => setShowAmaInbox(false)} />
+
+      <RewardsHubModal isOpen={showRewardsHub} onClose={() => setShowRewardsHub(false)} />
     </div>
   );
 }

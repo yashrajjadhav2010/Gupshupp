@@ -1,8 +1,10 @@
-import React from 'react';
-import { CheckCircle2, Clock, Flame, Hourglass, Trophy, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { CheckCircle2, Clock, Flame, Hourglass, Shield, Trophy, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
 import { Chat, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import {
+  canRescueStreakWithShield,
   formatStreakPromptText,
   getChatStreakStatus,
 } from '../../services/streakService';
@@ -22,12 +24,17 @@ export function StreakDetailsModal({
   currentUserId,
   usersById,
 }: StreakDetailsModalProps) {
+  const { userRewards, useStreakShield } = useApp();
+  const [shieldFeedback, setShieldFeedback] = useState<string | null>(null);
+  const [applyingShield, setApplyingShield] = useState(false);
+
   if (!isOpen || !chat) return null;
 
   const status = getChatStreakStatus(chat, currentUserId);
   const promptText = formatStreakPromptText(status, chat, currentUserId, usersById);
   const milestone = status.tier.nextMilestone;
   const progressPct = Math.min(100, Math.round((status.count / Math.max(1, milestone)) * 100));
+  const shieldOpportunity = canRescueStreakWithShield(chat);
 
   const otherId = !chat.is_group
     ? chat.participants.find((id) => id !== currentUserId) || ''
@@ -36,6 +43,26 @@ export function StreakDetailsModal({
     ? chat.group_name || 'Group Chat'
     : chat.nicknames?.[otherId] || usersById[otherId]?.display_name || 'Friend';
 
+  const handleUseShield = async () => {
+    if (applyingShield) return;
+    setApplyingShield(true);
+    setShieldFeedback(null);
+    try {
+      const res = await useStreakShield(chat.id);
+      if (res.ok) {
+        setShieldFeedback(
+          res.mode === 'rescue_missed'
+            ? 'Missed day restored! Send a message today to lock in your next streak day.'
+            : 'Streak Shield activated for today — your streak is protected!'
+        );
+      } else if (res.error) {
+        setShieldFeedback(res.error);
+      }
+    } finally {
+      setApplyingShield(false);
+    }
+  };
+
   return (
     <div
       onClick={onClose}
@@ -43,7 +70,7 @@ export function StreakDetailsModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-sm bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl space-y-5"
+        className="w-full sm:max-w-sm bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4 max-h-[88dvh] overflow-y-auto"
       >
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
 
@@ -98,6 +125,40 @@ export function StreakDetailsModal({
           </div>
 
           <p className="text-xs text-zinc-300 pt-1 leading-relaxed">{promptText}</p>
+        </div>
+
+        {/* Streak Shield Inventory & Rescue */}
+        <div className="rounded-2xl bg-sky-500/10 border border-sky-400/25 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Shield className="w-4 h-4 text-sky-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white">Streak Shields</div>
+                <div className="text-[11px] text-zinc-300 font-mono-num">
+                  {userRewards.streakShields} available · Earned via Game Lounge &amp; milestones
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {shieldOpportunity && (
+            <button
+              type="button"
+              disabled={applyingShield || userRewards.streakShields <= 0}
+              onClick={() => void handleUseShield()}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-45 text-zinc-950 text-xs font-extrabold transition-colors"
+            >
+              {applyingShield
+                ? 'Activating Shield...'
+                : shieldOpportunity === 'rescue_missed'
+                ? 'Rescue Missed Streak (Use 1 Shield)'
+                : 'Protect Today’s Streak (Use 1 Shield)'}
+            </button>
+          )}
+
+          {shieldFeedback && (
+            <div className="text-[11px] text-sky-200 leading-snug">{shieldFeedback}</div>
+          )}
         </div>
 
         {/* Next Milestone Progress */}

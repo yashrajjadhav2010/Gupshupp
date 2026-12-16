@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Ban,
   BarChart3,
+  Bell,
+  BellRing,
   Bookmark,
   ChevronRight,
   Clock,
@@ -41,6 +43,14 @@ import {
 } from '../../lib/safetyFilters';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { formatBytesCompact, OfflineCacheStats } from '../../services/offlineCacheService';
+import {
+  getActivePushSubscription,
+  getNotificationPermission,
+  isPushSupported,
+  sendTestWebPush,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from '../../services/pushService';
 import { StarredMessagesModal } from '../chat/StarredMessagesModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { LegalPoliciesModal, LegalTab } from '../modals/LegalPoliciesModal';
@@ -103,6 +113,7 @@ export function SettingsModal({
     toggleRestrictUser,
     toggleHideFeedLikeCounts,
     updateHiddenWords,
+    updatePushPreferences,
   } = useApp();
 
   const [cacheStats, setCacheStats] = useState<OfflineCacheStats | null>(null);
@@ -117,12 +128,19 @@ export function SettingsModal({
   const [showStarredMessages, setShowStarredMessages] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
     void getOfflineCacheStats().then((stats) => {
       if (active) setCacheStats(stats);
+    });
+    void getActivePushSubscription().then((sub) => {
+      if (active) setPushSubscribed(Boolean(sub));
     });
     return () => {
       active = false;
@@ -157,6 +175,85 @@ export function SettingsModal({
       await updateCurrentUser({ is_private: !currentUser.is_private });
     } finally {
       setTogglingPrivacy(false);
+    }
+  };
+
+  const pushMessagesEnabled = currentUser.vault_settings?.pushMessages ?? true;
+  const pushCallsEnabled = currentUser.vault_settings?.pushCalls ?? true;
+  const pushGamesAndStreaksEnabled =
+    currentUser.vault_settings?.pushGamesAndStreaks ?? true;
+  const pushSocialEnabled = currentUser.vault_settings?.pushSocial ?? true;
+  const maskNotificationsEnabled = Boolean(currentUser.vault_settings?.maskNotifications);
+  const pushSupported = isPushSupported();
+  const pushPermission = getNotificationPermission();
+  const pushActive =
+    pushSubscribed &&
+    pushPermission === 'granted' &&
+    currentUser.vault_settings?.pushEnabled !== false;
+
+  const handleTogglePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushNotice(null);
+    try {
+      if (pushActive) {
+        await unsubscribeFromWebPush(currentUser.id);
+        await updatePushPreferences({ pushEnabled: false });
+        setPushSubscribed(false);
+        setPushNotice('Web Push alerts paused on this device.');
+      } else {
+        const res = await subscribeToWebPush(currentUser.id, {
+          maskNotifications: maskNotificationsEnabled,
+          messages: pushMessagesEnabled,
+          calls: pushCallsEnabled,
+          gamesAndStreaks: pushGamesAndStreaksEnabled,
+          social: pushSocialEnabled,
+        });
+        if (res.ok) {
+          await updatePushPreferences({ pushEnabled: true });
+          setPushSubscribed(true);
+          setPushNotice('Web Push enabled! You will now receive background alerts.');
+        } else {
+          setPushNotice(res.error);
+        }
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (testingPush) return;
+    setTestingPush(true);
+    setPushNotice(null);
+    try {
+      if (!pushSubscribed) {
+        const subRes = await subscribeToWebPush(currentUser.id, {
+          maskNotifications: maskNotificationsEnabled,
+          messages: pushMessagesEnabled,
+          calls: pushCallsEnabled,
+          gamesAndStreaks: pushGamesAndStreaksEnabled,
+          social: pushSocialEnabled,
+        });
+        if (!subRes.ok) {
+          setPushNotice(subRes.error);
+          return;
+        }
+        await updatePushPreferences({ pushEnabled: true });
+        setPushSubscribed(true);
+      }
+      const res = await sendTestWebPush(currentUser.id);
+      if (!res.ok) {
+        setPushNotice(res.error || 'Could not deliver test alert.');
+      } else if ((res.sent || 0) > 0) {
+        setPushNotice('Test Web Push sent! Check your device notification tray.');
+      } else {
+        setPushNotice(
+          'Push endpoint accepted request, or waiting on browser push channel delivery.'
+        );
+      }
+    } finally {
+      setTestingPush(false);
     }
   };
 
@@ -270,6 +367,156 @@ export function SettingsModal({
                   />
                 </button>
               </div>
+            </div>
+          </section>
+
+          {/* Section 1.25: Web Push Notifications */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Notifications &amp; push alerts
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 flex items-center justify-center shrink-0">
+                    <BellRing className="w-4 h-4 text-fuchsia-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">
+                      Web Push Notifications
+                    </div>
+                    <div className="text-xs text-zinc-400">
+                      {!pushSupported
+                        ? 'Not supported in this browser'
+                        : pushPermission === 'denied'
+                        ? 'Permission blocked in browser settings'
+                        : pushActive
+                        ? 'Active · Instant alerts even when tab is closed'
+                        : 'Get real-time alerts for messages, calls & games'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={pushActive}
+                  disabled={!pushSupported || pushBusy}
+                  onClick={() => void handleTogglePush()}
+                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 disabled:opacity-40 ${
+                    pushActive ? 'bg-fuchsia-600' : 'bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      pushActive ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
+                    <EyeOff className="w-4 h-4 text-amber-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">
+                      Hide Lock-Screen Previews
+                    </div>
+                    <div className="text-xs text-zinc-400">
+                      Mask sender names and message text in push banners
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={maskNotificationsEnabled}
+                  onClick={() =>
+                    void updatePushPreferences({
+                      maskNotifications: !maskNotificationsEnabled,
+                    })
+                  }
+                  className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                    maskNotificationsEnabled ? 'bg-fuchsia-600' : 'bg-zinc-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      maskNotificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Granular Categories */}
+              <div className="px-4 py-3 space-y-2.5 bg-[#0c0e14]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Alert Categories
+                </div>
+                {(
+                  [
+                    {
+                      key: 'pushMessages',
+                      label: 'Direct & Group Messages',
+                      enabled: pushMessagesEnabled,
+                    },
+                    {
+                      key: 'pushCalls',
+                      label: 'Incoming & Missed Voice Calls',
+                      enabled: pushCallsEnabled,
+                    },
+                    {
+                      key: 'pushGamesAndStreaks',
+                      label: 'Game Lounge Turns & Streak Milestones',
+                      enabled: pushGamesAndStreaksEnabled,
+                    },
+                    {
+                      key: 'pushSocial',
+                      label: 'Follows, Requests & Anonymous AMAs',
+                      enabled: pushSocialEnabled,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <label
+                    key={item.key}
+                    className="flex items-center justify-between gap-3 cursor-pointer py-0.5"
+                  >
+                    <span className="text-xs font-medium text-zinc-200">{item.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={item.enabled}
+                      onChange={(e) =>
+                        void updatePushPreferences({ [item.key]: e.target.checked })
+                      }
+                      className="accent-fuchsia-500 w-4 h-4 shrink-0"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-zinc-400 min-w-0">
+                  <Bell className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span className="truncate">
+                    Verify browser delivery &amp; click deep-link
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={!pushSupported || testingPush}
+                  onClick={() => void handleTestPush()}
+                  className="min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-xs font-bold text-white shrink-0"
+                >
+                  {testingPush ? 'Sending...' : 'Send Test Push'}
+                </button>
+              </div>
+
+              {pushNotice && (
+                <div className="px-4 py-2.5 bg-violet-500/10 text-xs text-violet-200 leading-snug">
+                  {pushNotice}
+                </div>
+              )}
             </div>
           </section>
 

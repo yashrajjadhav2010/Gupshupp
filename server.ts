@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachCallSignaling } from './server/callSignaling.ts';
 import { attachMusicJamSync } from './server/musicJamSync.ts';
+import { attachPushRoutes } from './server/pushRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachYouTubeRoutes } from './server/youtubeRoutes.ts';
 
@@ -20,6 +21,7 @@ async function startServer(): Promise<void> {
   const httpServer = http.createServer(app);
   const io = attachCallSignaling(app, httpServer);
   attachMusicJamSync(io);
+  attachPushRoutes(app);
   attachYouTubeRoutes(app);
   attachReportRoutes(app, io);
 

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppTab,
+  AvatarFrameId,
   BlinkComment,
   BlinkHighlight,
   BlinkHighlightItem,
@@ -23,6 +24,7 @@ import {
   NotificationItem,
   PollData,
   ReplyPreview,
+  RewardBadgeId,
   ScheduledSpark,
   SparkAudience,
   SparkCollection,
@@ -33,6 +35,7 @@ import {
   StarredMessageEntry,
   UserNote,
   UserProfile,
+  UserRewardsData,
   VaultSettings,
 } from '../types';
 import { isClerkConfigured, isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -51,8 +54,21 @@ import {
 } from '../data/previewSeed';
 import { getUserAvatarFallback } from '../services/avatarService';
 import { detectEmbeddedGifUrl } from '../services/giphyService';
+import { syncPushPrefsToServer, triggerRemoteWebPush } from '../services/pushService';
 import { playReceiveChime, playSendChime, showBrowserNotification } from '../services/soundService';
-import { computeUpdatedChatStreak, STREAK_NICKNAME_KEY } from '../services/streakService';
+import {
+  applyStreakShieldToChat,
+  computeUpdatedChatStreak,
+  readChatStreak,
+  STREAK_NICKNAME_KEY,
+} from '../services/streakService';
+import {
+  createDefaultRewards,
+  evaluateChatStreakRewards,
+  evaluateMatchRewards,
+  reconcileRewardsUnlocks,
+  RewardGrantSummary,
+} from '../lib/rewards';
 import { hashPin } from '../services/vaultCrypto';
 import {
   BROADCAST_CHAT_KEY,
@@ -368,6 +384,32 @@ interface AppContextValue {
   ) => Promise<boolean>;
   markAmaQuestionAnswered: (notificationId: string, blinkId?: string) => Promise<void>;
   deleteAmaQuestion: (notificationId: string) => Promise<void>;
+  userRewards: UserRewardsData;
+  lastRewardBanner: RewardGrantSummary | null;
+  clearLastRewardBanner: () => void;
+  recordGameMatchOutcome: (params: {
+    matchKey: string;
+    gameType: GameType;
+    outcome: 'win' | 'loss' | 'draw';
+    vsBot?: boolean;
+  }) => Promise<RewardGrantSummary>;
+  equipAvatarFrame: (frameId: AvatarFrameId) => Promise<void>;
+  equipRewardBadge: (badgeId: RewardBadgeId | null) => Promise<void>;
+  useStreakShield: (chatId: string) => Promise<{
+    ok: boolean;
+    mode?: 'rescue_missed' | 'protect_today';
+    error?: string;
+  }>;
+  updatePushPreferences: (
+    patch: Partial<{
+      pushEnabled: boolean;
+      pushMessages: boolean;
+      pushCalls: boolean;
+      pushGamesAndStreaks: boolean;
+      pushSocial: boolean;
+      maskNotifications: boolean;
+    }>
+  ) => Promise<void>;
   submitChatAmaQuestion: (message: Message, questionText: string) => Promise<boolean>;
   markChatAmaQuestionAnswered: (
     message: Message,
@@ -532,6 +574,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     timestamp: number;
   } | null>(null);
   const clearStreakCelebration = useCallback(() => setLastStreakCelebration(null), []);
+  const [lastRewardBanner, setLastRewardBanner] = useState<RewardGrantSummary | null>(null);
+  const clearLastRewardBanner = useCallback(() => setLastRewardBanner(null), []);
   const deleteTimerRef = useRef<number | null>(null);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimersRef = useRef<Record<string, number>>({});
@@ -1956,6 +2000,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             entity_id: chatData.id,
             message: 'sent you a message request',
           });
+          triggerRemoteWebPush({
+            recipientIds: [targetUserId],
+            category: 'social',
+            title: `${currentUserRef.current?.display_name || 'Someone'} sent a message request`,
+            body: initialText || 'Tap to review in GupShup',
+            maskedTitle: 'GupShup',
+            maskedBody: 'New message request waiting',
+            tab: 'chats',
+            tag: `gupshup-req-${chatData.id}`,
+          });
           setActiveChatId(chatData.id);
           setActiveTab('chats');
           return { chatId: chatData.id, requested: true };
@@ -2404,6 +2458,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             })
             .eq('id', input.chatId);
         }
+
+        const recipientIds = (chat?.participants || []).filter((pid) => pid !== authUserId);
+        const senderProfile = currentUserRef.current;
+        const senderLabel = chat?.is_group
+          ? `${senderProfile?.display_name || 'Friend'} in ${chat.group_name || 'Group'}`
+          : senderProfile?.display_name || 'GupShup';
+
+        if (recipientIds.length > 0 && !queuedOffline) {
+          triggerRemoteWebPush({
+            recipientIds,
+            category: 'messages',
+            title: senderLabel,
+            body: lastText || 'Sent a message',
+            maskedTitle: 'GupShup',
+            maskedBody: 'You have a new message',
+            chatId: input.chatId,
+            tab: 'chats',
+            tag: `gupshup-chat-${input.chatId}`,
+          });
+
+          if (streakRes?.didIncrement && [3, 7, 14, 30, 50, 100].includes(streakRes.streak.count)) {
+            triggerRemoteWebPush({
+              recipientIds,
+              category: 'gamesAndStreaks',
+              title: `🔥 ${streakRes.streak.count}-Day Streak Unlocked!`,
+              body: `You and ${senderProfile?.display_name || 'your friend'} hit a ${streakRes.streak.count}-day streak.`,
+              maskedTitle: 'GupShup Streak',
+              maskedBody: 'You hit a daily chat streak milestone',
+              chatId: input.chatId,
+              tab: 'chats',
+              tag: `gupshup-streak-${input.chatId}`,
+            });
+          }
+        }
+
+        if (streakRes?.didIncrement && senderProfile) {
+          const prevRewards = createDefaultRewards(senderProfile);
+          const streakReward = evaluateChatStreakRewards(prevRewards, {
+            streakCount: streakRes.streak.count,
+            didIncrement: true,
+          });
+          if (
+            streakReward.summary.grantedXp > 0 ||
+            streakReward.summary.shieldsEarned > 0 ||
+            streakReward.summary.newlyUnlockedBadges.length > 0
+          ) {
+            const nextVault: VaultSettings = {
+              ...(senderProfile.vault_settings || {}),
+              rewards: streakReward.nextRewards,
+            };
+            setUsers((prev) =>
+              prev.map((u) =>
+                u.id === senderProfile.id ? { ...u, vault_settings: nextVault } : u
+              )
+            );
+            if (!isPreviewMode) {
+              void supabase
+                .from('users')
+                .update({ vault_settings: nextVault, updated_at: new Date().toISOString() })
+                .eq('id', senderProfile.id);
+            }
+            if (
+              streakReward.summary.shieldsEarned > 0 ||
+              streakReward.summary.newlyUnlockedBadges.length > 0 ||
+              streakReward.summary.newlyUnlockedFrames.length > 0 ||
+              streakReward.summary.newlyUnlockedThemes.length > 0
+            ) {
+              setLastRewardBanner(streakReward.summary);
+            }
+          }
+        }
       }
 
       return msg;
@@ -2633,6 +2758,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         entity_id: AMA_NOTIFICATION_ENTITY_ID,
         message: encoded,
       });
+      if (!error) {
+        triggerRemoteWebPush({
+          recipientIds: [targetUserId],
+          category: 'social',
+          title: 'New Anonymous AMA Question ❓',
+          body: cleanQuestion,
+          maskedTitle: 'GupShup AMA',
+          maskedBody: 'Someone asked you an anonymous question',
+          tab: 'profile',
+          tag: `gupshup-ama-${targetUserId}`,
+        });
+      }
       return !error;
     },
     [authUserId, blockedUsers, isPreviewMode]
@@ -2766,8 +2903,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!isPreviewMode) {
         await supabase.from('messages').update({ game_data: nextGameData }).eq('id', message.id);
       }
+
+      if (!nextGameData.vsBot && authUserId) {
+        const otherHumanIds = nextGameData.players.filter(
+          (pid) => pid !== authUserId && pid !== BOT_PLAYER_ID
+        );
+        if (otherHumanIds.length > 0) {
+          const actorName = currentUserRef.current?.display_name || 'Your friend';
+          const gameMeta = GAME_CATALOG.find((g) => g.id === nextGameData.gameType);
+          const gameTitle = gameMeta?.shortTitle || nextGameData.gameType.toUpperCase();
+          if (nextGameData.status === 'finished') {
+            triggerRemoteWebPush({
+              recipientIds: otherHumanIds,
+              category: 'gamesAndStreaks',
+              title: `${gameTitle} Match Finished`,
+              body: nextGameData.lastMoveSummary || `${actorName} finished the match — tap to see rewards`,
+              maskedTitle: 'GupShup Game Lounge',
+              maskedBody: 'Your Lounge match just finished',
+              chatId: message.chat_id,
+              tab: 'chats',
+              tag: `gupshup-game-${message.id}`,
+            });
+          } else if (nextGameData.turnUserId !== message.game_data?.turnUserId) {
+            triggerRemoteWebPush({
+              recipientIds: [nextGameData.turnUserId].filter((id) => otherHumanIds.includes(id)),
+              category: 'gamesAndStreaks',
+              title: `Your turn in ${gameTitle}`,
+              body: nextGameData.lastMoveSummary || `${actorName} made a move`,
+              maskedTitle: 'GupShup Game Lounge',
+              maskedBody: 'It is your turn in a chat game',
+              chatId: message.chat_id,
+              tab: 'chats',
+              tag: `gupshup-game-${message.id}`,
+            });
+          }
+        }
+      }
     },
-    [isPreviewMode]
+    [authUserId, isPreviewMode]
   );
 
   const startInChatGame = useCallback(
@@ -2938,6 +3111,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           type: 'follow_request',
           message: 'requested to follow you',
         });
+        triggerRemoteWebPush({
+          recipientIds: [targetUserId],
+          category: 'social',
+          title: 'New Follow Request',
+          body: `${currentUserRef.current?.display_name || 'Someone'} requested to follow you`,
+          maskedTitle: 'GupShup',
+          maskedBody: 'You have a new follow request',
+          tab: 'profile',
+          tag: `gupshup-follow-req-${authUserId}`,
+        });
       } else {
         await supabase.from('follows').upsert({
           follower_id: authUserId,
@@ -2948,6 +3131,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           actor_id: authUserId,
           type: 'follow',
           message: 'started following you',
+        });
+        triggerRemoteWebPush({
+          recipientIds: [targetUserId],
+          category: 'social',
+          title: 'New Follower ✨',
+          body: `${currentUserRef.current?.display_name || 'Someone'} started following you`,
+          maskedTitle: 'GupShup',
+          maskedBody: 'You have a new follower',
+          tab: 'profile',
+          tag: `gupshup-follow-${authUserId}`,
         });
       }
     },
@@ -4076,11 +4269,175 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateVaultSettings = useCallback(
     async (patch: Partial<VaultSettings>) => {
       if (!currentUser) return;
+      const merged: VaultSettings = {
+        ...(currentUser.vault_settings || {}),
+        ...patch,
+      } as VaultSettings;
       await updateCurrentUser({
-        vault_settings: { ...(currentUser.vault_settings || {}), ...patch } as VaultSettings,
+        vault_settings: merged,
       });
+      if (
+        patch.maskNotifications !== undefined ||
+        patch.pushEnabled !== undefined ||
+        patch.pushMessages !== undefined ||
+        patch.pushCalls !== undefined ||
+        patch.pushGamesAndStreaks !== undefined ||
+        patch.pushSocial !== undefined
+      ) {
+        void syncPushPrefsToServer(currentUser.id, {
+          maskNotifications: Boolean(merged.maskNotifications),
+          messages: merged.pushMessages ?? true,
+          calls: merged.pushCalls ?? true,
+          gamesAndStreaks: merged.pushGamesAndStreaks ?? true,
+          social: merged.pushSocial ?? true,
+        });
+      }
     },
     [currentUser, updateCurrentUser]
+  );
+
+  const maxChatStreak = useMemo(() => {
+    let best = 0;
+    for (const c of chats) {
+      const s = readChatStreak(c);
+      if (s.bestCount > best) best = s.bestCount;
+      if (s.count > best) best = s.count;
+    }
+    return best;
+  }, [chats]);
+
+  const userRewards = useMemo(() => {
+    const base = createDefaultRewards(currentUser);
+    return reconcileRewardsUnlocks(base, maxChatStreak).rewards;
+  }, [currentUser, maxChatStreak]);
+
+  const recordGameMatchOutcome = useCallback(
+    async (params: {
+      matchKey: string;
+      gameType: GameType;
+      outcome: 'win' | 'loss' | 'draw';
+      vsBot?: boolean;
+    }): Promise<RewardGrantSummary> => {
+      if (!currentUser) {
+        return {
+          matchKey: params.matchKey,
+          grantedXp: 0,
+          shieldsEarned: 0,
+          leveledUpTo: null,
+          newlyUnlockedBadges: [],
+          newlyUnlockedFrames: [],
+          newlyUnlockedThemes: [],
+        };
+      }
+      const prev = reconcileRewardsUnlocks(
+        createDefaultRewards(currentUser),
+        maxChatStreak
+      ).rewards;
+      const { nextRewards, summary } = evaluateMatchRewards(prev, {
+        ...params,
+        maxChatStreak,
+      });
+      if (summary.grantedXp > 0 || summary.shieldsEarned > 0) {
+        await updateVaultSettings({ rewards: nextRewards });
+        setLastRewardBanner(summary);
+      }
+      return summary;
+    },
+    [currentUser, maxChatStreak, updateVaultSettings]
+  );
+
+  const equipAvatarFrame = useCallback(
+    async (frameId: AvatarFrameId) => {
+      if (!currentUser) return;
+      if (!userRewards.unlockedFrames.includes(frameId) && frameId !== 'none') return;
+      await updateVaultSettings({
+        rewards: {
+          ...userRewards,
+          equippedFrame: frameId,
+          lastUpdatedAt: new Date().toISOString(),
+        },
+      });
+    },
+    [currentUser, updateVaultSettings, userRewards]
+  );
+
+  const equipRewardBadge = useCallback(
+    async (badgeId: RewardBadgeId | null) => {
+      if (!currentUser) return;
+      if (badgeId && !userRewards.unlockedBadges.includes(badgeId)) return;
+      await updateVaultSettings({
+        rewards: {
+          ...userRewards,
+          equippedBadge: badgeId,
+          lastUpdatedAt: new Date().toISOString(),
+        },
+      });
+    },
+    [currentUser, updateVaultSettings, userRewards]
+  );
+
+  const useStreakShield = useCallback(
+    async (
+      chatId: string
+    ): Promise<{ ok: boolean; mode?: 'rescue_missed' | 'protect_today'; error?: string }> => {
+      if (!currentUser) return { ok: false, error: 'Sign in required.' };
+      if ((userRewards.streakShields || 0) <= 0) {
+        return {
+          ok: false,
+          error: 'No Streak Shields available. Win Game Lounge matches or hit streak milestones to earn one!',
+        };
+      }
+      const chat = chats.find((c) => c.id === chatId);
+      if (!chat) return { ok: false, error: 'Chat not found.' };
+
+      const applied = applyStreakShieldToChat(chat, new Date());
+      if (!applied) {
+        return {
+          ok: false,
+          error: 'This streak does not need a shield right now.',
+        };
+      }
+
+      const nextNicknames = {
+        ...(chat.nicknames || {}),
+        [STREAK_NICKNAME_KEY]: JSON.stringify(applied.streak),
+      };
+
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, nicknames: nextNicknames } : c))
+      );
+
+      if (!isPreviewMode) {
+        await supabase.from('chats').update({ nicknames: nextNicknames }).eq('id', chatId);
+      }
+
+      await updateVaultSettings({
+        rewards: {
+          ...userRewards,
+          streakShields: Math.max(0, (userRewards.streakShields || 0) - 1),
+          lastUpdatedAt: new Date().toISOString(),
+        },
+      });
+
+      return { ok: true, mode: applied.mode };
+    },
+    [chats, currentUser, isPreviewMode, updateVaultSettings, userRewards]
+  );
+
+  const updatePushPreferences = useCallback(
+    async (
+      patch: Partial<{
+        pushEnabled: boolean;
+        pushMessages: boolean;
+        pushCalls: boolean;
+        pushGamesAndStreaks: boolean;
+        pushSocial: boolean;
+        maskNotifications: boolean;
+      }>
+    ) => {
+      await updateVaultSettings(patch);
+    },
+    [updateVaultSettings]
   );
 
   const toggleCloseFriend = useCallback(
@@ -5029,6 +5386,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteAmaQuestion,
         submitChatAmaQuestion,
         markChatAmaQuestionAnswered,
+        userRewards,
+        lastRewardBanner,
+        clearLastRewardBanner,
+        recordGameMatchOutcome,
+        equipAvatarFrame,
+        equipRewardBadge,
+        useStreakShield,
+        updatePushPreferences,
         refreshWorkspaceData,
       }}
     >

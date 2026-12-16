@@ -156,6 +156,51 @@ export interface VaultSettings {
   hideFeedLikeCounts?: boolean;
   sparkDrafts?: SparkDraft[];
   scheduledSparks?: ScheduledSpark[];
+  pushEnabled?: boolean;
+  pushMessages?: boolean;
+  pushCalls?: boolean;
+  pushGamesAndStreaks?: boolean;
+  pushSocial?: boolean;
+  rewards?: UserRewardsData;
+}
+
+export type AvatarFrameId =
+  | 'none'
+  | 'frame-emerald-spark'
+  | 'frame-arcade-prism'
+  | 'frame-inferno-flame'
+  | 'frame-diamond-crown';
+
+export type RewardBadgeId =
+  | 'first_win'
+  | 'hot_streak_3'
+  | 'arcade_regular'
+  | 'all_rounder'
+  | 'trivia_ace'
+  | 'ludo_dasher'
+  | 'flame_keeper_7'
+  | 'century_flame_30';
+
+export interface UserRewardsData {
+  xp: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  gamesPlayed: number;
+  currentWinStreak: number;
+  bestWinStreak: number;
+  streakShields: number;
+  bestChatStreak: number;
+  gamesPlayedByType: Partial<Record<GameType, number>>;
+  gameWinsByType: Partial<Record<GameType, number>>;
+  unlockedBadges: RewardBadgeId[];
+  unlockedFrames: AvatarFrameId[];
+  unlockedThemes: string[];
+  equippedFrame: AvatarFrameId;
+  equippedBadge?: RewardBadgeId | null;
+  rewardedMatchKeys?: string[];
+  rewardedStreakMilestones?: string[];
+  lastUpdatedAt?: string;
 }
 
 export interface UserProfile {
@@ -189,6 +234,8 @@ export interface ChatStreakData {
   lastCompletedDate: string | null;
   dailySenders: Record<string, string>;
   startedAt?: string | null;
+  shieldedDays?: string[];
+  shieldsUsed?: number;
 }
 
 export interface Chat {
@@ -506,6 +553,7 @@ export interface ChatTheme {
   sentBubbleClass: string;
   receivedBubbleClass: string;
   previewSwatch: string;
+  unlockRequirementLabel?: string;
 }
 
 export interface NoteTheme {

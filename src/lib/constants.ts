@@ -386,6 +386,47 @@ export const CHAT_THEMES: ChatTheme[] = [
     receivedBubbleClass: 'bg-[#251229] border border-pink-400/25 text-pink-50',
     previewSwatch: 'linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%)',
   },
+  // Unlockable Streak & Game Lounge Reward Themes
+  {
+    id: 'reward-arcade-neon',
+    name: 'Arcade Neon 🕹️',
+    category: 'Live',
+    liveType: 'synthwave',
+    bgClass: 'bg-[#090314]',
+    accentGradient: 'from-fuchsia-500 via-violet-500 to-cyan-400',
+    sentBubbleClass:
+      'bg-gradient-to-br from-fuchsia-600 via-violet-600 to-cyan-500 text-white shadow-lg shadow-fuchsia-950/40',
+    receivedBubbleClass:
+      'bg-[#170b2b]/85 backdrop-blur-md border border-fuchsia-400/30 text-fuchsia-50',
+    previewSwatch: 'linear-gradient(135deg, #2e1065 0%, #d946ef 55%, #22d3ee 100%)',
+    unlockRequirementLabel: 'Level 3 or 5 Wins',
+  },
+  {
+    id: 'reward-solar-gold',
+    name: 'Solar Gold 🔥',
+    category: 'Classic',
+    bgClass: 'bg-gradient-to-b from-[#1d1205] via-[#120b03] to-[#080604]',
+    accentGradient: 'from-amber-400 via-orange-500 to-yellow-500',
+    sentBubbleClass:
+      'bg-gradient-to-br from-amber-400 via-orange-400 to-amber-500 text-zinc-950 font-medium shadow-md',
+    receivedBubbleClass: 'bg-[#23190c] border border-amber-400/25 text-amber-50',
+    previewSwatch: 'linear-gradient(135deg, #451a03 0%, #f59e0b 55%, #fde047 100%)',
+    unlockRequirementLabel: '7-Day Streak or Level 4',
+  },
+  {
+    id: 'reward-celestial-prism',
+    name: 'Celestial Prism 💎',
+    category: 'Live',
+    liveType: 'chroma',
+    bgClass: 'bg-[#050816]',
+    accentGradient: 'from-cyan-400 via-indigo-500 to-fuchsia-500',
+    sentBubbleClass:
+      'bg-gradient-to-br from-cyan-500 via-indigo-500 to-fuchsia-600 text-white shadow-lg shadow-cyan-950/40',
+    receivedBubbleClass:
+      'bg-[#0f162d]/85 backdrop-blur-md border border-cyan-400/30 text-cyan-50',
+    previewSwatch: 'linear-gradient(135deg, #083344 0%, #6366f1 50%, #ec4899 100%)',
+    unlockRequirementLabel: 'Level 5 or 15 Wins',
+  },
 ];
 
 export const NOTE_THEMES: NoteTheme[] = [

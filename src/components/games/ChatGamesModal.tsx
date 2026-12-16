@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { Bot, Gamepad2, Users, X } from 'lucide-react';
+import { Bot, Gamepad2, Shield, Trophy, Users, X } from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
 import { GAME_CATALOG } from '../../lib/gameEngine';
+import { getLevelProgress } from '../../lib/rewards';
 import { GameType, GameVariant } from '../../types';
+import { RewardsHubModal } from './RewardsHubModal';
 
 interface ChatGamesModalProps {
   isOpen: boolean;
@@ -13,9 +16,11 @@ interface ChatGamesModalProps {
 }
 
 export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModalProps) {
+  const { userRewards } = useApp();
   const [category, setCategory] = useState<'all' | 'strategy' | 'brain' | 'party'>('all');
   const [vsBot, setVsBot] = useState(false);
   const [botDifficulty, setBotDifficulty] = useState<'casual' | 'pro'>('pro');
+  const [showRewardsHub, setShowRewardsHub] = useState(false);
   const [selectedVariants, setSelectedVariants] = useState<Partial<Record<GameType, GameVariant>>>({
     xo: 'infinite',
     rps: 'bo3',
@@ -23,6 +28,7 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
 
   if (!isOpen) return null;
 
+  const levelInfo = getLevelProgress(userRewards.xp);
   const filteredGames =
     category === 'all' ? GAME_CATALOG : GAME_CATALOG.filter((g) => g.category === category);
 
@@ -37,10 +43,11 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
-    >
+    <>
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md bg-[#11121A] border border-white/10 rounded-t-3xl sm:rounded-3xl px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5 space-y-3.5 shadow-2xl max-h-[88dvh] flex flex-col"
@@ -51,15 +58,58 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
             <Gamepad2 className="w-4 h-4 text-fuchsia-400" />
             <span>GupShup Game Lounge</span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close games picker"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowRewardsHub(true)}
+              className="min-h-[36px] px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all"
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span>Rewards</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close games picker"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        {/* Lounge Rank & Rewards Strip */}
+        <button
+          type="button"
+          onClick={() => setShowRewardsHub(true)}
+          className="w-full p-3 rounded-2xl bg-[#0c0e14] hover:bg-white/[0.04] border border-white/10 text-left space-y-2 shrink-0 transition-colors"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-white truncate">
+              Lv.{levelInfo.level} · {levelInfo.title}
+            </span>
+            <span className="text-[11px] text-zinc-400 font-mono-num shrink-0 flex items-center gap-2">
+              <span>{userRewards.wins}W</span>
+              <span>·</span>
+              <span className="text-sky-300 inline-flex items-center gap-1">
+                <Shield className="w-3 h-3 text-sky-400" />
+                {userRewards.streakShields}
+              </span>
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-amber-400 transition-all"
+              style={{ width: `${Math.max(5, levelInfo.progressPct)}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono-num">
+            <span>+40 XP per friend win · +30 XP vs bot</span>
+            <span>
+              {levelInfo.xpIntoLevel}/{levelInfo.xpNeededForLevel} XP
+            </span>
+          </div>
+        </button>
 
         {/* Opponent Mode Switcher: Challenge Friend vs Solo Bot */}
         <div className="space-y-2 shrink-0">
@@ -197,6 +247,9 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
           })}
         </div>
       </div>
-    </div>
+      </div>
+
+      <RewardsHubModal isOpen={showRewardsHub} onClose={() => setShowRewardsHub(false)} />
+    </>
   );
 }

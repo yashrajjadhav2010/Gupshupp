@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react';
-import { Coffee, Loader2, X } from 'lucide-react';
+import { Coffee, Loader2, Shield, Sparkles, X } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
@@ -39,6 +39,7 @@ import { MusicPlayerProvider } from './contexts/MusicPlayerContext';
 import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
 import { canAccessAdminPanel } from './lib/admin';
 import { ensureSeedScreenTimeForPreview, recordActiveSeconds } from './lib/safetyFilters';
+import { ensurePushServiceWorker } from './services/pushService';
 import { requestBrowserNotifications } from './services/soundService';
 
 interface GupShupShellProps {
@@ -64,6 +65,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     setVaultUnlocked,
     openOrCreateDirectChat,
     setBreakReminderMinutes,
+    lastRewardBanner,
+    clearLastRewardBanner,
   } = useApp();
 
   const isOwnerAdmin = canAccessAdminPanel({
@@ -174,8 +177,9 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     }
   }, [isOwnerAdmin, showAdminPanel]);
 
-  // Request notification permission once logged in
+  // Request notification permission once logged in & ensure push SW registration
   useEffect(() => {
+    void ensurePushServiceWorker();
     const ask = () => {
       requestBrowserNotifications().catch(() => {});
       window.removeEventListener('click', ask);
@@ -183,6 +187,50 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     window.addEventListener('click', ask, { once: true });
     return () => window.removeEventListener('click', ask);
   }, []);
+
+  // Support deep links from Web Push notifications (?pushChat=...&pushTab=... and SW postMessage)
+  useEffect(() => {
+    if (!currentUser) return;
+    const params = new URLSearchParams(window.location.search);
+    const pushChat = params.get('pushChat')?.trim();
+    const pushTab = params.get('pushTab')?.trim();
+    if (pushChat || pushTab) {
+      if (pushTab === 'chats' || pushTab === 'sparks' || pushTab === 'explore' || pushTab === 'profile') {
+        setActiveTab(pushTab);
+      }
+      if (pushChat && chats.some((c) => c.id === pushChat)) {
+        setActiveTab('chats');
+        setActiveChatId(pushChat);
+      }
+      params.delete('pushChat');
+      params.delete('pushTab');
+      const nextQuery = params.toString();
+      const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
+    if (!('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; chatId?: string; tab?: string } | null;
+      if (!data || data.type !== 'GUPSHUP_OPEN_TARGET') return;
+      if (data.tab === 'chats' || data.tab === 'sparks' || data.tab === 'explore' || data.tab === 'profile') {
+        setActiveTab(data.tab);
+      }
+      if (data.chatId && chats.some((c) => c.id === data.chatId)) {
+        setActiveTab('chats');
+        setActiveChatId(data.chatId);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, [chats, currentUser, setActiveChatId, setActiveTab]);
+
+  // Auto-dismiss floating streak/game reward toast after 4.5s
+  useEffect(() => {
+    if (!lastRewardBanner) return;
+    const t = window.setTimeout(() => clearLastRewardBanner(), 4500);
+    return () => window.clearTimeout(t);
+  }, [clearLastRewardBanner, lastRewardBanner]);
 
   // Global keyboard shortcuts: ⌘K, ⌘1-4, ⌘\, ?, Esc
   useEffect(() => {
@@ -618,6 +666,48 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           </div>
         </div>
       )}
+
+      {/* Streak & Game Lounge Reward Unlock Toast */}
+      {lastRewardBanner &&
+        (lastRewardBanner.shieldsEarned > 0 ||
+          lastRewardBanner.newlyUnlockedBadges.length > 0 ||
+          lastRewardBanner.newlyUnlockedFrames.length > 0 ||
+          lastRewardBanner.newlyUnlockedThemes.length > 0 ||
+          lastRewardBanner.leveledUpTo) && (
+          <div className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 z-[60] max-w-xs rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-amber-400/40 px-3.5 py-3 shadow-2xl flex items-start gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center shrink-0">
+              {lastRewardBanner.shieldsEarned > 0 ? (
+                <Shield className="w-4 h-4 text-sky-300" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-amber-300" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="text-xs font-extrabold text-white">
+                {lastRewardBanner.leveledUpTo
+                  ? `Level ${lastRewardBanner.leveledUpTo} Reached!`
+                  : 'Reward Unlocked!'}
+              </div>
+              <div className="text-[11px] text-zinc-300 font-mono-num">
+                {lastRewardBanner.grantedXp > 0 && `+${lastRewardBanner.grantedXp} XP`}
+                {lastRewardBanner.shieldsEarned > 0 &&
+                  ` · +${lastRewardBanner.shieldsEarned} Streak Shield`}
+                {(lastRewardBanner.newlyUnlockedBadges.length > 0 ||
+                  lastRewardBanner.newlyUnlockedFrames.length > 0 ||
+                  lastRewardBanner.newlyUnlockedThemes.length > 0) &&
+                  ' · New cosmetic unlocked in Rewards'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearLastRewardBanner}
+              aria-label="Dismiss reward banner"
+              className="text-zinc-400 hover:text-white p-1"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
     </div>
   );
 }

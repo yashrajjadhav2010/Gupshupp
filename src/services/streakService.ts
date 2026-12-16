@@ -41,6 +41,12 @@ export function getYesterdayDayKey(now: Date = new Date()): string {
   return toLocalDayKey(y);
 }
 
+export function getTwoDaysAgoDayKey(now: Date = new Date()): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 2);
+  return toLocalDayKey(d);
+}
+
 export function getTimeRemainingTodayLabel(now: Date = new Date()): string {
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
@@ -106,6 +112,10 @@ export function readChatStreak(chat: Chat): ChatStreakData {
               ? parsed.dailySenders
               : {},
           startedAt: parsed.startedAt ?? null,
+          shieldedDays: Array.isArray(parsed.shieldedDays)
+            ? parsed.shieldedDays.filter((d): d is string => typeof d === 'string').slice(-30)
+            : [],
+          shieldsUsed: typeof parsed.shieldsUsed === 'number' ? parsed.shieldsUsed : 0,
         };
       }
     } catch {
@@ -118,6 +128,8 @@ export function readChatStreak(chat: Chat): ChatStreakData {
     lastCompletedDate: null,
     dailySenders: {},
     startedAt: null,
+    shieldedDays: [],
+    shieldsUsed: 0,
   };
 }
 
@@ -178,9 +190,58 @@ export function computeUpdatedChatStreak(
       lastCompletedDate: nextLastCompleted,
       dailySenders: nextDailySenders,
       startedAt: nextStartedAt,
+      shieldedDays: prev.shieldedDays || [],
+      shieldsUsed: prev.shieldsUsed || 0,
     },
     didIncrement,
     previousCount: liveBaseCount,
+  };
+}
+
+export function canRescueStreakWithShield(
+  chat: Chat,
+  now: Date = new Date()
+): 'rescue_missed' | 'protect_today' | null {
+  const prev = readChatStreak(chat);
+  if (prev.count <= 0) return null;
+  const todayKey = toLocalDayKey(now);
+  const yesterdayKey = getYesterdayDayKey(now);
+  const twoDaysAgoKey = getTwoDaysAgoDayKey(now);
+
+  if (prev.lastCompletedDate === twoDaysAgoKey) {
+    return 'rescue_missed';
+  }
+  if (
+    prev.lastCompletedDate === yesterdayKey &&
+    !(prev.shieldedDays || []).includes(todayKey)
+  ) {
+    return 'protect_today';
+  }
+  return null;
+}
+
+export function applyStreakShieldToChat(
+  chat: Chat,
+  now: Date = new Date()
+): { streak: ChatStreakData; mode: 'rescue_missed' | 'protect_today' } | null {
+  const mode = canRescueStreakWithShield(chat, now);
+  if (!mode) return null;
+
+  const prev = readChatStreak(chat);
+  const todayKey = toLocalDayKey(now);
+  const yesterdayKey = getYesterdayDayKey(now);
+  const shieldedDays = Array.from(
+    new Set([...(prev.shieldedDays || []), mode === 'rescue_missed' ? yesterdayKey : todayKey])
+  ).slice(-30);
+
+  return {
+    mode,
+    streak: {
+      ...prev,
+      lastCompletedDate: mode === 'rescue_missed' ? yesterdayKey : todayKey,
+      shieldedDays,
+      shieldsUsed: (prev.shieldsUsed || 0) + 1,
+    },
   };
 }
 
