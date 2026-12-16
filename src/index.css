@@ -388,6 +388,470 @@
   animation: musicEqBar 0.75s ease-in-out infinite;
 }
 
+/* Google Messages-style Reaction Choreography */
+@keyframes gmHeroLove {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15) rotate(-14deg);
+    opacity: 0;
+  }
+  16% {
+    transform: translate(-50%, -62%) scale(1.38) rotate(6deg);
+    opacity: 1;
+  }
+  28% {
+    transform: translate(-50%, -60%) scale(1.06) rotate(-3deg);
+  }
+  42% {
+    transform: translate(-50%, -66%) scale(1.32) rotate(3deg);
+  }
+  62% {
+    transform: translate(-50%, -68%) scale(1.12) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -95%) scale(0.45) rotate(8deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroLaugh {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2) rotate(-20deg);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, -68%) scale(1.34) rotate(14deg);
+    opacity: 1;
+  }
+  32% {
+    transform: translate(-50%, -72%) scale(1.22) rotate(-14deg);
+  }
+  46% {
+    transform: translate(-50%, -66%) scale(1.28) rotate(12deg);
+  }
+  62% {
+    transform: translate(-50%, -70%) scale(1.16) rotate(-8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -102%) scale(0.5) rotate(18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroThumbsUp {
+  0% {
+    transform: translate(-50%, -25%) scale(0.2) rotate(22deg);
+    opacity: 0;
+  }
+  22% {
+    transform: translate(-50%, -76%) scale(1.36) rotate(-10deg);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-50%, -66%) scale(1.14) rotate(4deg);
+  }
+  68% {
+    transform: translate(-50%, -72%) scale(1.18) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -115%) scale(0.6) rotate(-12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroThumbsDown {
+  0% {
+    transform: translate(-50%, -110%) scale(0.35) rotate(-14deg);
+    opacity: 0;
+  }
+  24% {
+    transform: translate(-50%, -44%) scale(1.3) rotate(6deg);
+    opacity: 1;
+  }
+  38% {
+    transform: translate(-50%, -52%) scale(1.12) rotate(-5deg);
+  }
+  58% {
+    transform: translate(-50%, -46%) scale(1.16) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -10%) scale(0.65) rotate(12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroFire {
+  0% {
+    transform: translate(-50%, -20%) scale(0.25) scaleY(0.7);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(-50%, -68%) scale(1.36) scaleY(1.15);
+    opacity: 1;
+  }
+  38% {
+    transform: translate(-50%, -74%) scale(1.22) scaleX(0.94) scaleY(1.18);
+  }
+  56% {
+    transform: translate(-50%, -70%) scale(1.3) scaleX(1.05) scaleY(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -120%) scale(0.55) scaleY(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroShock {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15);
+    opacity: 0;
+  }
+  15% {
+    transform: translate(-50%, -64%) scale(1.45);
+    opacity: 1;
+  }
+  26% {
+    transform: translate(-52%, -64%) scale(1.26) rotate(-5deg);
+  }
+  36% {
+    transform: translate(-48%, -64%) scale(1.28) rotate(5deg);
+  }
+  55% {
+    transform: translate(-50%, -64%) scale(1.2) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -74%) scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroSad {
+  0% {
+    transform: translate(-50%, -72%) scale(0.25);
+    opacity: 0;
+  }
+  22% {
+    transform: translate(-50%, -58%) scale(1.25) rotate(-4deg);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(-50%, -48%) scale(1.14) rotate(3deg);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate(-50%, -16%) scale(0.72) rotate(0deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroAngry {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, -64%) scale(1.38);
+    opacity: 1;
+  }
+  28% {
+    transform: translate(-56%, -64%) scale(1.28) rotate(-8deg);
+  }
+  38% {
+    transform: translate(-44%, -64%) scale(1.28) rotate(8deg);
+  }
+  48% {
+    transform: translate(-54%, -64%) scale(1.24) rotate(-6deg);
+  }
+  62% {
+    transform: translate(-50%, -64%) scale(1.18) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -82%) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes gmHeroGeneric {
+  0% {
+    transform: translate(-50%, -40%) scale(0.18) rotate(-14deg);
+    opacity: 0;
+  }
+  22% {
+    transform: translate(-50%, -68%) scale(1.36) rotate(8deg);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-50%, -62%) scale(1.14) rotate(-3deg);
+  }
+  70% {
+    transform: translate(-50%, -66%) scale(1.18) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -98%) scale(0.5) rotate(10deg);
+    opacity: 0;
+  }
+}
+
+@keyframes gmRadialParticle {
+  0% {
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(0.2) rotate(0deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(calc(var(--tx, 0px) * 0.35), calc(var(--ty, -60px) * 0.35), 0) scale(1.15) rotate(calc(var(--rot, 25deg) * 0.35));
+  }
+  65% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) translate3d(var(--tx, 0px), var(--ty, -120px), 0) scale(var(--end-scale, 0.55)) rotate(var(--rot, 45deg));
+    opacity: 0;
+  }
+}
+
+@keyframes gmShockwaveExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.92;
+  }
+  55% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes gmRayBurst {
+  0% {
+    transform: translate(-50%, -50%) rotate(var(--ray-angle, 0deg)) scaleY(0.15);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) rotate(var(--ray-angle, 0deg)) translateY(-34px) scaleY(1);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(var(--ray-angle, 0deg)) translateY(-76px) scaleY(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes gmConfettiShower {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(0deg) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 30px), 78vh, 0) rotate(var(--spin-deg, 540deg)) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes gmAmbientRain {
+  0% {
+    transform: translate3d(0, -24px, 0) scaleY(0.7);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.88;
+  }
+  84% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-12px, 76vh, 0) scaleY(1.2);
+    opacity: 0;
+  }
+}
+
+@keyframes gmAmbientEmberRise {
+  0% {
+    transform: translate3d(0, 24px, 0) scale(0.35);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 28px), -74vh, 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes gmScreenTintFlash {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.42;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes gmBubbleBounce {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.06, 0.94);
+  }
+  52% {
+    transform: scale(0.96, 1.05) translateY(-3px);
+  }
+  76% {
+    transform: scale(1.02, 0.99);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes gmBubbleShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  18% {
+    transform: translate3d(-5px, -1px, 0) rotate(-1.4deg);
+  }
+  36% {
+    transform: translate3d(5px, 1px, 0) rotate(1.4deg);
+  }
+  54% {
+    transform: translate3d(-4px, 0, 0) rotate(-1deg);
+  }
+  72% {
+    transform: translate3d(3px, 0, 0) rotate(0.8deg);
+  }
+}
+
+@keyframes gmBubbleThud {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  28% {
+    transform: translateY(5px) scale(1.04, 0.93);
+  }
+  55% {
+    transform: translateY(-2px) scale(0.98, 1.02);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-gm-hero-love {
+  animation: gmHeroLove 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-laugh {
+  animation: gmHeroLaugh 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-thumbsup {
+  animation: gmHeroThumbsUp 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-thumbsdown {
+  animation: gmHeroThumbsDown 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-fire {
+  animation: gmHeroFire 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-shock {
+  animation: gmHeroShock 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-sad {
+  animation: gmHeroSad 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-angry {
+  animation: gmHeroAngry 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-hero-generic {
+  animation: gmHeroGeneric 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-radial {
+  animation: gmRadialParticle 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-shockwave {
+  animation: gmShockwaveExpand 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-ray {
+  animation: gmRayBurst 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-confetti {
+  animation: gmConfettiShower 1.95s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-rain {
+  animation: gmAmbientRain 1.65s linear forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-ember-rise {
+  animation: gmAmbientEmberRise 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-gm-screen-flash {
+  animation: gmScreenTintFlash 1.25s ease-out forwards;
+  will-change: opacity;
+}
+
+.animate-gm-bubble-bounce {
+  animation: gmBubbleBounce 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-gm-bubble-shake {
+  animation: gmBubbleShake 0.52s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.animate-gm-bubble-thud {
+  animation: gmBubbleThud 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-spin-slow,
   .animate-float-burst,
@@ -405,7 +869,26 @@
   .animate-reaction-twinkle,
   .animate-reaction-vapor,
   .animate-reaction-pop-ring,
-  .animate-music-eq {
+  .animate-music-eq,
+  .animate-gm-hero-love,
+  .animate-gm-hero-laugh,
+  .animate-gm-hero-thumbsup,
+  .animate-gm-hero-thumbsdown,
+  .animate-gm-hero-fire,
+  .animate-gm-hero-shock,
+  .animate-gm-hero-sad,
+  .animate-gm-hero-angry,
+  .animate-gm-hero-generic,
+  .animate-gm-radial,
+  .animate-gm-shockwave,
+  .animate-gm-ray,
+  .animate-gm-confetti,
+  .animate-gm-rain,
+  .animate-gm-ember-rise,
+  .animate-gm-screen-flash,
+  .animate-gm-bubble-bounce,
+  .animate-gm-bubble-shake,
+  .animate-gm-bubble-thud {
     animation: none !important;
   }
 }

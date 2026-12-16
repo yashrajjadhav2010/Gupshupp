@@ -9,22 +9,49 @@ export type ReactionEffectKind =
   | 'fire'
   | 'love'
   | 'laugh'
+  | 'thumbs_up'
+  | 'thumbs_down'
   | 'shock'
   | 'sad'
+  | 'angry'
   | 'blessed'
   | 'spooky'
   | 'hype'
   | 'custom'
   | 'none';
 
-const LOVE_EMOJIS = new Set(['❤️', '♥️', '💖', '💗', '💓', '💞', '💕', '😍', '🥰', '😘', '💘']);
+const LOVE_EMOJIS = new Set(['❤️', '♥️', '💖', '💗', '💓', '💞', '💕', '😍', '🥰', '😘', '💘', '🧡', '💜', '🩷']);
 const FIRE_EMOJIS = new Set(['🔥', '❤️‍🔥', '🌶️', '💥']);
-const LAUGH_EMOJIS = new Set(['😂', '🤣', '😹', '😆', '😜']);
-const SHOCK_EMOJIS = new Set(['😮', '🤯', '😱', '⚡', '😳', '😲']);
-const SAD_EMOJIS = new Set(['😢', '😭', '💔', '🥶', '🥹', '😔', '🌧️']);
+const LAUGH_EMOJIS = new Set(['😂', '🤣', '😹', '😆', '😜', '😝']);
+const THUMBS_UP_EMOJIS = new Set(['👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿', '🤝', '💪']);
+const THUMBS_DOWN_EMOJIS = new Set(['👎', '👎🏻', '👎🏼', '👎🏽', '👎🏾', '👎🏿', '😒', '🙄']);
+const SHOCK_EMOJIS = new Set(['😮', '🤯', '😱', '⚡', '😳', '😲', '🙀']);
+const SAD_EMOJIS = new Set(['😢', '😭', '💔', '🥶', '🥹', '😔', '🌧️', '😿']);
+const ANGRY_EMOJIS = new Set(['😡', '🤬', '😤', '💢', '😠']);
 const BLESSED_EMOJIS = new Set(['🙏', '✨', '🌟', '👑', '🙌', '🫶', '💫']);
 const SPOOKY_EMOJIS = new Set(['💀', '☠️', '👻', '🦇', '🎃']);
-const HYPE_EMOJIS = new Set(['💯', '🎉', '🥳', '👏', '🚀', '🏆', '🪩']);
+const HYPE_EMOJIS = new Set(['💯', '🎉', '🥳', '👏', '🚀', '🏆', '🪩', '🎊']);
+
+export function classifyReactionEmoji(rawEmoji: string): ReactionEffectKind {
+  if (!rawEmoji) return 'none';
+  if (isAvatarReactionKey(rawEmoji)) {
+    const mood = getAvatarReactionMood(rawEmoji);
+    return mood ? mood.effectKind : 'custom';
+  }
+  if (isTagReactionKey(rawEmoji)) return 'custom';
+  if (FIRE_EMOJIS.has(rawEmoji)) return 'fire';
+  if (LOVE_EMOJIS.has(rawEmoji)) return 'love';
+  if (LAUGH_EMOJIS.has(rawEmoji)) return 'laugh';
+  if (THUMBS_UP_EMOJIS.has(rawEmoji)) return 'thumbs_up';
+  if (THUMBS_DOWN_EMOJIS.has(rawEmoji)) return 'thumbs_down';
+  if (SHOCK_EMOJIS.has(rawEmoji)) return 'shock';
+  if (SAD_EMOJIS.has(rawEmoji)) return 'sad';
+  if (ANGRY_EMOJIS.has(rawEmoji)) return 'angry';
+  if (BLESSED_EMOJIS.has(rawEmoji)) return 'blessed';
+  if (SPOOKY_EMOJIS.has(rawEmoji)) return 'spooky';
+  if (HYPE_EMOJIS.has(rawEmoji)) return 'hype';
+  return 'custom';
+}
 
 export function resolveReactionEffect(
   reactions?: Record<string, string[]>
@@ -47,23 +74,12 @@ export function resolveReactionEffect(
     return { kind: 'custom', emoji: topEmoji };
   }
 
-  const matchSet = (set: Set<string>) => emojis.find((e) => set.has(e));
-
-  const fire = matchSet(FIRE_EMOJIS);
-  if (fire && (topEmoji === fire || FIRE_EMOJIS.has(topEmoji))) {
+  const fire = emojis.find((e) => FIRE_EMOJIS.has(e));
+  if (fire && topEmoji === fire) {
     return { kind: 'fire', emoji: fire };
   }
-  if (FIRE_EMOJIS.has(topEmoji)) return { kind: 'fire', emoji: topEmoji };
-  if (LOVE_EMOJIS.has(topEmoji)) return { kind: 'love', emoji: topEmoji };
-  if (LAUGH_EMOJIS.has(topEmoji)) return { kind: 'laugh', emoji: topEmoji };
-  if (SHOCK_EMOJIS.has(topEmoji)) return { kind: 'shock', emoji: topEmoji };
-  if (SAD_EMOJIS.has(topEmoji)) return { kind: 'sad', emoji: topEmoji };
-  if (BLESSED_EMOJIS.has(topEmoji)) return { kind: 'blessed', emoji: topEmoji };
-  if (SPOOKY_EMOJIS.has(topEmoji)) return { kind: 'spooky', emoji: topEmoji };
-  if (HYPE_EMOJIS.has(topEmoji)) return { kind: 'hype', emoji: topEmoji };
-  if (fire) return { kind: 'fire', emoji: fire };
 
-  return { kind: 'custom', emoji: topEmoji };
+  return { kind: classifyReactionEmoji(topEmoji), emoji: topEmoji };
 }
 
 export function getReactionBubbleClasses(kind: ReactionEffectKind): string {
@@ -74,10 +90,16 @@ export function getReactionBubbleClasses(kind: ReactionEffectKind): string {
       return 'ring-1 ring-rose-400/50 animate-reaction-heart';
     case 'laugh':
       return 'ring-1 ring-amber-400/45 animate-reaction-laugh shadow-[0_2px_18px_-2px_rgba(251,191,36,0.22)]';
+    case 'thumbs_up':
+      return 'ring-1 ring-amber-300/50 shadow-[0_2px_18px_-2px_rgba(245,158,11,0.24)]';
+    case 'thumbs_down':
+      return 'ring-1 ring-slate-400/40 shadow-[0_2px_14px_-2px_rgba(148,163,184,0.18)]';
     case 'shock':
       return 'ring-1 ring-sky-400/60 animate-reaction-shock';
     case 'sad':
       return 'ring-1 ring-sky-400/40 shadow-[0_2px_16px_-2px_rgba(56,189,248,0.18)]';
+    case 'angry':
+      return 'ring-1 ring-red-500/60 shadow-[0_2px_20px_-2px_rgba(239,68,68,0.3)]';
     case 'blessed':
       return 'ring-1 ring-amber-300/50 shadow-[0_2px_20px_-2px_rgba(253,224,71,0.22)]';
     case 'spooky':
@@ -350,6 +372,66 @@ export function ReactionBubbleEffects({
           style={{ animationDelay: '1420ms' }}
         />
       </div>
+    );
+  }
+
+  if (kind === 'thumbs_up') {
+    return (
+      <>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden z-0"
+        >
+          <div className="absolute inset-0 bg-gradient-to-tr from-amber-500/14 via-transparent to-yellow-300/14" />
+          <div className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-amber-200/22 to-transparent animate-reaction-shimmer" />
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-1 overflow-visible z-20"
+        >
+          <StarGlint
+            className="absolute right-2 -top-1.5 w-3 h-3 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)] animate-reaction-twinkle"
+            style={{ animationDelay: '0ms' }}
+          />
+        </div>
+      </>
+    );
+  }
+
+  if (kind === 'thumbs_down') {
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden z-0"
+      >
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-500/10 via-transparent to-slate-900/22" />
+      </div>
+    );
+  }
+
+  if (kind === 'angry') {
+    return (
+      <>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden z-0"
+        >
+          <div className="absolute inset-0 bg-gradient-to-t from-red-600/22 via-rose-500/10 to-transparent" />
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-1 overflow-visible z-20"
+        >
+          <span
+            className="absolute left-[14%] bottom-0 w-5 h-2.5 rounded-full bg-red-400/35 blur-sm animate-reaction-vapor"
+            style={{ animationDelay: '0ms' }}
+          />
+          <span
+            className="absolute right-[16%] bottom-0 w-5 h-2.5 rounded-full bg-orange-400/35 blur-sm animate-reaction-vapor"
+            style={{ animationDelay: '900ms' }}
+          />
+        </div>
+      </>
     );
   }
 

@@ -63,7 +63,12 @@ import { MessageBubble } from './MessageBubble';
 import { MusicJamBar } from './MusicJamBar';
 import { MusicJamPickerModal } from './MusicJamPickerModal';
 import { PunchBoardThreads } from './PunchBoardThreads';
-import { BurstParticle, ReactionEffects } from './ReactionEffects';
+import { classifyReactionEmoji, ReactionEffectKind } from './ReactionBubbleEffects';
+import {
+  buildReactionBurst,
+  ReactionBurstSequence,
+  ReactionEffects,
+} from './ReactionEffects';
 import { ReactionWheelOverlay } from './ReactionWheelOverlay';
 import { ScheduleMessageModal } from './ScheduleMessageModal';
 import { StreakDetailsModal } from './StreakDetailsModal';
@@ -207,7 +212,10 @@ export function ChatArea({
   const [ephemeralTarget, setEphemeralTarget] = useState<Message | null>(null);
   const [threadPostId, setThreadPostId] = useState<string | null>(null);
   const [activeGameMsgId, setActiveGameMsgId] = useState<string | null>(null);
-  const [burstParticles, setBurstParticles] = useState<BurstParticle[]>([]);
+  const [reactionBursts, setReactionBursts] = useState<ReactionBurstSequence[]>([]);
+  const [bubblePulses, setBubblePulses] = useState<
+    Record<string, { kind: ReactionEffectKind; key: number }>
+  >({});
   const [punchBoardMode, setPunchBoardMode] = useState(false);
 
   // Drag & Drop photo upload
@@ -406,42 +414,125 @@ export function ChatArea({
     return () => window.clearTimeout(timer);
   }, [lastStreakCelebration, chat.id, clearStreakCelebration]);
 
-  const triggerReactionBurst = (emoji: string) => {
+  const resolveReactionOrigin = (messageId?: string): { x: number; y: number } => {
+    const fallbackX = typeof window !== 'undefined' ? window.innerWidth * 0.5 : 320;
+    const fallbackY = typeof window !== 'undefined' ? window.innerHeight * 0.48 : 340;
+    if (!messageId || typeof document === 'undefined') {
+      return { x: fallbackX, y: fallbackY };
+    }
+    const msgRoot = document.getElementById(`msg-${messageId}`);
+    const bubbleEl = (msgRoot?.querySelector('[data-bubble-box="true"]') as HTMLElement | null) || msgRoot;
+    if (!bubbleEl) {
+      return { x: fallbackX, y: fallbackY };
+    }
+    const rect = bubbleEl.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      return { x: fallbackX, y: fallbackY };
+    }
+    const padX = 56;
+    const padTop = 88;
+    const padBottom = 110;
+    const rawX = rect.left + rect.width * 0.5;
+    const rawY = rect.top + Math.min(rect.height * 0.45, 44);
+    return {
+      x: Math.max(padX, Math.min(window.innerWidth - padX, rawX)),
+      y: Math.max(padTop, Math.min(window.innerHeight - padBottom, rawY)),
+    };
+  };
+
+  const triggerReactionBurst = (emoji: string, messageId?: string, actorUserId?: string) => {
     const isAvatarReact = isAvatarReactionKey(emoji);
     const isTagReact = isTagReactionKey(emoji);
     const avatarMood = isAvatarReact ? getAvatarReactionMood(emoji) : null;
-    const avatarCfg = isAvatarReact ? loadCustomAvatarConfig(currentUser.id) : undefined;
+    const reactorId = actorUserId || currentUser.id;
+    const avatarCfg = isAvatarReact ? loadCustomAvatarConfig(reactorId) : undefined;
     const tagLabel = isTagReact ? getTagReactionText(emoji) : undefined;
     const displayEmoji = avatarMood ? avatarMood.emoji : isTagReact ? '✨' : emoji;
+    const kind = classifyReactionEmoji(emoji);
+    const { x, y } = resolveReactionOrigin(messageId);
+    const burstId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    const newParticles: BurstParticle[] = Array.from({ length: 12 }, (_, idx) => {
-      const scale = 0.72 + Math.random() * 0.56;
-      return {
-        id: `${Date.now()}_${idx}`,
-        emoji: displayEmoji,
-        leftPct: 14 + Math.random() * 72,
-        delayMs: idx * 48,
-        scale,
-        swayPx: Math.round((Math.random() - 0.5) * 52),
-        rotDeg: Math.round((Math.random() - 0.5) * 44),
-        blur: scale < 0.9,
-        avatarConfig: isAvatarReact && idx % 2 === 0 ? avatarCfg : undefined,
-        tagLabel: isTagReact && idx % 2 === 0 ? tagLabel : undefined,
-      };
+    const sequence = buildReactionBurst({
+      id: burstId,
+      kind,
+      emoji: displayEmoji,
+      originX: x,
+      originY: y,
+      avatarConfig: avatarCfg,
+      tagLabel,
     });
-    setBurstParticles((prev) => [...prev, ...newParticles]);
+
+    setReactionBursts((prev) => [...prev.slice(-4), sequence]);
     window.setTimeout(() => {
-      setBurstParticles((prev) =>
-        prev.filter((p) => !newParticles.some((n) => n.id === p.id))
-      );
-    }, 2400);
+      setReactionBursts((prev) => prev.filter((b) => b.id !== burstId));
+    }, 2200);
+
+    if (messageId) {
+      const pulseKey = Date.now();
+      setBubblePulses((prev) => ({
+        ...prev,
+        [messageId]: { kind, key: pulseKey },
+      }));
+      window.setTimeout(() => {
+        setBubblePulses((prev) => {
+          if (prev[messageId]?.key !== pulseKey) return prev;
+          const next = { ...prev };
+          delete next[messageId];
+          return next;
+        });
+      }, 650);
+    }
   };
+
+  const prevReactionCountsRef = useRef<{
+    chatId: string | null;
+    snapshot: Record<string, Record<string, number>>;
+  }>({ chatId: null, snapshot: {} });
+
+  useEffect(() => {
+    const nextSnapshot: Record<string, Record<string, number>> = {};
+    for (const m of messages) {
+      const counts: Record<string, number> = {};
+      if (m.reactions && !m.is_deleted) {
+        for (const [em, users] of Object.entries(m.reactions)) {
+          if (Array.isArray(users) && users.length > 0) {
+            counts[em] = users.length;
+          }
+        }
+      }
+      nextSnapshot[m.id] = counts;
+    }
+
+    if (prevReactionCountsRef.current.chatId !== chat.id) {
+      prevReactionCountsRef.current = { chatId: chat.id, snapshot: nextSnapshot };
+      return;
+    }
+
+    const prevSnapshot = prevReactionCountsRef.current.snapshot;
+    for (const m of messages) {
+      if (m.is_deleted || !m.reactions) continue;
+      const prevMsgCounts = prevSnapshot[m.id];
+      if (!prevMsgCounts) continue;
+      for (const [em, users] of Object.entries(m.reactions)) {
+        if (!Array.isArray(users) || users.length === 0) continue;
+        const prevCount = prevMsgCounts[em] || 0;
+        if (users.length > prevCount) {
+          const latestActor = users[users.length - 1];
+          if (latestActor && latestActor !== currentUser.id) {
+            triggerReactionBurst(em, m.id, latestActor);
+          }
+        }
+      }
+    }
+
+    prevReactionCountsRef.current = { chatId: chat.id, snapshot: nextSnapshot };
+  }, [chat.id, messages, currentUser.id]);
 
   const applyReactionWithFeedback = (msg: Message, emoji: string) => {
     const alreadyReacted = (msg.reactions?.[emoji] || []).includes(currentUser.id);
     toggleReaction(msg, emoji);
     if (!alreadyReacted) {
-      triggerReactionBurst(emoji);
+      triggerReactionBurst(emoji, msg.id, currentUser.id);
     }
   };
 
@@ -1061,6 +1152,7 @@ export function ChatArea({
                         prompt: box?.prompt || 'Ask me anything',
                       });
                     }}
+                    activeReactionPulse={bubblePulses[msg.id] || null}
                   />
                 );
               })}
@@ -1543,7 +1635,7 @@ export function ChatArea({
       </footer>
 
       {/* Modals & Overlays */}
-      <ReactionEffects particles={burstParticles} />
+      <ReactionEffects bursts={reactionBursts} />
 
       <ReactionWheelOverlay
         message={reactionTarget}

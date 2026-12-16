@@ -35,6 +35,7 @@ import { GameMessageBubble } from '../games/GameMessageBubble';
 import {
   getReactionBubbleClasses,
   ReactionBubbleEffects,
+  ReactionEffectKind,
   resolveReactionEffect,
 } from './ReactionBubbleEffects';
 import { parseChatAmaBox } from '../../lib/ama';
@@ -78,6 +79,7 @@ interface MessageBubbleProps {
   onQueueJam?: (track: YouTubeLookupResult) => void;
   onSubmitChatAma?: (msg: Message, text: string) => Promise<boolean>;
   onAnswerChatAmaToBlink?: (msg: Message, q: ChatAmaQuestion) => void;
+  activeReactionPulse?: { kind: ReactionEffectKind; key: number } | null;
 }
 
 function HighlightedMessageText({ text, query }: { text: string; query?: string }) {
@@ -203,6 +205,7 @@ export function MessageBubble({
   onQueueJam,
   onSubmitChatAma,
   onAnswerChatAmaToBlink,
+  activeReactionPulse = null,
 }: MessageBubbleProps) {
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
@@ -222,6 +225,16 @@ export function MessageBubble({
     ? { kind: 'none' as const, emoji: '' }
     : resolveReactionEffect(message.reactions);
   const reactionBubbleClass = getReactionBubbleClasses(reactionEffect.kind);
+  const pulseKickClass = activeReactionPulse
+    ? activeReactionPulse.kind === 'laugh' ||
+      activeReactionPulse.kind === 'shock' ||
+      activeReactionPulse.kind === 'angry' ||
+      activeReactionPulse.kind === 'spooky'
+      ? 'animate-gm-bubble-shake'
+      : activeReactionPulse.kind === 'thumbs_down' || activeReactionPulse.kind === 'sad'
+      ? 'animate-gm-bubble-thud'
+      : 'animate-gm-bubble-bounce'
+    : '';
   const isOfflinePending = Boolean(message.media_meta?.__offlinePending);
   const isPendingScheduled = !isOfflinePending && !message.is_delivered && Boolean(message.scheduled_for);
   const scheduledLabel = message.scheduled_for
@@ -433,6 +446,7 @@ export function MessageBubble({
 
           {/* Message Content Bubble */}
           <div
+            data-bubble-box="true"
             onDoubleClick={triggerQuickHeart}
             className={`relative text-sm leading-relaxed break-words select-text transition-shadow duration-300 ${
               isStandaloneMusicCard || isStandaloneRichCard
@@ -446,7 +460,7 @@ export function MessageBubble({
                 : `rounded-2xl px-3.5 py-2.5 shadow-sm ${theme.receivedBubbleClass}`
             } ${
               isPendingScheduled ? 'opacity-90 border border-dashed border-sky-300/60' : ''
-            } ${reactionBubbleClass}`}
+            } ${reactionBubbleClass} ${pulseKickClass}`}
           >
             <ReactionBubbleEffects kind={reactionEffect.kind} emoji={reactionEffect.emoji} />
             {heartPop && (

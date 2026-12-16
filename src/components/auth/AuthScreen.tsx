@@ -46,11 +46,13 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
             <span>Back to Preview</span>
           </button>
         )}
-        {/* Centered Y / GupShup emblem */}
+        {/* Centered GupShup emblem */}
         <div className="flex flex-col items-center text-center mb-5 sm:mb-7">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-600 to-pink-500 flex items-center justify-center shadow-lg shadow-fuchsia-600/30 mb-3.5 sm:mb-4">
-            <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Y</span>
-          </div>
+          <img
+            src="/pwa-192x192.png"
+            alt="GupShup"
+            className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl shadow-lg shadow-fuchsia-600/30 mb-3.5 sm:mb-4 object-cover"
+          />
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
             GupShup<span className="text-fuchsia-400">.</span>
           </h1>

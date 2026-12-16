@@ -1,32 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#7c3aed" />
-      <stop offset="52%" stop-color="#c026d3" />
-      <stop offset="100%" stop-color="#ec4899" />
+    <linearGradient id="gsObsidian" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090418" />
+      <stop offset="55%" stop-color="#130828" />
+      <stop offset="100%" stop-color="#05030A" />
     </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    <radialGradient id="gsAurora" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#d946ef" stop-opacity="0.72" />
+      <stop offset="52%" stop-color="#7c3aed" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#090418" stop-opacity="0" />
     </radialGradient>
+    <linearGradient id="gsOrb" x1="120" y1="120" x2="392" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6" />
+      <stop offset="52%" stop-color="#d946ef" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+    <linearGradient id="gsOrbRim" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65" />
+      <stop offset="50%" stop-color="#f5d0fe" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.4" />
+    </linearGradient>
+    <linearGradient id="gsStar" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef3c7" />
+      <stop offset="55%" stop-color="#fde68a" />
+      <stop offset="100%" stop-color="#fda4af" />
+    </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="#05030A" />
-  <rect x="20" y="20" width="472" height="472" rx="102" fill="url(#bgGrad)" />
-  <rect x="20" y="20" width="472" height="472" rx="102" fill="url(#glow)" />
+
+  <!-- Rounded squircle obsidian canvas -->
+  <rect width="512" height="512" rx="116" fill="url(#gsObsidian)" />
+  <rect width="512" height="512" rx="116" fill="url(#gsAurora)" />
+
+  <!-- Frosted chat orb with bottom-left speech tail -->
   <path
-    d="M158 148 L256 266 L354 148"
+    d="M256 106 C339 106 406 173 406 256 C406 339 339 406 256 406 C225 406 196 396 172 380 L118 398 C110 401 103 394 106 386 L124 334 C112 311 106 284 106 256 C106 173 173 106 256 106 Z"
+    fill="url(#gsOrb)"
+    stroke="url(#gsOrbRim)"
+    stroke-width="6"
+  />
+
+  <!-- Sculptural white G monogram inside the chat orb -->
+  <path
+    d="M320 206 C304 186 281 174 256 174 C210 174 174 210 174 256 C174 277 181 296 192 310 L178 344 L214 330 C227 336 241 338 256 338 C302 338 338 302 338 258 L266 258"
     fill="none"
     stroke="#ffffff"
-    stroke-width="52"
+    stroke-width="40"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
+
+  <!-- Signature GupShup 4-point star glint -->
   <path
-    d="M256 266 L256 376"
-    fill="none"
-    stroke="#ffffff"
-    stroke-width="52"
-    stroke-linecap="round"
+    d="M372 104 L381 139 L416 148 L381 157 L372 192 L363 157 L328 148 L363 139 Z"
+    fill="url(#gsStar)"
   />
-  <circle cx="378" cy="134" r="20" fill="#fde68a" />
 </svg>

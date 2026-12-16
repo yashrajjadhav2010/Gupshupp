@@ -89,9 +89,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
             <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto" />
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center text-white font-extrabold">
-                  Y
-                </div>
+                <img
+                  src="/pwa-192x192.png"
+                  alt="GupShup"
+                  className="w-9 h-9 rounded-xl object-cover shadow-md shadow-fuchsia-900/30"
+                />
                 <div>
                   <h3 className="text-sm font-extrabold text-white">Install on iPhone / iPad</h3>
                   <p className="text-[11px] text-zinc-400">Run GupShup as a standalone app</p>

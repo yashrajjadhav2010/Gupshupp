@@ -52,7 +52,7 @@ export const RESERVED_USERNAMES = new Set([
   'undefined',
 ]);
 
-export const QUICK_REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '🔥', '💀', '✨'];
+export const QUICK_REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥', '🎉', '🙏', '👎'];
 
 export const CHAT_THEMES: ChatTheme[] = [
   // Featured Punch Board
