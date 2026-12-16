@@ -73,6 +73,7 @@ import { ReactionWheelOverlay } from './ReactionWheelOverlay';
 import { ScheduleMessageModal } from './ScheduleMessageModal';
 import { StreakDetailsModal } from './StreakDetailsModal';
 import { VoiceRecorder } from './VoiceRecorder';
+import { ReportModal, ReportTarget } from '../modals/ReportModal';
 import {
   getChatVerificationTier,
   isChannelCommentMessage,
@@ -210,6 +211,8 @@ export function ChatArea({
   const [reactionTarget, setReactionTarget] = useState<Message | null>(null);
   const [forwardTarget, setForwardTarget] = useState<Message | null>(null);
   const [ephemeralTarget, setEphemeralTarget] = useState<Message | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [reportToast, setReportToast] = useState('');
   const [threadPostId, setThreadPostId] = useState<string | null>(null);
   const [activeGameMsgId, setActiveGameMsgId] = useState<string | null>(null);
   const [reactionBursts, setReactionBursts] = useState<ReactionBurstSequence[]>([]);
@@ -1677,6 +1680,24 @@ export function ChatArea({
           }
         }}
         onDelete={() => reactionTarget && deleteMessage(reactionTarget.id, chat.id)}
+        onReport={() => {
+          if (!reactionTarget) return;
+          const sender = usersById[reactionTarget.sender_id];
+          setReportTarget({
+            targetType: 'message',
+            targetId: reactionTarget.id,
+            reportedUserId: reactionTarget.sender_id,
+            reportedHandle: sender?.handle,
+            reportedName: sender?.display_name,
+            contentPreview:
+              reactionTarget.text ||
+              (reactionTarget.type === 'sticker'
+                ? 'Sticker message'
+                : reactionTarget.type === 'voice'
+                ? 'Voice note'
+                : `Chat ${reactionTarget.type}`),
+          });
+        }}
       />
 
       <ChannelThreadModal
@@ -1841,6 +1862,21 @@ export function ChatArea({
           }
         }}
       />
+
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={(msg) => {
+          setReportToast(msg);
+          window.setTimeout(() => setReportToast(''), 2600);
+        }}
+      />
+
+      {reportToast && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#11121A] border border-emerald-500/40 text-xs font-semibold text-emerald-200 shadow-2xl">
+          {reportToast}
+        </div>
+      )}
     </div>
   );
 }

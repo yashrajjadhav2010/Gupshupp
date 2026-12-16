@@ -3,6 +3,7 @@ import {
   Bookmark,
   Check,
   Eye,
+  Flag,
   Heart,
   Layers,
   Loader2,
@@ -39,6 +40,7 @@ import { BlinkReshareCard } from './BlinkReshareCard';
 import { BlinkStickerOverlay } from './BlinkStickerOverlay';
 import { BlinkYouTubePlayer } from './BlinkYouTubePlayer';
 import { ReshareToBlinkModal } from './ReshareToBlinkModal';
+import { ReportModal, ReportTarget } from '../modals/ReportModal';
 
 interface StoryViewerModalProps {
   authorId: string | null;
@@ -103,6 +105,8 @@ export function StoryViewerModal({
   const [inspectChain, setInspectChain] = useState<BlinkAddYoursChainSeed | null>(null);
   const [newHighlightName, setNewHighlightName] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [reportNotice, setReportNotice] = useState('');
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const handledEndedSignalRef = useRef<number>(endedSignal);
   const slideProgressRef = useRef<number>(0);
@@ -127,7 +131,8 @@ export function StoryViewerModal({
     showComments ||
     showHighlightPicker ||
     Boolean(inspectChain) ||
-    Boolean(repostBlinkTarget);
+    Boolean(repostBlinkTarget) ||
+    Boolean(reportTarget);
   const isThisSlideAudioActive = Boolean(
     hasSong && slideContextId && activeContextId === slideContextId
   );
@@ -157,6 +162,7 @@ export function StoryViewerModal({
     setShowHighlightPicker(false);
     setInspectChain(null);
     setRepostBlinkTarget(null);
+    setReportTarget(null);
     if (authorId) {
       loadAuthorBlinks(authorId);
     }
@@ -403,13 +409,40 @@ export function StoryViewerModal({
               </div>
             </button>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-full bg-black/40 text-white hover:bg-black/60"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!isOwner && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setReportTarget({
+                      targetType: 'blink',
+                      targetId: currentStory.id,
+                      reportedUserId: currentStory.author_id,
+                      reportedHandle: author?.handle,
+                      reportedName: author?.display_name,
+                      contentPreview:
+                        currentStory.text_content ||
+                        (currentStory.media_type === 'image' ? 'Photo Blink' : 'Blink story'),
+                    });
+                  }}
+                  title="Report Blink"
+                  aria-label="Report Blink"
+                  className="p-2 rounded-full bg-black/40 text-zinc-200 hover:text-rose-300 hover:bg-black/60"
+                >
+                  <Flag className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close Blink viewer"
+                className="p-2 rounded-full bg-black/40 text-white hover:bg-black/60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {currentStory.music_track && (
@@ -1010,6 +1043,20 @@ export function StoryViewerModal({
           </div>
         );
       })()}
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={(msg) => {
+          setReportNotice(msg);
+          window.setTimeout(() => setReportNotice(''), 2600);
+        }}
+      />
+
+      {reportNotice && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#11121A] border border-emerald-500/40 text-xs font-semibold text-emerald-200 shadow-2xl">
+          {reportNotice}
+        </div>
+      )}
     </div>
   );
 }

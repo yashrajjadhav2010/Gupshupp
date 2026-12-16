@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Download,
   EyeOff,
+  Flag,
   Flame,
   Heart,
   Layers,
@@ -51,6 +52,7 @@ import { SharePostModal } from './SharePostModal';
 import { SparkVisualCard } from './SparkVisualCard';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { ReportModal, ReportTarget } from '../modals/ReportModal';
 
 interface SparkFeedProps {
   onOpenCreateSpark: () => void;
@@ -93,6 +95,7 @@ export function SparkFeed({
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
   const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
   const [menuSpark, setMenuSpark] = useState<SparkPost | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [showScheduledSheet, setShowScheduledSheet] = useState(false);
   const [actionToast, setActionToast] = useState('');
   const [saveToastSpark, setSaveToastSpark] = useState<SparkPost | null>(null);
@@ -1193,6 +1196,33 @@ export function SparkFeed({
                       : `Restrict @${usersById[liveMenuSpark.author_id]?.handle || 'user'}`}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const author = usersById[liveMenuSpark.author_id];
+                    const parsed = parseSparkContent(liveMenuSpark.image_url);
+                    const preview =
+                      liveMenuSpark.caption ||
+                      (parsed.kind === 'text'
+                        ? parsed.text
+                        : parsed.kind === 'poll'
+                        ? parsed.poll.question
+                        : 'Spark post');
+                    setReportTarget({
+                      targetType: 'spark',
+                      targetId: liveMenuSpark.id,
+                      reportedUserId: liveMenuSpark.author_id,
+                      reportedHandle: author?.handle,
+                      reportedName: author?.display_name,
+                      contentPreview: preview,
+                    });
+                    setMenuSpark(null);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-rose-500/25 hover:bg-rose-500/10 text-xs font-semibold text-rose-300 flex items-center gap-2.5"
+                >
+                  <Flag className="w-4 h-4 text-rose-400" />
+                  <span>Report Spark</span>
+                </button>
               </>
             )}
           </div>
@@ -1271,6 +1301,11 @@ export function SparkFeed({
       <SaveToCollectionModal
         spark={collectionModalSpark}
         onClose={() => setCollectionModalSpark(null)}
+      />
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={(msg) => setActionToast(msg)}
       />
     </div>
   );

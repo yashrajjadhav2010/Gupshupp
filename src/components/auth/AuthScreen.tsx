@@ -3,6 +3,7 @@ import { SignIn } from '@clerk/react';
 import { Check, Copy, Database, KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
 import { isClerkConfigured, isSupabaseConfigured } from '../../lib/supabase';
 import { isCloudinaryConfigured } from '../../services/cloudinaryService';
+import { LegalPoliciesModal, LegalTab } from '../modals/LegalPoliciesModal';
 
 const SQL_MIGRATION_SNIPPET = `-- Run supabase/migrations/001_gupshup_schema.sql in your Supabase SQL Editor
 -- Includes tables: users, chats, messages, message_requests, notifications,
@@ -16,6 +17,7 @@ interface AuthScreenProps {
 export function AuthScreen({ onClose }: AuthScreenProps = {}) {
   const [showSchemaHint, setShowSchemaHint] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
 
   const missingClerk = !isClerkConfigured;
   const missingSupabase = !isSupabaseConfigured;
@@ -172,12 +174,43 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
               GupShup Web
             </span>
           </div>
+          <div className="flex items-center justify-center gap-3 text-[11px] text-zinc-400">
+            <button
+              type="button"
+              onClick={() => setLegalTab('privacy')}
+              className="hover:text-fuchsia-300 underline-offset-4 hover:underline transition-colors"
+            >
+              Privacy Policy
+            </button>
+            <span aria-hidden="true" className="text-zinc-600">·</span>
+            <button
+              type="button"
+              onClick={() => setLegalTab('terms')}
+              className="hover:text-fuchsia-300 underline-offset-4 hover:underline transition-colors"
+            >
+              Terms of Service
+            </button>
+            <span aria-hidden="true" className="text-zinc-600">·</span>
+            <button
+              type="button"
+              onClick={() => setLegalTab('guidelines')}
+              className="hover:text-fuchsia-300 underline-offset-4 hover:underline transition-colors"
+            >
+              Guidelines
+            </button>
+          </div>
           <p className="text-center text-[11px] text-zinc-500 tracking-wide">
             Crafted with <span aria-hidden="true">💙</span> by{' '}
             <span className="font-semibold text-zinc-300">YASHRAJ JADHAV</span>
           </p>
         </div>
       </div>
+
+      <LegalPoliciesModal
+        isOpen={Boolean(legalTab)}
+        initialTab={legalTab || 'privacy'}
+        onClose={() => setLegalTab(null)}
+      />
     </div>
   );
 }

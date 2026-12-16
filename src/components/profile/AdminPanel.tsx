@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Flag,
   Flame,
   LayoutDashboard,
   Lock,
@@ -29,6 +30,12 @@ import { useApp } from '../../contexts/AppContext';
 import { canAccessAdminPanel, isOwnerAdminEmail } from '../../lib/admin';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import {
+  fetchModerationReports,
+  ModerationReportRecord,
+  ReportStatus,
+  updateModerationReportStatus,
+} from '../../services/reportService';
 import { UserProfile } from '../../types';
 import {
   BROADCAST_CHAT_KEY,
@@ -59,7 +66,7 @@ type UserFilter =
   | 'pending'
   | 'private';
 type UserSort = 'last_active' | 'newest' | 'sparks' | 'messages' | 'name';
-type AdminSection = 'overview' | 'users' | 'channels';
+type AdminSection = 'overview' | 'users' | 'channels' | 'reports';
 
 interface GroupChannelSnapshot {
   id: string;
@@ -195,12 +202,19 @@ export function AdminPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [statsSnapshot, setStatsSnapshot] = useState<PlatformStatsSnapshot | null>(null);
+  const [reports, setReports] = useState<ModerationReportRecord[]>([]);
+  const [reportFilter, setReportFilter] = useState<'all' | ReportStatus>('open');
+
+  const refreshReportsList = useCallback(async () => {
+    const nextReports = await fetchModerationReports();
+    setReports(nextReports);
+  }, []);
 
   const loadDetailedStats = useCallback(async () => {
     if (!verifiedAccess || !isOpen) return;
     setLoadingStats(true);
     try {
-      await refreshWorkspaceData();
+      await Promise.all([refreshWorkspaceData(), refreshReportsList()]);
       if (!isSupabaseConfigured) return;
 
       const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -338,6 +352,7 @@ export function AdminPanel({
     isOpen,
     messageRequests,
     messagesByChat,
+    refreshReportsList,
     refreshWorkspaceData,
     sparks.length,
     verifiedAccess,
@@ -734,6 +749,24 @@ export function AdminPanel({
     { id: 'private', label: 'Private', count: overview.privateCount },
   ];
 
+  const openReportsCount = useMemo(
+    () => reports.filter((r) => r.status === 'open').length,
+    [reports]
+  );
+
+  const filteredReports = useMemo(
+    () => (reportFilter === 'all' ? reports : reports.filter((r) => r.status === reportFilter)),
+    [reportFilter, reports]
+  );
+
+  const handleReportStatusChange = async (reportId: string, nextStatus: ReportStatus) => {
+    const resolvedAt = nextStatus === 'open' ? null : new Date().toISOString();
+    setReports((prev) =>
+      prev.map((r) => (r.id === reportId ? { ...r, status: nextStatus, resolved_at: resolvedAt } : r))
+    );
+    await updateModerationReportStatus(reportId, nextStatus);
+  };
+
   const sectionMeta: Record<AdminSection, { title: string; subtitle: string }> = {
     overview: {
       title: 'Platform Overview',
@@ -746,6 +779,10 @@ export function AdminPanel({
     channels: {
       title: 'Official Channels & Groups',
       subtitle: `${officialChannelsCount} official main channels across ${overview.groupChats} group chats`,
+    },
+    reports: {
+      title: 'Moderation & Safety Queue',
+      subtitle: `${openReportsCount} open report${openReportsCount === 1 ? '' : 's'} · ${reports.length} total logged`,
     },
   };
 
@@ -770,6 +807,13 @@ export function AdminPanel({
       shortLabel: 'Channels',
       icon: Radio,
       count: overview.groupChats,
+    },
+    {
+      id: 'reports',
+      label: 'Moderation Reports',
+      shortLabel: 'Reports',
+      icon: Flag,
+      count: openReportsCount,
     },
   ];
 
@@ -1938,6 +1982,184 @@ export function AdminPanel({
                   </>
                 )}
               </>
+            )}
+
+            {activeSection === 'reports' && (
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {(
+                      [
+                        { id: 'open', label: 'Open', count: openReportsCount },
+                        {
+                          id: 'resolved',
+                          label: 'Resolved',
+                          count: reports.filter((r) => r.status === 'resolved').length,
+                        },
+                        {
+                          id: 'dismissed',
+                          label: 'Dismissed',
+                          count: reports.filter((r) => r.status === 'dismissed').length,
+                        },
+                        { id: 'all', label: 'All', count: reports.length },
+                      ] as const
+                    ).map((tab) => {
+                      const active = reportFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setReportFilter(tab.id)}
+                          className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors ${
+                            active
+                              ? 'bg-rose-500/20 border-rose-500/40 text-white'
+                              : 'bg-[#0b0e17] border-white/[0.08] text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span className="font-mono-num text-[11px] opacity-80">{tab.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void refreshReportsList()}
+                    className="min-h-[36px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Refresh Queue</span>
+                  </button>
+                </div>
+
+                {filteredReports.length === 0 ? (
+                  <div className="rounded-2xl bg-[#0b0e17] border border-white/[0.08] p-10 text-center space-y-2">
+                    <Flag className="w-7 h-7 text-zinc-500 mx-auto" />
+                    <div className="text-sm font-bold text-white">
+                      {reportFilter === 'open' ? 'No open reports' : 'No matching reports'}
+                    </div>
+                    <p className="text-xs text-zinc-400">
+                      User, Spark, Blink, and message safety reports submitted across GupShup will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {filteredReports.map((rep) => {
+                      const reportedUser = users.find((u) => u.id === rep.reported_user_id);
+                      const reporterUser = users.find((u) => u.id === rep.reporter_id);
+                      const statusStyle =
+                        rep.status === 'open'
+                          ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                          : rep.status === 'resolved'
+                          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                          : 'bg-zinc-500/15 border-white/15 text-zinc-300';
+
+                      return (
+                        <div
+                          key={rep.id}
+                          className="rounded-2xl bg-[#0b0e17] border border-white/[0.08] p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10px] font-bold uppercase tracking-wider text-zinc-200">
+                                {rep.target_type}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase tracking-wider ${statusStyle}`}
+                              >
+                                {rep.status}
+                              </span>
+                              <span className="text-xs font-bold text-white">{rep.reason}</span>
+                            </div>
+                            <span className="text-[11px] font-mono-num text-zinc-500">
+                              {formatRelativeTime(rep.created_at)} · {formatExactDateTime(rep.created_at)}
+                            </span>
+                          </div>
+
+                          {(rep.content_preview || rep.details) && (
+                            <div className="rounded-xl bg-[#06070c] border border-white/[0.06] px-3 py-2.5 space-y-1">
+                              {rep.content_preview && (
+                                <p className="text-xs text-zinc-200 line-clamp-2">
+                                  {rep.content_preview}
+                                </p>
+                              )}
+                              {rep.details && (
+                                <p className="text-[11px] text-zinc-400">
+                                  Note: {rep.details}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                            <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400">
+                              <div>
+                                Reported:{' '}
+                                {reportedUser ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedUserId(reportedUser.id)}
+                                    className="text-white font-semibold hover:text-blue-300 underline underline-offset-2"
+                                  >
+                                    @{reportedUser.handle}
+                                  </button>
+                                ) : (
+                                  <span className="font-mono text-zinc-300">{rep.reported_user_id}</span>
+                                )}
+                              </div>
+                              <div>
+                                By:{' '}
+                                <span className="text-zinc-200 font-medium">
+                                  {reporterUser ? `@${reporterUser.handle}` : rep.reporter_id}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {reportedUser && onViewProfile && (
+                                <button
+                                  type="button"
+                                  onClick={() => onViewProfile(reportedUser.id)}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-zinc-200"
+                                >
+                                  View Profile
+                                </button>
+                              )}
+                              {rep.status === 'open' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleReportStatusChange(rep.id, 'resolved')}
+                                    className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[11px] font-bold text-emerald-200"
+                                  >
+                                    Resolve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleReportStatusChange(rep.id, 'dismissed')}
+                                    className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-300"
+                                  >
+                                    Dismiss
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleReportStatusChange(rep.id, 'open')}
+                                  className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-zinc-200"
+                                >
+                                  Reopen
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             )}
           </main>
 

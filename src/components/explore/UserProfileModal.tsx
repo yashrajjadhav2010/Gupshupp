@@ -7,6 +7,7 @@ import {
   Dices,
   ExternalLink,
   EyeOff,
+  Flag,
   Grid3X3,
   Heart,
   Lock,
@@ -48,6 +49,7 @@ import {
   VerificationBadge,
 } from '../common/VerificationBadge';
 import { MentionText } from '../common/MentionAutocomplete';
+import { ReportModal, ReportTarget } from '../modals/ReportModal';
 import { QRCodeCardModal } from '../profile/QRCodeCardModal';
 import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
@@ -126,6 +128,8 @@ export function UserProfileModal({
   const [amaDraft, setAmaDraft] = useState('');
   const [amaSending, setAmaSending] = useState(false);
   const [amaSentBanner, setAmaSentBanner] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [reportToast, setReportToast] = useState('');
 
   useEffect(() => {
     setProfileStack(userId ? [userId] : []);
@@ -137,6 +141,7 @@ export function UserProfileModal({
     setRepostTarget(null);
     setAmaDraft('');
     setAmaSentBanner(false);
+    setReportTarget(null);
   }, [userId]);
 
   const activeUserId = profileStack[profileStack.length - 1] || null;
@@ -416,6 +421,24 @@ export function UserProfileModal({
                   }`}
                 >
                   <Ban className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReportTarget({
+                      targetType: 'user',
+                      targetId: user.id,
+                      reportedUserId: user.id,
+                      reportedHandle: user.handle,
+                      reportedName: user.display_name,
+                      contentPreview: user.bio || `@${user.handle}`,
+                    })
+                  }
+                  title="Report account"
+                  aria-label="Report account"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 hover:bg-rose-500/15 hover:border-rose-500/35 text-zinc-300 hover:text-rose-300 active:scale-95 transition-all"
+                >
+                  <Flag className="w-4 h-4" />
                 </button>
               </>
             )}
@@ -1172,6 +1195,21 @@ export function UserProfileModal({
         user={user}
         onClose={() => setShowQrModal(false)}
       />
+
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={(msg) => {
+          setReportToast(msg);
+          window.setTimeout(() => setReportToast(''), 2600);
+        }}
+      />
+
+      {reportToast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#11121A] border border-emerald-500/40 text-xs font-semibold text-emerald-200 shadow-2xl">
+          {reportToast}
+        </div>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   Clock,
   Edit3,
   EyeOff,
+  FileText,
   Globe,
   HardDrive,
   KeyRound,
@@ -18,6 +19,7 @@ import {
   QrCode,
   RefreshCw,
   RotateCcw,
+  Scale,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -41,6 +43,7 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import { formatBytesCompact, OfflineCacheStats } from '../../services/offlineCacheService';
 import { StarredMessagesModal } from '../chat/StarredMessagesModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { LegalPoliciesModal, LegalTab } from '../modals/LegalPoliciesModal';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SettingsModalProps {
@@ -112,6 +115,7 @@ export function SettingsModal({
   const [showHiddenWords, setShowHiddenWords] = useState(false);
   const [hiddenWordDraft, setHiddenWordDraft] = useState('');
   const [showStarredMessages, setShowStarredMessages] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
 
   useEffect(() => {
@@ -126,7 +130,7 @@ export function SettingsModal({
   }, [isOpen, getOfflineCacheStats, messagesByChat]);
 
   useEffect(() => {
-    if (!isOpen || showStarredMessages) return;
+    if (!isOpen || showStarredMessages || Boolean(legalTab)) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -135,7 +139,7 @@ export function SettingsModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose, showStarredMessages]);
+  }, [isOpen, onClose, showStarredMessages, legalTab]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -1056,6 +1060,65 @@ export function SettingsModal({
             </section>
           )}
 
+          {/* Section: Legal & Safety Policies */}
+          <section className="space-y-2">
+            <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Legal &amp; community safety
+            </div>
+            <div className="rounded-2xl bg-[#11121A] border border-white/10 divide-y divide-white/[0.07] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setLegalTab('privacy')}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4 text-violet-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Privacy Policy</div>
+                    <div className="text-xs text-zinc-400">How your profile, media &amp; messages are handled</div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLegalTab('terms')}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 flex items-center justify-center shrink-0">
+                    <Scale className="w-4 h-4 text-fuchsia-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Terms of Service</div>
+                    <div className="text-xs text-zinc-400">Rules for using GupShup &amp; embedded music</div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLegalTab('guidelines')}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Community Guidelines</div>
+                    <div className="text-xs text-zinc-400">Safety standards, reporting &amp; moderation rules</div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+            </div>
+          </section>
+
           <footer className="pt-2 pb-4 text-center">
             <p className="text-[11px] text-zinc-500 tracking-wide">
               Crafted with <span aria-hidden="true">💙</span> by{' '}
@@ -1072,6 +1135,12 @@ export function SettingsModal({
           setShowStarredMessages(false);
           onClose();
         }}
+      />
+
+      <LegalPoliciesModal
+        isOpen={Boolean(legalTab)}
+        initialTab={legalTab || 'privacy'}
+        onClose={() => setLegalTab(null)}
       />
     </div>
   );

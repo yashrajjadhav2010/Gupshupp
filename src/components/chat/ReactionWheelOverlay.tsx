@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
 import {
   Copy,
+  Flag,
   Forward,
   Pencil,
   Pin,
@@ -58,6 +59,7 @@ interface ReactionWheelOverlayProps {
   onToggleStar?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  onReport?: () => void;
 }
 
 export function ReactionWheelOverlay({
@@ -76,6 +78,7 @@ export function ReactionWheelOverlay({
   onToggleStar,
   onEdit,
   onDelete,
+  onReport,
 }: ReactionWheelOverlayProps) {
   const [showFullPicker, setShowFullPicker] = useState(false);
   const [customTagInput, setCustomTagInput] = useState('');
@@ -361,6 +364,19 @@ export function ReactionWheelOverlay({
             >
               <Trash2 className="w-4 h-4" />
               <span>Delete Message</span>
+            </button>
+          )}
+          {!isMine && !message.is_deleted && onReport && (
+            <button
+              type="button"
+              onClick={() => {
+                onReport();
+                onClose();
+              }}
+              className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-rose-400 hover:bg-rose-500/10 active:bg-rose-500/20 flex items-center gap-3"
+            >
+              <Flag className="w-4 h-4" />
+              <span>Report Message</span>
             </button>
           )}
         </div>
