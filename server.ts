@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachCallSignaling } from './server/callSignaling.ts';
 import { attachMusicJamSync } from './server/musicJamSync.ts';
+import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachYouTubeRoutes } from './server/youtubeRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -20,6 +21,7 @@ async function startServer(): Promise<void> {
   const io = attachCallSignaling(app, httpServer);
   attachMusicJamSync(io);
   attachYouTubeRoutes(app);
+  attachReportRoutes(app, io);
 
   const isProduction = process.env.NODE_ENV === 'production';
 

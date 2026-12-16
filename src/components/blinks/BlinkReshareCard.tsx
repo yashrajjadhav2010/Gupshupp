@@ -150,12 +150,10 @@ export function BlinkReshareCard({
         : 'from-[#0d081c] via-[#261147] to-[#0b0d17]';
 
     return (
-      <div className="w-full max-w-[292px] mx-auto space-y-2 pointer-events-auto">
-        <div className="flex items-center justify-center">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white shadow">
-            <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
-            <span>{payload.periodLabel} Recap</span>
-          </span>
+      <div className="w-full max-w-[300px] mx-auto space-y-2 pointer-events-auto">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-white/85">
+          <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
+          <span>{payload.periodLabel} Vibe Recap</span>
         </div>
 
         <div
@@ -165,70 +163,82 @@ export function BlinkReshareCard({
             e.stopPropagation();
             if (payload.userId && onOpenAuthor) onOpenAuthor(payload.userId);
           }}
-          className={`rounded-3xl overflow-hidden bg-gradient-to-br ${cardBg} border border-white/20 p-4 space-y-3 shadow-[0_20px_50px_rgba(0,0,0,0.6)] text-left ${
+          className={`relative rounded-3xl overflow-hidden bg-gradient-to-br ${cardBg} border border-white/20 p-4 space-y-3 shadow-[0_24px_60px_rgba(0,0,0,0.65)] text-left ${
             interactive ? 'cursor-pointer hover:scale-[1.015] active:scale-[0.99] transition-transform' : ''
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            <img
-              src={avatar}
-              alt={displayName}
-              referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-full object-cover border border-white/30 shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate flex items-center gap-1">
-                <span className="truncate">{displayName}</span>
-                <VerificationBadge tier={getUserVerificationTier(origUser)} size="xs" />
+          <div className="pointer-events-none absolute -top-12 -right-10 w-36 h-36 rounded-full bg-fuchsia-500/20 blur-2xl" />
+          <div className="pointer-events-none absolute -bottom-12 -left-10 w-36 h-36 rounded-full bg-violet-500/20 blur-2xl" />
+
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={avatar}
+                alt={displayName}
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-full object-cover border border-white/30 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                  <span className="truncate">{displayName}</span>
+                  <VerificationBadge tier={getUserVerificationTier(origUser)} size="xs" />
+                </div>
+                <div className="text-[10px] text-white/70 truncate">@{handle}</div>
               </div>
-              <div className="text-[10px] text-white/70 truncate">@{handle}</div>
             </div>
+            {payload.topEmoji && (
+              <span className="text-lg leading-none shrink-0" title="Top reaction">
+                {payload.topEmoji}
+              </span>
+            )}
           </div>
 
-          <div>
-            <div className="text-[9px] font-bold uppercase tracking-[0.18em] text-fuchsia-300">
-              Vibe Archetype
+          <div className="relative z-10">
+            <div className="text-[10px] font-semibold tracking-wide text-fuchsia-300">
+              Vibe Archetype{payload.peakTimeLabel ? ` · ${payload.peakTimeLabel}` : ''}
             </div>
-            <div className="text-xl font-black text-white tracking-tight leading-tight">
+            <div className="text-xl font-black text-white tracking-tight leading-tight mt-0.5">
               {payload.archetype}
             </div>
             {payload.archetypeTagline && (
-              <p className="text-[11px] text-white/75 leading-snug mt-0.5">
+              <p className="font-editorial italic text-[11px] text-white/80 leading-snug mt-0.5">
                 {payload.archetypeTagline}
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="relative z-10 grid grid-cols-2 gap-1.5">
             <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
-              <div className="text-[9px] font-bold uppercase text-amber-300 flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-amber-300 flex items-center gap-1">
                 <Flame className="w-2.5 h-2.5" />
-                <span>Streak</span>
+                <span>Best Streak</span>
               </div>
               <div className="text-base font-black text-white font-mono-num">
                 {payload.bestStreak}d
               </div>
             </div>
             <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
-              <div className="text-[9px] font-bold uppercase text-fuchsia-300 flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-fuchsia-300 flex items-center gap-1">
                 <Sparkles className="w-2.5 h-2.5" />
-                <span>Sparks</span>
+                <span>{typeof payload.messagesSent === 'number' && payload.messagesSent > 0 ? 'Messages' : 'Sparks'}</span>
               </div>
               <div className="text-base font-black text-white font-mono-num">
-                {payload.sparksCount}
+                {typeof payload.messagesSent === 'number' && payload.messagesSent > 0
+                  ? payload.messagesSent
+                  : payload.sparksCount}
               </div>
             </div>
             <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
-              <div className="text-[9px] font-bold uppercase text-rose-300 flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-rose-300 flex items-center gap-1">
                 <Heart className="w-2.5 h-2.5" />
-                <span>Likes</span>
+                <span>Spark Likes</span>
               </div>
               <div className="text-base font-black text-white font-mono-num">
                 {payload.totalLikes}
               </div>
             </div>
             <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-2">
-              <div className="text-[9px] font-bold uppercase text-sky-300 flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-sky-300 flex items-center gap-1">
                 <Users className="w-2.5 h-2.5" />
                 <span>Circle</span>
               </div>
@@ -238,13 +248,23 @@ export function BlinkReshareCard({
             </div>
           </div>
 
-          {payload.anthemTitle && (
-            <div className="rounded-xl bg-black/35 border border-white/10 px-2.5 py-2 flex items-center gap-2">
-              <Music2 className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
-              <span className="text-[11px] font-semibold text-white truncate">
-                {payload.anthemTitle}
-                {payload.anthemArtist ? ` · ${payload.anthemArtist}` : ''}
-              </span>
+          {(payload.topBuddyName || payload.anthemTitle) && (
+            <div className="relative z-10 space-y-1.5">
+              {payload.topBuddyName && (
+                <div className="rounded-xl bg-black/30 border border-white/10 px-2.5 py-1.5 text-[11px] text-white/85 truncate">
+                  <span className="text-white/55">Top Buddy: </span>
+                  <span className="font-bold text-white">{payload.topBuddyName}</span>
+                </div>
+              )}
+              {payload.anthemTitle && (
+                <div className="rounded-xl bg-black/35 border border-white/10 px-2.5 py-1.5 flex items-center gap-2">
+                  <Music2 className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                  <span className="text-[11px] font-semibold text-white truncate">
+                    {payload.anthemTitle}
+                    {payload.anthemArtist ? ` · ${payload.anthemArtist}` : ''}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>

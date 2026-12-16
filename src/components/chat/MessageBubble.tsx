@@ -211,6 +211,8 @@ export function MessageBubble({
   const touchStartY = useRef(0);
   const swipeLockedVertical = useRef(false);
   const lastTapRef = useRef(0);
+  const touchDoubleTapAtRef = useRef(0);
+  const longPressTriggeredRef = useRef(false);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [heartPop, setHeartPop] = useState(false);
   const longPressTimer = useRef<number | null>(null);
@@ -258,22 +260,43 @@ export function MessageBubble({
     onQuickHeart(message);
   };
 
+  const clearLongPress = () => {
+    if (longPressTimer.current) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) {
+      return;
+    }
+    if (e.touches.length > 1) {
+      clearLongPress();
+      return;
+    }
     touchStartX.current = e.touches[0].clientX;
     touchStartY.current = e.touches[0].clientY;
     swipeLockedVertical.current = false;
+    longPressTriggeredRef.current = false;
+    clearLongPress();
     longPressTimer.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      window.getSelection()?.removeAllRanges();
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(12);
+      }
       onOpenReactionWheel(message);
     }, 420);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (longPressTimer.current) {
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
     const dx = e.touches[0].clientX - touchStartX.current;
     const dy = e.touches[0].clientY - touchStartY.current;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+      clearLongPress();
+    }
     if (!swipeLockedVertical.current && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
       swipeLockedVertical.current = true;
       setSwipeOffset(0);
@@ -287,10 +310,17 @@ export function MessageBubble({
     }
   };
 
-  const handleTouchEnd = () => {
-    if (longPressTimer.current) {
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    clearLongPress();
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      setSwipeOffset(0);
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, button, a, [contenteditable="true"]')) {
+      setSwipeOffset(0);
+      return;
     }
     if (swipeOffset >= 44 && !message.is_deleted) {
       if (isBroadcastChannel && onOpenComments) {
@@ -303,13 +333,21 @@ export function MessageBubble({
     }
     if (swipeOffset < 6 && !swipeLockedVertical.current) {
       const now = Date.now();
-      if (now - lastTapRef.current < 280) {
+      if (now - lastTapRef.current < 300) {
+        window.getSelection()?.removeAllRanges();
+        touchDoubleTapAtRef.current = now;
         triggerQuickHeart();
         lastTapRef.current = 0;
       } else {
         lastTapRef.current = now;
       }
     }
+    setSwipeOffset(0);
+  };
+
+  const handleTouchCancel = () => {
+    clearLongPress();
+    longPressTriggeredRef.current = false;
     setSwipeOffset(0);
   };
 
@@ -339,14 +377,21 @@ export function MessageBubble({
     <div
       id={`msg-${message.id}`}
       onContextMenu={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('input, textarea, [contenteditable="true"]')) return;
         e.preventDefault();
-        onOpenReactionWheel(message);
+        e.stopPropagation();
+        window.getSelection()?.removeAllRanges();
+        if (!longPressTriggeredRef.current) {
+          onOpenReactionWheel(message);
+        }
       }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       style={{ transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined }}
-      className={`relative group flex items-end gap-2 transition-all duration-150 ${
+      className={`chat-bubble-touch-guard select-none md:select-text relative group flex items-end gap-2 transition-all duration-150 ${
         isMine ? 'justify-end' : 'justify-start'
       } ${isGroupedWithPrev ? 'mt-0.5' : 'mt-2.5'} ${
         isHighlighted ? 'ring-2 ring-fuchsia-400/80 rounded-2xl p-1 bg-fuchsia-500/15' : ''
@@ -447,8 +492,14 @@ export function MessageBubble({
           {/* Message Content Bubble */}
           <div
             data-bubble-box="true"
-            onDoubleClick={triggerQuickHeart}
-            className={`relative text-sm leading-relaxed break-words select-text transition-shadow duration-300 ${
+            onDoubleClick={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('input, textarea, button, a')) return;
+              if (Date.now() - touchDoubleTapAtRef.current < 500) return;
+              window.getSelection()?.removeAllRanges();
+              triggerQuickHeart();
+            }}
+            className={`chat-bubble-touch-guard relative text-sm leading-relaxed break-words select-none md:select-text transition-shadow duration-300 ${
               isStandaloneMusicCard || isStandaloneRichCard
                 ? 'rounded-[1.75rem] p-0 bg-transparent shadow-none'
                 : message.is_deleted

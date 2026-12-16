@@ -33,6 +33,7 @@ import { getUserAvatarFallback } from '../../services/avatarService';
 import {
   fetchModerationReports,
   ModerationReportRecord,
+  REPORTS_UPDATED_EVENT,
   ReportStatus,
   updateModerationReportStatus,
 } from '../../services/reportService';
@@ -203,11 +204,17 @@ export function AdminPanel({
   const [loadingStats, setLoadingStats] = useState(false);
   const [statsSnapshot, setStatsSnapshot] = useState<PlatformStatsSnapshot | null>(null);
   const [reports, setReports] = useState<ModerationReportRecord[]>([]);
+  const [loadingReports, setLoadingReports] = useState(false);
   const [reportFilter, setReportFilter] = useState<'all' | ReportStatus>('open');
 
   const refreshReportsList = useCallback(async () => {
-    const nextReports = await fetchModerationReports();
-    setReports(nextReports);
+    setLoadingReports(true);
+    try {
+      const nextReports = await fetchModerationReports();
+      setReports(nextReports);
+    } finally {
+      setLoadingReports(false);
+    }
   }, []);
 
   const loadDetailedStats = useCallback(async () => {
@@ -363,6 +370,44 @@ export function AdminPanel({
       loadDetailedStats();
     }
   }, [isOpen, verifiedAccess, loadDetailedStats]);
+
+  useEffect(() => {
+    if (!isOpen || !verifiedAccess) return;
+    if (activeSection === 'reports') {
+      void refreshReportsList();
+    }
+
+    const onReportsUpdated = () => {
+      void refreshReportsList();
+    };
+    window.addEventListener(REPORTS_UPDATED_EVENT, onReportsUpdated);
+
+    const pollIntervalMs = activeSection === 'reports' ? 6000 : 15000;
+    const pollTimer = window.setInterval(() => {
+      void refreshReportsList();
+    }, pollIntervalMs);
+
+    const channel = isSupabaseConfigured
+      ? supabase
+          .channel('admin-moderation-reports')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'moderation_reports' },
+            () => {
+              void refreshReportsList();
+            }
+          )
+          .subscribe()
+      : null;
+
+    return () => {
+      window.removeEventListener(REPORTS_UPDATED_EVENT, onReportsUpdated);
+      window.clearInterval(pollTimer);
+      if (channel) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [activeSection, isOpen, refreshReportsList, verifiedAccess]);
 
   // Close the docked inspector before closing the full-screen console on Escape
   useEffect(() => {
@@ -2026,10 +2071,11 @@ export function AdminPanel({
                   <button
                     type="button"
                     onClick={() => void refreshReportsList()}
-                    className="min-h-[36px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+                    disabled={loadingReports}
+                    className="min-h-[36px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 disabled:opacity-50"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Refresh Queue</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingReports ? 'animate-spin' : ''}`} />
+                    <span>{loadingReports ? 'Syncing...' : 'Refresh Queue'}</span>
                   </button>
                 </div>
 

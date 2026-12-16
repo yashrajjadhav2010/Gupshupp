@@ -4,6 +4,8 @@ export type ReportTargetType = 'user' | 'spark' | 'blink' | 'message';
 
 export type ReportStatus = 'open' | 'resolved' | 'dismissed';
 
+export const REPORTS_UPDATED_EVENT = 'gupshup:reports-updated';
+
 export const REPORT_REASONS = [
   'Spam or scam',
   'Harassment or bullying',
@@ -33,6 +35,15 @@ export interface ModerationReportRecord {
 
 const STORAGE_KEY = 'gupshup_moderation_reports_v1';
 
+function emitReportsUpdated(reportId?: string): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent(REPORTS_UPDATED_EVENT, {
+      detail: { reportId: reportId || null },
+    })
+  );
+}
+
 function readLocalReports(): ModerationReportRecord[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -48,9 +59,85 @@ function readLocalReports(): ModerationReportRecord[] {
 function writeLocalReports(reports: ModerationReportRecord[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(reports.slice(0, 200)));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(reports.slice(0, 300)));
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function mergeReportLists(
+  authoritativeLists: ModerationReportRecord[][],
+  fallbackList: ModerationReportRecord[]
+): ModerationReportRecord[] {
+  const byId = new Map<string, ModerationReportRecord>();
+
+  for (const item of fallbackList) {
+    if (item && item.id) {
+      byId.set(item.id, item);
+    }
+  }
+
+  for (const list of authoritativeLists) {
+    for (const item of list) {
+      if (!item || !item.id) continue;
+      const prev = byId.get(item.id);
+      if (!prev) {
+        byId.set(item.id, item);
+      } else {
+        const useIncoming =
+          (item.status !== 'open' && prev.status === 'open') ||
+          Boolean(item.resolved_at && !prev.resolved_at) ||
+          prev.status === item.status;
+        byId.set(item.id, useIncoming ? item : prev);
+      }
+    }
+  }
+
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
+
+async function postReportToServer(record: ModerationReportRecord): Promise<ModerationReportRecord | null> {
+  if (typeof fetch === 'undefined') return null;
+  try {
+    const res = await fetch('/api/reports', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(record),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { report?: ModerationReportRecord };
+    return data.report || null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchServerReports(): Promise<ModerationReportRecord[]> {
+  if (typeof fetch === 'undefined') return [];
+  try {
+    const res = await fetch('/api/reports', { cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { reports?: ModerationReportRecord[] };
+    return Array.isArray(data.reports) ? data.reports : [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchSupabaseReports(): Promise<ModerationReportRecord[]> {
+  if (!isSupabaseConfigured) return [];
+  try {
+    const { data, error } = await supabase
+      .from('moderation_reports')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error || !Array.isArray(data)) return [];
+    return data as ModerationReportRecord[];
+  } catch {
+    return [];
   }
 }
 
@@ -78,60 +165,59 @@ export async function submitModerationReport(input: {
   };
 
   const local = readLocalReports();
-  writeLocalReports([record, ...local]);
+  writeLocalReports(mergeReportLists([[record]], local));
 
-  if (isSupabaseConfigured) {
-    try {
-      await supabase.from('moderation_reports').insert({
-        id: record.id,
-        reporter_id: record.reporter_id,
-        target_type: record.target_type,
-        target_id: record.target_id,
-        reported_user_id: record.reported_user_id,
-        reason: record.reason,
-        details: record.details,
-        content_preview: record.content_preview,
-        status: record.status,
-        created_at: record.created_at,
-      });
-    } catch {
-      // Local store preserves report even if table migration has not been run yet
-    }
-  }
+  const serverPromise = postReportToServer(record);
+  const supabasePromise = isSupabaseConfigured
+    ? supabase
+        .from('moderation_reports')
+        .upsert(
+          {
+            id: record.id,
+            reporter_id: record.reporter_id,
+            target_type: record.target_type,
+            target_id: record.target_id,
+            reported_user_id: record.reported_user_id,
+            reason: record.reason,
+            details: record.details,
+            content_preview: record.content_preview,
+            status: record.status,
+            created_at: record.created_at,
+          },
+          { onConflict: 'id' }
+        )
+        .then(
+          () => undefined,
+          () => undefined
+        )
+    : Promise.resolve();
 
-  return record;
+  const [serverSaved] = await Promise.all([serverPromise, supabasePromise]);
+  emitReportsUpdated(record.id);
+
+  return serverSaved || record;
 }
 
 export async function fetchModerationReports(): Promise<ModerationReportRecord[]> {
   const local = readLocalReports();
-  if (!isSupabaseConfigured) return local;
+  const [serverRes, supabaseRes] = await Promise.allSettled([
+    fetchServerReports(),
+    fetchSupabaseReports(),
+  ]);
 
-  try {
-    const { data, error } = await supabase
-      .from('moderation_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(120);
+  const serverRows = serverRes.status === 'fulfilled' ? serverRes.value : [];
+  const supabaseRows = supabaseRes.status === 'fulfilled' ? supabaseRes.value : [];
 
-    if (error || !Array.isArray(data)) {
-      return local;
-    }
-
-    const byId = new Map<string, ModerationReportRecord>();
-    for (const row of data as ModerationReportRecord[]) {
-      byId.set(row.id, row);
-    }
-    for (const item of local) {
-      if (!byId.has(item.id)) {
-        byId.set(item.id, item);
-      }
-    }
-    return Array.from(byId.values()).sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
-  } catch {
-    return local;
+  // Backfill any locally cached reports that have not reached the server yet
+  const serverIds = new Set(serverRows.map((r) => r.id));
+  const missingOnServer = local.filter((r) => !serverIds.has(r.id));
+  if (missingOnServer.length > 0) {
+    void Promise.allSettled(missingOnServer.map((r) => postReportToServer(r)));
   }
+
+  const merged = mergeReportLists([supabaseRows, serverRows], local);
+  writeLocalReports(merged);
+  return merged;
 }
 
 export async function updateModerationReportStatus(
@@ -144,14 +230,26 @@ export async function updateModerationReportStatus(
   );
   writeLocalReports(local);
 
-  if (isSupabaseConfigured) {
-    try {
-      await supabase
+  const serverUpdate =
+    typeof fetch !== 'undefined'
+      ? fetch(`/api/reports/${encodeURIComponent(reportId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        }).catch(() => undefined)
+      : Promise.resolve();
+
+  const supabaseUpdate = isSupabaseConfigured
+    ? supabase
         .from('moderation_reports')
         .update({ status, resolved_at: resolvedAt })
-        .eq('id', reportId);
-    } catch {
-      // Ignore if table not provisioned yet
-    }
-  }
+        .eq('id', reportId)
+        .then(
+          () => undefined,
+          () => undefined
+        )
+    : Promise.resolve();
+
+  await Promise.all([serverUpdate, supabaseUpdate]);
+  emitReportsUpdated(reportId);
 }

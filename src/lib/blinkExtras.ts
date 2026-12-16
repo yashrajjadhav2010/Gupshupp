@@ -174,6 +174,11 @@ export interface VibeRecapBlinkPayload {
   totalLikes: number;
   bestStreak: number;
   followersCount: number;
+  messagesSent?: number;
+  blinksCount?: number;
+  topEmoji?: string;
+  peakTimeLabel?: string;
+  gamesPlayed?: number;
   topBuddyName?: string;
   topBuddyHandle?: string;
   anthemTitle?: string;
