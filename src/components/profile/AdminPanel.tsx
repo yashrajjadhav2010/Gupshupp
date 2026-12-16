@@ -607,6 +607,16 @@ export function AdminPanel({
     });
   }, [filter, onlineUserIds, query, sortBy, userStatsMap, users]);
 
+  const openReportsCount = useMemo(
+    () => reports.filter((r) => r.status === 'open').length,
+    [reports]
+  );
+
+  const filteredReports = useMemo(
+    () => (reportFilter === 'all' ? reports : reports.filter((r) => r.status === reportFilter)),
+    [reportFilter, reports]
+  );
+
   if (!isOpen || !verifiedAccess) return null;
 
   const selectedUser = selectedUserId
@@ -748,16 +758,6 @@ export function AdminPanel({
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
     { id: 'private', label: 'Private', count: overview.privateCount },
   ];
-
-  const openReportsCount = useMemo(
-    () => reports.filter((r) => r.status === 'open').length,
-    [reports]
-  );
-
-  const filteredReports = useMemo(
-    () => (reportFilter === 'all' ? reports : reports.filter((r) => r.status === reportFilter)),
-    [reportFilter, reports]
-  );
 
   const handleReportStatusChange = async (reportId: string, nextStatus: ReportStatus) => {
     const resolvedAt = nextStatus === 'open' ? null : new Date().toISOString();
