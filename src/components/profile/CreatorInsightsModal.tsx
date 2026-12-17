@@ -155,7 +155,8 @@ export function CreatorInsightsModal({
       (b) => b.author_id === currentUser.id && b.expires_at > nowIso
     );
     const blinkViewsTotal = myActiveBlinks.reduce(
-      (s, b) => s + (b.viewers_data?.length || 0),
+      (s, b) =>
+        s + (b.viewers_data || []).filter((v) => v.userId !== currentUser.id).length,
       0
     );
     const blinkLikesTotal = myActiveBlinks.reduce((s, b) => s + (b.likes?.length || 0), 0);

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AppTab, ChatAmaQuestion, ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import {
   getAvatarReactionMood,
   getDefaultAvatarConfig,
@@ -780,20 +781,125 @@ export function MessageBubble({
                 )}
               </button>
             ) : message.type === 'note_reply' || message.type === 'story_reply' ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold opacity-75">
-                  <Sparkles className="w-3 h-3" />
-                  <span>
-                    {message.type === 'note_reply' ? 'Replied to 24h Note' : 'Replied to Blink'}
-                  </span>
-                </div>
-                {message.media_meta?.quote && (
-                  <div className="px-2.5 py-1.5 rounded-xl bg-black/25 text-xs opacity-85 italic">
-                    “{message.media_meta.quote}”
+              (() => {
+                const meta = message.media_meta || {};
+                const isStoryReply = message.type === 'story_reply';
+                const blinkId = typeof meta.blinkId === 'string' ? meta.blinkId : null;
+                const blinkAuthorId =
+                  typeof meta.blinkAuthorId === 'string' ? meta.blinkAuthorId : null;
+                const blinkImageUrl =
+                  typeof meta.blinkImageUrl === 'string' ? meta.blinkImageUrl : null;
+                const blinkGradient =
+                  typeof meta.blinkGradient === 'string'
+                    ? meta.blinkGradient
+                    : 'from-violet-600 to-fuchsia-600';
+                const blinkExpired =
+                  typeof meta.blinkExpiresAt === 'string'
+                    ? Date.parse(meta.blinkExpiresAt) <= Date.now()
+                    : false;
+                const noteAuthorId =
+                  typeof meta.noteAuthorId === 'string' ? meta.noteAuthorId : null;
+                const noteTheme =
+                  typeof meta.noteThemeId === 'string'
+                    ? NOTE_THEMES.find((t) => t.id === meta.noteThemeId)
+                    : null;
+                const canOpenStory = Boolean(
+                  isStoryReply && blinkAuthorId && !blinkExpired && onOpenBlink
+                );
+                const canOpenNote = Boolean(!isStoryReply && noteAuthorId && onOpenNote);
+                const isSingleQuickEmoji =
+                  message.text.trim().length <= 4 &&
+                  /^[\p{Emoji}\u200d\ufe0f]+$/u.test(message.text.trim());
+
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold opacity-75">
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span>
+                        {isStoryReply
+                          ? blinkExpired
+                            ? 'Replied to expired Blink'
+                            : 'Replied to Blink'
+                          : 'Replied to 24h Note'}
+                      </span>
+                    </div>
+
+                    {isStoryReply && (meta.quote || blinkImageUrl || blinkId) && (
+                      <button
+                        type="button"
+                        disabled={!canOpenStory}
+                        onClick={() => {
+                          if (canOpenStory && blinkAuthorId) {
+                            onOpenBlink?.(blinkAuthorId, blinkId || undefined);
+                          }
+                        }}
+                        className={`w-full text-left flex items-center gap-2.5 p-2 rounded-2xl bg-black/25 border border-white/10 ${
+                          canOpenStory
+                            ? 'hover:bg-black/35 active:scale-[0.99] cursor-pointer transition-all'
+                            : 'cursor-default opacity-80'
+                        }`}
+                      >
+                        {(blinkImageUrl || blinkId) && (
+                          <div
+                            className={`w-11 h-14 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border border-white/15 ${
+                              blinkImageUrl ? 'bg-black' : `bg-gradient-to-br ${blinkGradient}`
+                            }`}
+                          >
+                            {blinkImageUrl ? (
+                              <img
+                                src={optimizeCloudinaryUrl(blinkImageUrl, { width: 140 })}
+                                alt="Blink preview"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-[8px] font-bold text-white px-1 text-center line-clamp-3 leading-tight">
+                                {meta.quote || 'Blink'}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          {meta.quote && (
+                            <p className="text-xs opacity-90 line-clamp-2 italic">
+                              “{meta.quote}”
+                            </p>
+                          )}
+                          {canOpenStory && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-fuchsia-300 mt-0.5">
+                              <span>View Blink</span>
+                              <ArrowUpRight className="w-3 h-3" />
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    )}
+
+                    {!isStoryReply && meta.quote && (
+                      <button
+                        type="button"
+                        disabled={!canOpenNote}
+                        onClick={() => {
+                          if (canOpenNote && noteAuthorId) {
+                            onOpenNote?.(noteAuthorId);
+                          }
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-2xl border border-white/15 ${
+                          noteTheme ? noteTheme.cardClass : 'bg-black/25'
+                        } ${canOpenNote ? 'hover:brightness-110 cursor-pointer transition-all' : 'cursor-default'}`}
+                      >
+                        <p className={`text-xs line-clamp-2 font-medium ${noteTheme ? noteTheme.textClass : 'opacity-90 italic'}`}>
+                          “{meta.quote}”
+                        </p>
+                      </button>
+                    )}
+
+                    <p className={isSingleQuickEmoji ? 'text-2xl leading-tight' : ''}>
+                      {message.text}
+                    </p>
                   </div>
-                )}
-                <p>{message.text}</p>
-              </div>
+                );
+              })()
             ) : message.media_meta?.cardKind === 'event' && message.media_meta?.event ? (
               <EventMessageBubble
                 event={message.media_meta.event}

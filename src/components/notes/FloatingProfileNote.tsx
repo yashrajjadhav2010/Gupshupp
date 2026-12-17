@@ -1,5 +1,5 @@
 import React from 'react';
-import { Music2, Plus } from 'lucide-react';
+import { Heart, Music2, Plus } from 'lucide-react';
 import { NOTE_THEMES } from '../../lib/constants';
 import { UserNote } from '../../types';
 
@@ -51,6 +51,12 @@ export function FloatingProfileNote({
               >
                 <Music2 className="w-2.5 h-2.5 shrink-0 animate-pulse" />
                 <span className="truncate">{note.musicTrack.title}</span>
+              </div>
+            )}
+            {(note.likes?.length || 0) > 0 && (
+              <div className="flex items-center gap-1 text-[10px] font-bold text-rose-300 font-mono-num">
+                <Heart className="w-2.5 h-2.5 fill-rose-500 text-rose-500 shrink-0" />
+                <span>{note.likes!.length}</span>
               </div>
             )}
           </div>

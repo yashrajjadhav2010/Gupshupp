@@ -11,7 +11,9 @@ import {
   Music2,
   Plus,
   Repeat2,
+  Search,
   Send,
+  Smile,
   Star,
   Trash2,
   X,
@@ -53,6 +55,18 @@ interface StoryViewerModalProps {
   onOpenSpark?: (sparkId: string) => void;
   onJoinAddYours?: (seed: BlinkAddYoursChainSeed) => void;
   onSwitchBlink?: (authorId: string, blinkId: string) => void;
+}
+
+const BLINK_QUICK_REACTIONS = ['🔥', '❤️', '😂', '😮', '😍', '👏'];
+
+function formatViewedAgo(iso?: string | null): string {
+  if (!iso) return 'Viewed';
+  const diffMs = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(diffMs) || diffMs < 60_000) return 'Just now';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h ago`;
 }
 
 export function StoryViewerModal({
@@ -113,6 +127,11 @@ export function StoryViewerModal({
   const [reportNotice, setReportNotice] = useState('');
   const [confirmDeleteBlink, setConfirmDeleteBlink] = useState(false);
   const [deletingBlink, setDeletingBlink] = useState(false);
+  const [showQuickReactions, setShowQuickReactions] = useState(false);
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyToast, setReplyToast] = useState<string | null>(null);
+  const [reactionBurst, setReactionBurst] = useState<{ emoji: string; key: number } | null>(null);
+  const [viewerSearch, setViewerSearch] = useState('');
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const handledEndedSignalRef = useRef<number>(endedSignal);
   const slideProgressRef = useRef<number>(0);
@@ -137,6 +156,8 @@ export function StoryViewerModal({
     showViewers ||
     showComments ||
     showHighlightPicker ||
+    showQuickReactions ||
+    sendingReply ||
     confirmDeleteBlink ||
     deletingBlink ||
     Boolean(inspectChain) ||
@@ -174,6 +195,10 @@ export function StoryViewerModal({
     setReportTarget(null);
     setConfirmDeleteBlink(false);
     setDeletingBlink(false);
+    setShowQuickReactions(false);
+    setViewerSearch('');
+    setReplyToast(null);
+    setReactionBurst(null);
     if (authorId && canViewerSeePrivateAccount(usersById[authorId], currentUser?.id, followingIds)) {
       loadAuthorBlinks(authorId);
     }
@@ -189,6 +214,8 @@ export function StoryViewerModal({
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
     setConfirmDeleteBlink(false);
+    setShowQuickReactions(false);
+    setViewerSearch('');
     handledEndedSignalRef.current = endedSignal;
     markBlinkViewed(currentStory);
     loadBlinkComments(currentStory.id);
@@ -201,6 +228,47 @@ export function StoryViewerModal({
       pause();
     };
   }, [currentStory?.id, slideContextId, hasYouTubeClip, playTrack, pause]);
+
+  // Desktop keyboard navigation (Left/Right/Escape)
+  useEffect(() => {
+    if (!authorId || !currentStory) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+        if (e.key === 'Escape') {
+          (document.activeElement as HTMLElement).blur();
+          setShowQuickReactions(false);
+        }
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (index < authorStories.length - 1) setIndex((i) => i + 1);
+        else onClose();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (index > 0) setIndex((i) => i - 1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        if (showViewers) setShowViewers(false);
+        else if (showComments) setShowComments(false);
+        else if (showHighlightPicker) setShowHighlightPicker(false);
+        else if (showQuickReactions) setShowQuickReactions(false);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    authorId,
+    currentStory?.id,
+    index,
+    authorStories.length,
+    showViewers,
+    showComments,
+    showHighlightPicker,
+    showQuickReactions,
+  ]);
 
   // Pause & resume the Blink's song whenever user holds, pauses music, types, or opens panels
   useEffect(() => {
@@ -292,29 +360,105 @@ export function StoryViewerModal({
   const resharePayload = parseBlinkResharePayload(currentStory.image_url);
   const isMentionedInBlink = isUserMentionedInBlink(currentStory, currentUser);
   const myHighlights = currentUser.vault_settings?.blinkHighlights || [];
-  const liked = currentStory.likes?.includes(currentUser.id);
+  const likesSet = new Set(currentStory.likes || []);
+  const liked = likesSet.has(currentUser.id);
   const comments = blinkCommentsByBlink[currentStory.id] || [];
 
-  const handleSendQuickReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!replyText.trim()) return;
+  const mergedViewers = (() => {
+    const map = new Map<string, { userId: string; viewedAt?: string; liked: boolean }>();
+    for (const v of currentStory.viewers_data || []) {
+      if (v.userId === currentStory.author_id) continue;
+      map.set(v.userId, {
+        userId: v.userId,
+        viewedAt: v.viewedAt,
+        liked: likesSet.has(v.userId),
+      });
+    }
+    for (const likerId of currentStory.likes || []) {
+      if (likerId === currentStory.author_id) continue;
+      const existing = map.get(likerId);
+      if (existing) {
+        existing.liked = true;
+      } else {
+        map.set(likerId, { userId: likerId, liked: true });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.liked !== b.liked) return a.liked ? -1 : 1;
+      const aTime = a.viewedAt ? Date.parse(a.viewedAt) : 0;
+      const bTime = b.viewedAt ? Date.parse(b.viewedAt) : 0;
+      return bTime - aTime;
+    });
+  })();
+  const otherLikesCount = (currentStory.likes || []).filter(
+    (id) => id !== currentStory.author_id
+  ).length;
+
+  const deliverBlinkReply = async (rawText: string, options?: { isEmojiReaction?: boolean }) => {
+    const clean = rawText.trim();
+    if (!clean || sendingReply) return;
     if (isOwner) {
-      await addBlinkComment(currentStory.id, replyText);
+      await addBlinkComment(currentStory.id, clean);
       setReplyText('');
       setShowComments(true);
       return;
     }
-    const res = await openOrCreateDirectChat(authorId);
-    if (res.chatId) {
-      await sendMessage({
-        chatId: res.chatId,
-        text: replyText.trim(),
-        type: 'story_reply',
-        mediaMeta: { quote: currentStory.text_content || 'Replied to your Blink' },
+
+    setSendingReply(true);
+    try {
+      const res = await openOrCreateDirectChat(authorId, clean, {
+        stayOnCurrentScreen: true,
       });
+      const blinkMeta = {
+        quote:
+          currentStory.text_content ||
+          (currentStory.media_type === 'image' ? 'Photo Blink' : 'Blink story'),
+        blinkId: currentStory.id,
+        blinkAuthorId: currentStory.author_id,
+        blinkMediaType: currentStory.media_type,
+        blinkImageUrl:
+          currentStory.media_type === 'image' && !resharePayload
+            ? currentStory.image_url || null
+            : null,
+        blinkGradient: currentStory.gradient_style || null,
+        blinkExpiresAt: currentStory.expires_at,
+      };
+
+      if (res.requested) {
+        setReplyText('');
+        setShowQuickReactions(false);
+        setReplyToast(`Message request sent to @${author?.handle || 'user'}`);
+        window.setTimeout(() => setReplyToast(null), 2400);
+        return;
+      }
+
+      if (res.chatId) {
+        await sendMessage({
+          chatId: res.chatId,
+          text: clean,
+          type: 'story_reply',
+          mediaMeta: blinkMeta,
+        });
+        setReplyText('');
+        setShowQuickReactions(false);
+        if (options?.isEmojiReaction) {
+          setReactionBurst({ emoji: clean, key: Date.now() });
+          window.setTimeout(() => setReactionBurst(null), 1150);
+          setReplyToast(`Sent ${clean} to @${author?.handle || 'user'}`);
+        } else {
+          setReplyToast(`Reply sent to @${author?.handle || 'user'}`);
+          replyInputRef.current?.blur();
+        }
+        window.setTimeout(() => setReplyToast(null), 2400);
+      }
+    } finally {
+      setSendingReply(false);
     }
-    setReplyText('');
-    onClose();
+  };
+
+  const handleSendQuickReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await deliverBlinkReply(replyText);
   };
 
   const fontClass =
@@ -679,32 +823,26 @@ export function StoryViewerModal({
           onInspectAddYoursChain={(seed) => setInspectChain(seed)}
         />
 
+        {/* Reaction Burst & Reply Confirmation */}
+        {reactionBurst && (
+          <div
+            key={reactionBurst.key}
+            className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+          >
+            <span className="text-7xl animate-bounce drop-shadow-[0_12px_24px_rgba(0,0,0,0.65)]">
+              {reactionBurst.emoji}
+            </span>
+          </div>
+        )}
+
+        {replyToast && (
+          <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-emerald-400/35 text-xs font-semibold text-emerald-200 shadow-xl whitespace-nowrap">
+            {replyToast}
+          </div>
+        )}
+
         {/* Footer Actions & Quick Reply */}
-        <div className="relative z-20 p-4 space-y-3">
-          {showViewers && isOwner && (
-            <div className="rounded-2xl bg-[#11121A]/95 border border-white/15 p-3 max-h-40 overflow-y-auto space-y-1.5">
-              <div className="text-xs font-bold text-white">
-                Viewers ({currentStory.viewers_data?.length || 0})
-              </div>
-              {(currentStory.viewers_data || []).map((v) => {
-                const viewer = usersById[v.userId];
-                return (
-                  <div key={v.userId} className="flex items-center gap-2 text-xs text-zinc-200">
-                    <img
-                      src={viewer?.avatar_url || getUserAvatarFallback(viewer?.handle || 'u')}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-6 h-6 rounded-full object-cover"
-                    />
-                    <span className="inline-flex items-center gap-1">
-                      <span>{viewer?.display_name || 'User'}</span>
-                      <VerificationBadge tier={getUserVerificationTier(viewer)} size="xs" />
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        <div onPointerDown={(e) => e.stopPropagation()} className="relative z-20 p-4 space-y-2.5">
 
           {showComments && (
             <div className="rounded-2xl bg-[#11121A]/95 border border-white/15 p-3 max-h-40 overflow-y-auto space-y-2">
@@ -849,29 +987,74 @@ export function StoryViewerModal({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            <form onSubmit={handleSendQuickReply} className="flex-1 flex items-center gap-2">
-              <input
-                ref={replyInputRef}
-                type="text"
-                value={replyText}
-                onChange={(e) => {
-                  setReplyText(e.target.value);
-                  setReplyCursor(e.target.selectionStart ?? e.target.value.length);
-                }}
-                onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
-                onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
-                onFocus={() => setPaused(true)}
-                onBlur={() => setPaused(false)}
-                placeholder={isOwner ? 'Add a comment... (@ to mention)' : `Reply to ${author?.display_name}...`}
-                className="flex-1 px-4 py-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/25 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-fuchsia-400"
-              />
+          {!isOwner && showQuickReactions && !showComments && (
+            <div className="rounded-2xl bg-black/70 backdrop-blur-md border border-white/15 p-1.5 flex items-center justify-between gap-1">
+              {BLINK_QUICK_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  disabled={sendingReply}
+                  onClick={() => void deliverBlinkReply(emoji, { isEmojiReaction: true })}
+                  aria-label={`React ${emoji} to Blink`}
+                  className="flex-1 min-h-[40px] rounded-xl hover:bg-white/15 active:scale-90 text-lg flex items-center justify-center transition-transform disabled:opacity-50"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <form onSubmit={handleSendQuickReply} className="flex-1 min-w-0 flex items-center gap-1.5">
+              <div className="flex-1 min-w-0 relative flex items-center">
+                <input
+                  ref={replyInputRef}
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => {
+                    setReplyText(e.target.value);
+                    setReplyCursor(e.target.selectionStart ?? e.target.value.length);
+                  }}
+                  onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                  onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                  onFocus={() => {
+                    setPaused(true);
+                    if (!isOwner) setShowQuickReactions(true);
+                  }}
+                  onBlur={() => setPaused(false)}
+                  placeholder={isOwner ? 'Add a comment... (@ to mention)' : `Reply to ${author?.display_name}...`}
+                  className={`w-full min-h-[42px] pl-4 ${
+                    !isOwner ? 'pr-10' : 'pr-4'
+                  } py-2 rounded-full bg-black/50 backdrop-blur-md border border-white/25 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-fuchsia-400`}
+                />
+                {!isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickReactions((s) => !s)}
+                    title="Quick emoji reactions"
+                    aria-label="Quick emoji reactions"
+                    className={`absolute right-1.5 w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                      showQuickReactions
+                        ? 'bg-fuchsia-500/30 text-fuchsia-200'
+                        : 'text-white/75 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
               {replyText.trim() && (
                 <button
                   type="submit"
-                  className="p-2.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white"
+                  disabled={sendingReply}
+                  aria-label="Send Blink reply"
+                  className="min-w-[42px] min-h-[42px] p-2.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-50 text-white flex items-center justify-center shrink-0"
                 >
-                  <Send className="w-4 h-4" />
+                  {sendingReply ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4" />
+                  )}
                 </button>
               )}
             </form>
@@ -879,15 +1062,22 @@ export function StoryViewerModal({
             <button
               type="button"
               onClick={() => toggleBlinkLike(currentStory)}
-              className="p-2.5 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center gap-1"
+              aria-label={liked ? 'Unlike Blink' : 'Like Blink'}
+              className="min-w-[42px] min-h-[42px] p-2.5 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center justify-center gap-1 shrink-0"
             >
               <Heart className={`w-5 h-5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />
             </button>
 
             <button
               type="button"
-              onClick={() => setShowComments((s) => !s)}
-              className="p-2.5 rounded-full bg-black/45 text-white hover:bg-black/65"
+              onClick={() => {
+                setShowComments((s) => !s);
+                setShowQuickReactions(false);
+              }}
+              aria-label="Toggle comments"
+              className={`min-w-[42px] min-h-[42px] p-2.5 rounded-full text-white flex items-center justify-center shrink-0 ${
+                showComments ? 'bg-fuchsia-600' : 'bg-black/45 hover:bg-black/65'
+              }`}
             >
               <MessageCircle className="w-5 h-5" />
             </button>
@@ -903,7 +1093,7 @@ export function StoryViewerModal({
                   }}
                   title="Save to Profile Highlight"
                   aria-label="Save to Profile Highlight"
-                  className={`p-2.5 rounded-full text-white transition-colors ${
+                  className={`min-w-[42px] min-h-[42px] p-2.5 rounded-full text-white flex items-center justify-center transition-colors shrink-0 ${
                     showHighlightPicker
                       ? 'bg-fuchsia-600'
                       : 'bg-black/45 hover:bg-black/65'
@@ -916,17 +1106,157 @@ export function StoryViewerModal({
                   onClick={() => {
                     setShowViewers((s) => !s);
                     setShowHighlightPicker(false);
+                    setShowComments(false);
                   }}
-                  className="px-3 py-2 rounded-full bg-black/45 text-white text-xs font-bold flex items-center gap-1"
+                  aria-label="View Blink viewers"
+                  className={`min-h-[42px] px-3 py-2 rounded-full text-white text-xs font-bold flex items-center gap-1 shrink-0 ${
+                    showViewers ? 'bg-fuchsia-600' : 'bg-black/45 hover:bg-black/65'
+                  }`}
                 >
                   <Eye className="w-4 h-4" />
-                  <span className="font-mono-num">{currentStory.viewers_data?.length || 0}</span>
+                  <span className="font-mono-num">{mergedViewers.length}</span>
                 </button>
               </>
             )}
           </div>
         </div>
       </div>
+
+      {/* Instagram-Style Seen By & Likes Bottom Sheet */}
+      {showViewers && isOwner && (() => {
+        const q = viewerSearch.trim().toLowerCase();
+        const filteredViewers = mergedViewers.filter((v) => {
+          if (!q) return true;
+          const u = usersById[v.userId];
+          return (
+            (u?.display_name || '').toLowerCase().includes(q) ||
+            (u?.handle || '').toLowerCase().includes(q)
+          );
+        });
+        return (
+          <div
+            onClick={() => setShowViewers(false)}
+            className="fixed inset-0 z-[82] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 max-h-[75dvh] flex flex-col shadow-2xl"
+            >
+              <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1 shrink-0" />
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-3 text-xs font-bold text-white">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Eye className="w-4 h-4 text-fuchsia-400" />
+                    <span className="font-mono-num">{mergedViewers.length}</span>
+                    <span>{mergedViewers.length === 1 ? 'Viewer' : 'Viewers'}</span>
+                  </span>
+                  {otherLikesCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-rose-300 font-mono-num">
+                      <span>·</span>
+                      <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
+                      <span>{otherLikesCount}</span>
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowViewers(false)}
+                  aria-label="Close viewers sheet"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {mergedViewers.length > 5 && (
+                <div className="relative shrink-0">
+                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={viewerSearch}
+                    onChange={(e) => setViewerSearch(e.target.value)}
+                    placeholder="Search viewers..."
+                    className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
+                  />
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                {filteredViewers.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-zinc-500">
+                    {mergedViewers.length === 0
+                      ? 'No views yet — check back soon!'
+                      : 'No viewers matching your search.'}
+                  </div>
+                ) : (
+                  filteredViewers.map((v) => {
+                    const viewer = usersById[v.userId];
+                    return (
+                      <div
+                        key={v.userId}
+                        className="flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-[#0c0e14] border border-white/5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onViewProfile && viewer) {
+                              setShowViewers(false);
+                              onClose();
+                              onViewProfile(viewer.id);
+                            }
+                          }}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                        >
+                          <div className="relative shrink-0">
+                            <img
+                              src={viewer?.avatar_url || getUserAvatarFallback(viewer?.handle || 'u')}
+                              alt={viewer?.display_name || 'Viewer'}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-full object-cover border border-white/10"
+                            />
+                            {v.liked && (
+                              <span
+                                title="Liked this Blink"
+                                className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-rose-500 border-2 border-[#0c0e14] flex items-center justify-center"
+                              >
+                                <Heart className="w-2.5 h-2.5 fill-white text-white" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                              <span className="truncate">{viewer?.display_name || 'User'}</span>
+                              <VerificationBadge tier={getUserVerificationTier(viewer)} size="xs" />
+                            </div>
+                            <div className="text-[11px] text-zinc-400 truncate">
+                              @{viewer?.handle || 'user'}
+                              {v.viewedAt ? ` · ${formatViewedAgo(v.viewedAt)}` : ''}
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setShowViewers(false);
+                            onClose();
+                            await openOrCreateDirectChat(v.userId);
+                          }}
+                          title={`Message ${viewer?.display_name || 'user'}`}
+                          aria-label={`Message ${viewer?.display_name || 'user'}`}
+                          className="min-w-[36px] min-h-[36px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-fuchsia-300 flex items-center justify-center shrink-0 transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <ReshareToBlinkModal
         source={repostBlinkTarget ? { kind: 'blink', blink: repostBlinkTarget } : null}

@@ -64,3 +64,37 @@ export function formatNoteAge(createdAt: string, nowMs: number = Date.now()): st
   const hrs = Math.floor(mins / 60);
   return `${hrs}h ago`;
 }
+
+const LIKED_NOTES_KEY_PREFIX = 'gupshup_liked_notes_v1_';
+
+export function getLocallyLikedNoteIds(viewerId?: string | null): string[] {
+  if (!viewerId || typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${LIKED_NOTES_KEY_PREFIX}${viewerId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setLocallyLikedNoteId(
+  viewerId: string,
+  noteId: string,
+  liked: boolean
+): string[] {
+  const current = new Set(getLocallyLikedNoteIds(viewerId));
+  if (liked) current.add(noteId);
+  else current.delete(noteId);
+  const arr = Array.from(current).slice(-60);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(`${LIKED_NOTES_KEY_PREFIX}${viewerId}`, JSON.stringify(arr));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return arr;
+}
+

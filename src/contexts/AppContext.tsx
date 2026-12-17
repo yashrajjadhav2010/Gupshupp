@@ -40,6 +40,7 @@ import {
 } from '../types';
 import { isClerkConfigured, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { isOwnerAdminEmail } from '../lib/admin';
+import { setLocallyLikedNoteId } from '../lib/notes';
 import {
   PREVIEW_BLINKS,
   PREVIEW_CHATS,
@@ -390,6 +391,7 @@ interface AppContextValue {
     musicTrack?: MusicTrack | null;
   }) => Promise<void>;
   clearNote: () => Promise<void>;
+  toggleNoteLike: (targetUserId: string) => Promise<boolean>;
   markAllNotificationsRead: () => Promise<void>;
   setVaultPin: (pin: string) => Promise<void>;
   updateVaultSettings: (patch: Partial<VaultSettings>) => Promise<void>;
@@ -4403,7 +4405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const markBlinkViewed = useCallback(
     async (blink: BlinkStory) => {
-      if (!authUserId) return;
+      if (!authUserId || blink.author_id === authUserId) return;
       if (blink.viewers_data?.some((v) => v.userId === authUserId)) return;
       const next = [
         ...(blink.viewers_data || []),
@@ -4661,6 +4663,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearNote = useCallback(async () => {
     await updateCurrentUser({ active_note: null });
   }, [updateCurrentUser]);
+
+  const toggleNoteLike = useCallback(
+    async (targetUserId: string): Promise<boolean> => {
+      if (!authUserId) return false;
+      const target =
+        targetUserId === authUserId ? currentUserRef.current : usersById[targetUserId];
+      const note = target?.active_note;
+      if (!target || !note) return false;
+
+      const existingLikes = Array.isArray(note.likes) ? note.likes : [];
+      const alreadyLiked = existingLikes.includes(authUserId);
+      const nextLiked = !alreadyLiked;
+      const nextLikes = nextLiked
+        ? [...existingLikes, authUserId]
+        : existingLikes.filter((id) => id !== authUserId);
+      const nextNote: UserNote = { ...note, likes: nextLikes };
+
+      setLocallyLikedNoteId(authUserId, note.id, nextLiked);
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, active_note: nextNote } : u))
+      );
+      if (targetUserId === authUserId) {
+        setCurrentUser((prev) => (prev ? { ...prev, active_note: nextNote } : prev));
+      }
+
+      if (!isPreviewMode) {
+        try {
+          await supabase
+            .from('users')
+            .update({ active_note: nextNote, updated_at: new Date().toISOString() })
+            .eq('id', targetUserId);
+        } catch {
+          // Fallback to notification + local state if cross-user profile update is restricted
+        }
+
+        if (nextLiked && targetUserId !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: targetUserId,
+            actor_id: authUserId,
+            type: 'blink_like',
+            entity_id: note.id,
+            message: 'liked your 24h Note',
+          });
+        }
+      }
+      return nextLiked;
+    },
+    [authUserId, isPreviewMode, usersById]
+  );
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!authUserId) return;
@@ -6484,6 +6535,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleSparkInCollection,
         publishNote,
         clearNote,
+        toggleNoteLike,
         markAllNotificationsRead,
         setVaultPin,
         updateVaultSettings,

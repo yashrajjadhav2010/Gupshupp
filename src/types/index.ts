@@ -39,6 +39,7 @@ export interface UserNote {
   text: string;
   themeId: string;
   musicTrack?: MusicTrack | null;
+  likes?: string[];
   createdAt: string;
   expiresAt: string;
 }

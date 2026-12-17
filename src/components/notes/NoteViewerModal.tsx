@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clock,
   Edit3,
+  Heart,
   Loader2,
   Music2,
   Send,
@@ -19,6 +20,7 @@ import {
   formatNoteAge,
   formatNoteTimeLeft,
   getActiveNote,
+  getLocallyLikedNoteIds,
   NOTE_QUICK_REACTIONS,
 } from '../../lib/notes';
 import { getFollowingIdSet } from '../../lib/privacy';
@@ -51,9 +53,11 @@ export function NoteViewerModal({
     currentUser,
     usersById,
     follows,
+    notifications,
     openOrCreateDirectChat,
     sendMessage,
     clearNote,
+    toggleNoteLike,
   } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
@@ -61,8 +65,12 @@ export function NoteViewerModal({
   const [replyCursor, setReplyCursor] = useState(0);
   const [sending, setSending] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [showLikers, setShowLikers] = useState(false);
+  const [heartBurstKey, setHeartBurstKey] = useState<number | null>(null);
+  const [localLikeBump, setLocalLikeBump] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const replyInputRef = useRef<HTMLInputElement | null>(null);
+  const lastTapRef = useRef<number>(0);
 
   const freshUser = user
     ? user.id === currentUser?.id
@@ -84,6 +92,8 @@ export function NoteViewerModal({
     setFeedback(null);
     setReplyText('');
     setReplyCursor(0);
+    setShowLikers(false);
+    setHeartBurstKey(null);
   }, [freshUser?.id, note?.id]);
 
   useEffect(() => {
@@ -102,6 +112,50 @@ export function NoteViewerModal({
     Boolean(note.musicTrack) && isPlaying && currentTrack?.id === note.musicTrack?.id;
   const quoteLabel =
     note.text || (note.musicTrack ? `🎵 ${note.musicTrack.title}` : '24h Note');
+
+  const localLikedIds = getLocallyLikedNoteIds(currentUser.id);
+  const notifLikerIds = isMe
+    ? notifications
+        .filter((n) => n.type === 'blink_like' && n.entity_id === note.id && n.actor_id !== currentUser.id)
+        .map((n) => n.actor_id)
+    : [];
+  const likerIds = Array.from(new Set([...(note.likes || []), ...notifLikerIds]));
+  const isLikedByMe =
+    note.id in localLikeBump
+      ? localLikeBump[note.id]
+      : (note.likes || []).includes(currentUser.id) || localLikedIds.includes(note.id);
+  const effectiveLikeCount = isMe
+    ? likerIds.length
+    : Math.max(
+        likerIds.filter((id) => id !== currentUser.id).length + (isLikedByMe ? 1 : 0),
+        0
+      );
+
+  const handleToggleLike = async (forceLikeOnly = false) => {
+    if (isMe) return;
+    if (forceLikeOnly && isLikedByMe) {
+      setHeartBurstKey(Date.now());
+      window.setTimeout(() => setHeartBurstKey(null), 900);
+      return;
+    }
+    const next = await toggleNoteLike(freshUser.id);
+    setLocalLikeBump((prev) => ({ ...prev, [note.id]: next }));
+    if (next) {
+      setHeartBurstKey(Date.now());
+      window.setTimeout(() => setHeartBurstKey(null), 900);
+    }
+  };
+
+  const handleCardTap = () => {
+    if (isMe) return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      lastTapRef.current = 0;
+      void handleToggleLike(true);
+    } else {
+      lastTapRef.current = now;
+    }
+  };
 
   const sendNoteResponse = async (rawText: string, stayOnScreen: boolean) => {
     const clean = rawText.trim();
@@ -127,7 +181,12 @@ export function NoteViewerModal({
           chatId: res.chatId,
           text: clean,
           type: 'note_reply',
-          mediaMeta: { quote: quoteLabel, noteId: note.id },
+          mediaMeta: {
+            quote: quoteLabel,
+            noteId: note.id,
+            noteAuthorId: freshUser.id,
+            noteThemeId: note.themeId,
+          },
         });
         setReplyText('');
         if (stayOnScreen) {
@@ -252,37 +311,72 @@ export function NoteViewerModal({
           </div>
         </div>
 
-        {/* Main Note Copy */}
-        <p className={`text-lg sm:text-xl font-bold leading-snug break-words ${theme.textClass}`}>
-          {note.text ? (
-            <MentionText
-              text={note.text}
-              onMentionClick={
-                onViewProfile
-                  ? (mentionedId) => {
-                      onClose();
-                      onViewProfile(mentionedId);
-                    }
-                  : undefined
-              }
-              onHashtagClick={
-                onHashtagClick
-                  ? (tag) => {
-                      onClose();
-                      onHashtagClick(tag);
-                    }
-                  : undefined
-              }
-              mentionClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
-              hashtagClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
-            />
-          ) : (
-            <span className="opacity-90 flex items-center gap-2 text-base">
-              <Music2 className="w-4 h-4 shrink-0" />
-              <span>Sharing a 24h soundtrack</span>
-            </span>
+        {/* Main Note Copy (Double-tap to heart!) */}
+        <div
+          onClick={handleCardTap}
+          className="relative flex items-start justify-between gap-3 select-none"
+        >
+          <p className={`text-lg sm:text-xl font-bold leading-snug break-words flex-1 min-w-0 ${theme.textClass}`}>
+            {note.text ? (
+              <MentionText
+                text={note.text}
+                onMentionClick={
+                  onViewProfile
+                    ? (mentionedId) => {
+                        onClose();
+                        onViewProfile(mentionedId);
+                      }
+                    : undefined
+                }
+                onHashtagClick={
+                  onHashtagClick
+                    ? (tag) => {
+                        onClose();
+                        onHashtagClick(tag);
+                      }
+                    : undefined
+                }
+                mentionClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
+                hashtagClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
+              />
+            ) : (
+              <span className="opacity-90 flex items-center gap-2 text-base">
+                <Music2 className="w-4 h-4 shrink-0" />
+                <span>Sharing a 24h soundtrack</span>
+              </span>
+            )}
+          </p>
+
+          {!isMe && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleToggleLike(false);
+              }}
+              aria-label={isLikedByMe ? 'Unlike note' : 'Like note'}
+              className={`min-h-[38px] px-2.5 rounded-xl border flex items-center gap-1 text-xs font-bold shrink-0 active:scale-90 transition-all ${
+                isLikedByMe
+                  ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
+                  : 'bg-black/25 hover:bg-black/40 border-white/15 text-white/90'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${isLikedByMe ? 'fill-rose-500 text-rose-500' : ''}`} />
+              {effectiveLikeCount > 0 && (
+                <span className="font-mono-num">{effectiveLikeCount}</span>
+              )}
+            </button>
           )}
-        </p>
+
+          {heartBurstKey && (
+            <div
+              key={heartBurstKey}
+              className="pointer-events-none absolute inset-0 flex items-center justify-center z-20"
+            >
+              <Heart className="w-14 h-14 fill-rose-500 text-rose-400 animate-ping drop-shadow-xl" />
+            </div>
+          )}
+        </div>
 
         {/* Attached Soundtrack */}
         {note.musicTrack && (
@@ -309,40 +403,116 @@ export function NoteViewerModal({
           </div>
         )}
 
-        {/* Own Note Management */}
+        {/* Own Note Management & Likers */}
         {isMe ? (
-          <div className="pt-1 flex items-center justify-between gap-2">
-            <div className={`text-[11px] opacity-80 flex items-center gap-1 font-mono-num ${theme.textClass}`}>
-              <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>Expires in {formatNoteTimeLeft(note.expiresAt)}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {onEditOwnNote && (
+          <div className="pt-1 space-y-3">
+            {likerIds.length > 0 && (
+              <div className="rounded-2xl bg-black/25 border border-white/15 p-2.5 space-y-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    onClose();
-                    onEditOwnNote();
-                  }}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-black/30 hover:bg-black/45 border border-white/20 text-xs font-bold text-white flex items-center gap-1.5"
+                  onClick={() => setShowLikers((s) => !s)}
+                  className="w-full flex items-center justify-between gap-2 text-left"
                 >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center -space-x-1.5 shrink-0">
+                      {likerIds.slice(0, 3).map((lid) => {
+                        const lu = usersById[lid];
+                        return (
+                          <img
+                            key={lid}
+                            src={lu?.avatar_url || getUserAvatarFallback(lu?.handle || 'u')}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-6 h-6 rounded-full object-cover ring-2 ring-black/60"
+                          />
+                        );
+                      })}
+                    </div>
+                    <span className={`text-xs font-semibold truncate ${theme.textClass}`}>
+                      <Heart className="w-3.5 h-3.5 inline fill-rose-500 text-rose-500 mr-1 align-text-bottom" />
+                      {likerIds.length === 1
+                        ? `Liked by @${usersById[likerIds[0]]?.handle || 'someone'}`
+                        : `Liked by ${likerIds.length} people`}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-white/75 shrink-0">
+                    {showLikers ? 'Hide' : 'View'}
+                  </span>
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={clearing}
-                onClick={() => void handleClearOwnNote()}
-                className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/35 text-xs font-bold text-rose-100 flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {clearing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
+
+                {showLikers && (
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 pt-1 border-t border-white/10">
+                    {likerIds.map((lid) => {
+                      const lu = usersById[lid];
+                      return (
+                        <button
+                          key={lid}
+                          type="button"
+                          onClick={() => {
+                            if (onViewProfile && lu) {
+                              onClose();
+                              onViewProfile(lu.id);
+                            }
+                          }}
+                          className="w-full flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-white/10 text-left transition-colors"
+                        >
+                          <img
+                            src={lu?.avatar_url || getUserAvatarFallback(lu?.handle || 'u')}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-7 h-7 rounded-full object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                              <span className="truncate">{lu?.display_name || 'User'}</span>
+                              <VerificationBadge tier={getUserVerificationTier(lu)} size="xs" />
+                            </div>
+                            <div className="text-[10px] text-white/70 truncate">
+                              @{lu?.handle || 'user'}
+                            </div>
+                          </div>
+                          <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-                <span>Clear</span>
-              </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <div className={`text-[11px] opacity-80 flex items-center gap-1 font-mono-num ${theme.textClass}`}>
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>Expires in {formatNoteTimeLeft(note.expiresAt)}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {onEditOwnNote && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onEditOwnNote();
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-black/30 hover:bg-black/45 border border-white/20 text-xs font-bold text-white flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={clearing}
+                  onClick={() => void handleClearOwnNote()}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/35 text-xs font-bold text-rose-100 flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {clearing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Clear</span>
+                </button>
+              </div>
             </div>
           </div>
         ) : (
