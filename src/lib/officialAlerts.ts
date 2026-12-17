@@ -5,10 +5,21 @@ import { isOwnerAdminEmail } from './admin';
 export type OfficialAlertCategory = 'feature' | 'update' | 'announcement' | 'security';
 export type OfficialAlertActionTab = 'chats' | 'sparks' | 'explore' | 'profile';
 
+export interface OfficialAlertHighlight {
+  id: string;
+  title: string;
+  detail?: string;
+  actionTab?: OfficialAlertActionTab;
+}
+
 export interface OfficialAlertMeta {
   alertId: string;
   category: OfficialAlertCategory;
   title: string;
+  bannerUrl?: string;
+  highlights?: OfficialAlertHighlight[];
+  pollQuestion?: string;
+  pollOptions?: string[];
   actionTab?: OfficialAlertActionTab;
   ctaLabel?: string;
   sentAt: string;
@@ -24,11 +35,25 @@ export interface OfficialAlertRecord {
   category: OfficialAlertCategory;
   title: string;
   message: string;
+  bannerUrl?: string;
+  highlights?: OfficialAlertHighlight[];
+  pollQuestion?: string;
+  pollOptions?: string[];
   actionTab?: OfficialAlertActionTab;
   ctaLabel?: string;
   recipientCount: number;
   pushSentCount: number;
   createdAt: string;
+}
+
+export const ALERT_POLL_REACTION_PREFIX = '__alert_vote:';
+
+export function isAlertPollReactionKey(key: string): boolean {
+  return key.startsWith(ALERT_POLL_REACTION_PREFIX);
+}
+
+export function getAlertPollReactionKey(optionIndex: number): string {
+  return `${ALERT_POLL_REACTION_PREFIX}${optionIndex}`;
 }
 
 export interface OfficialAlertCategoryMeta {
@@ -82,35 +107,81 @@ export const OFFICIAL_ALERT_TEMPLATES: {
   category: OfficialAlertCategory;
   title: string;
   message: string;
+  highlights?: OfficialAlertHighlight[];
+  pollQuestion?: string;
+  pollOptions?: string[];
   actionTab?: OfficialAlertActionTab;
   ctaLabel?: string;
 }[] = [
   {
     id: 'tpl_notes',
     category: 'feature',
-    title: 'Explore 24h Notes & Floating Profile Notes',
+    title: '24h Music Notes & Floating Profile Vibes are here',
     message:
-      'Share quick 24-hour thoughts with music in Explore or float a Note directly above your profile photo just like Instagram.',
+      'Express yourself in **Explore** and directly above your profile photo:\n- **Double-tap any Note** to send a quick heart\n- Attach your favorite **iTunes preview track**\n- Tap a friend\'s bubble to reply straight into chat',
+    highlights: [
+      {
+        id: 'hl_note_heart',
+        title: 'Heart & Likers List on Notes',
+        detail: 'Double-tap a Note card or tap the heart icon, and see who liked yours.',
+        actionTab: 'explore',
+      },
+      {
+        id: 'hl_note_music',
+        title: 'Song Clips Included',
+        detail: 'Search any track while posting a Note so friends hear your mood.',
+        actionTab: 'profile',
+      },
+    ],
+    pollQuestion: 'Which update should we prioritize next?',
+    pollOptions: ['Video Sparks & Reels', 'Custom Chat Folders', 'Group Audio Hangouts'],
     actionTab: 'explore',
-    ctaLabel: 'Open Explore',
+    ctaLabel: 'Try 24h Notes in Explore',
   },
   {
     id: 'tpl_release',
     category: 'update',
-    title: 'GupShup v2.6 Performance & Audio Upgrade',
+    title: 'Disappearing Messages & Smarter Blinks Upgrade',
     message:
-      'We upgraded voice calls, chat streak shields, and offline message caching for faster sync on any network.',
+      'Keep private chats effortless with **Disappearing Messages** (`24h`, `7d`, or `90d`) plus Instagram-style **Blinks**:\n- Live **Seen By & Likes** list with search\n- **One-tap emoji reactions** right inside the Blink viewer\n- Tap any Blink or Note reply in chat to jump back to it',
+    highlights: [
+      {
+        id: 'hl_timer',
+        title: 'Set a Chat Auto-Delete Timer',
+        detail: 'Open Chat Details or Chat Settings to pick 24 hours, 7 days, or 90 days.',
+        actionTab: 'chats',
+      },
+      {
+        id: 'hl_blinks',
+        title: 'Check Who Liked Your Blink',
+        detail: 'Open your active Blink and swipe up on Views to see likers first.',
+      },
+    ],
     actionTab: 'chats',
-    ctaLabel: 'View Chats',
+    ctaLabel: 'Open Chats',
   },
   {
     id: 'tpl_security',
     category: 'security',
-    title: 'Protect Your Chats with Secret Vault PIN',
+    title: 'Lock Sensitive Chats Inside Your Secret Vault',
     message:
-      'Long-press or open Chat Details on any conversation to lock it inside your private Secret Vault with custom PIN protection.',
+      'Your privacy stays in your control with **Secret Vault** & **Private Account** protections:\n- Hide locked conversations behind a custom PIN\n- Restrict Blinks, Notes & Sparks to approved followers only\n- Remove followers anytime from your Profile list',
+    highlights: [
+      {
+        id: 'hl_vault',
+        title: 'How to Lock Any Chat',
+        detail: 'Open Chat Details and tap Lock to move that thread into your Secret Vault.',
+        actionTab: 'chats',
+      },
+      {
+        id: 'hl_privacy',
+        title: 'Manage Account Privacy',
+        detail: 'Switch to a Private Account or review blocked & restricted users in Settings.',
+        actionTab: 'profile',
+      },
+    ],
     actionTab: 'profile',
-    ctaLabel: 'Review Privacy',
+    ctaLabel: 'Review Privacy Controls',
   },
 ];
 
@@ -205,6 +276,45 @@ export function parseOfficialAlertNotification(
   }
 }
 
+export function normalizeOfficialHighlights(raw: unknown): OfficialAlertHighlight[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OfficialAlertHighlight[] = [];
+  for (let i = 0; i < raw.length && out.length < 4; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 72) : '';
+    if (!title) continue;
+    const detail = typeof obj.detail === 'string' ? obj.detail.trim().slice(0, 180) : undefined;
+    const rawTab = obj.actionTab as OfficialAlertActionTab;
+    const actionTab: OfficialAlertActionTab | undefined =
+      rawTab === 'chats' || rawTab === 'sparks' || rawTab === 'explore' || rawTab === 'profile'
+        ? rawTab
+        : undefined;
+    out.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 40) : `hl_${i}`,
+      title,
+      ...(detail ? { detail } : {}),
+      ...(actionTab ? { actionTab } : {}),
+    });
+  }
+  return out;
+}
+
+export function normalizeOfficialPollOptions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, 48);
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
+    }
+    if (out.length >= 4) break;
+  }
+  return out.length >= 2 ? out : [];
+}
+
 export function getOfficialAlertMeta(
   mediaMeta?: Record<string, any> | null
 ): OfficialAlertMeta | null {
@@ -223,11 +333,24 @@ export function getOfficialAlertMeta(
     rawTab === 'chats' || rawTab === 'sparks' || rawTab === 'explore' || rawTab === 'profile'
       ? rawTab
       : undefined;
+  const bannerUrl =
+    typeof raw.bannerUrl === 'string' && /^https?:\/\//i.test(raw.bannerUrl.trim())
+      ? raw.bannerUrl.trim().slice(0, 500)
+      : undefined;
+  const highlights = normalizeOfficialHighlights(raw.highlights);
+  const pollOptions = normalizeOfficialPollOptions(raw.pollOptions);
+  const pollQuestion =
+    pollOptions.length >= 2 && typeof raw.pollQuestion === 'string' && raw.pollQuestion.trim()
+      ? raw.pollQuestion.trim().slice(0, 120)
+      : undefined;
 
   return {
     alertId: typeof raw.alertId === 'string' ? raw.alertId : '',
     category,
     title,
+    ...(bannerUrl ? { bannerUrl } : {}),
+    ...(highlights.length > 0 ? { highlights } : {}),
+    ...(pollQuestion && pollOptions.length >= 2 ? { pollQuestion, pollOptions } : {}),
     actionTab,
     ctaLabel: typeof raw.ctaLabel === 'string' && raw.ctaLabel.trim() ? raw.ctaLabel.trim() : undefined,
     sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : new Date().toISOString(),

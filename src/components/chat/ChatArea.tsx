@@ -148,6 +148,7 @@ export function ChatArea({
     revealHiddenMessage,
     markViewOnceViewed,
     votePoll,
+    voteOfficialAlertPoll,
     respondToChatEvent,
     updateGameMove,
     startInChatGame,
@@ -1221,6 +1222,7 @@ export function ChatArea({
                       }
                     }}
                     onVotePoll={(m, optId) => votePoll(m, optId)}
+                    onVoteOfficialPoll={(m, optIdx) => void voteOfficialAlertPoll(m, optIdx)}
                     onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
                     onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
                     onOpenSpark={onOpenSpark}

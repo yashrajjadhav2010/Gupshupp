@@ -92,8 +92,13 @@ import {
 } from '../components/common/VerificationBadge';
 import {
   encodeOfficialAlertNotification,
+  getAlertPollReactionKey,
+  isAlertPollReactionKey,
+  normalizeOfficialHighlights,
+  normalizeOfficialPollOptions,
   OfficialAlertActionTab,
   OfficialAlertCategory,
+  OfficialAlertHighlight,
   OfficialAlertRecord,
 } from '../lib/officialAlerts';
 import {
@@ -277,6 +282,7 @@ interface AppContextValue {
   revealHiddenMessage: (message: Message) => Promise<void>;
   markViewOnceViewed: (message: Message) => Promise<void>;
   votePoll: (message: Message, optionId: string) => Promise<void>;
+  voteOfficialAlertPoll: (message: Message, optionIndex: number) => Promise<void>;
   respondToChatEvent: (message: Message, status: EventRsvpStatus) => Promise<void>;
   updateGameMove: (message: Message, nextGameData: GameData) => Promise<void>;
   startInChatGame: (
@@ -483,6 +489,10 @@ interface AppContextValue {
     category: OfficialAlertCategory;
     title: string;
     message: string;
+    bannerUrl?: string;
+    highlights?: OfficialAlertHighlight[];
+    pollQuestion?: string;
+    pollOptions?: string[];
     actionTab?: OfficialAlertActionTab;
     ctaLabel?: string;
     sendPush?: boolean;
@@ -2945,6 +2955,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
       if (!isPreviewMode) {
         await supabase.from('messages').update({ poll_data: updatedPoll }).eq('id', message.id);
+      }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const voteOfficialAlertPoll = useCallback(
+    async (message: Message, optionIndex: number) => {
+      if (!authUserId || optionIndex < 0) return;
+      const targetKey = getAlertPollReactionKey(optionIndex);
+      const reactions = { ...(message.reactions || {}) };
+      const alreadyOnTarget = (reactions[targetKey] || []).includes(authUserId);
+
+      for (const key of Object.keys(reactions)) {
+        if (!isAlertPollReactionKey(key)) continue;
+        const filtered = (reactions[key] || []).filter((id) => id !== authUserId);
+        if (filtered.length === 0) delete reactions[key];
+        else reactions[key] = filtered;
+      }
+
+      if (!alreadyOnTarget) {
+        reactions[targetKey] = [...(reactions[targetKey] || []), authUserId];
+      }
+
+      setMessagesByChat((prev) => ({
+        ...prev,
+        [message.chat_id]: (prev[message.chat_id] || []).map((m) =>
+          m.id === message.id ? { ...m, reactions } : m
+        ),
+      }));
+      if (!isPreviewMode) {
+        await supabase.from('messages').update({ reactions }).eq('id', message.id);
       }
     },
     [authUserId, isPreviewMode]
@@ -6340,6 +6381,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       category: OfficialAlertCategory;
       title: string;
       message: string;
+      bannerUrl?: string;
+      highlights?: OfficialAlertHighlight[];
+      pollQuestion?: string;
+      pollOptions?: string[];
       actionTab?: OfficialAlertActionTab;
       ctaLabel?: string;
       sendPush?: boolean;
@@ -6357,6 +6402,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cleanTitle = payload.title.trim().slice(0, 100);
       const cleanMessage = payload.message.trim().slice(0, 1000);
       const cleanCta = payload.ctaLabel?.trim().slice(0, 36) || undefined;
+      const cleanBanner =
+        typeof payload.bannerUrl === 'string' && /^https?:\/\//i.test(payload.bannerUrl.trim())
+          ? payload.bannerUrl.trim().slice(0, 500)
+          : undefined;
+      const cleanHighlights = normalizeOfficialHighlights(payload.highlights);
+      const cleanPollOptions = normalizeOfficialPollOptions(payload.pollOptions);
+      const cleanPollQuestion =
+        cleanPollOptions.length >= 2 && payload.pollQuestion?.trim()
+          ? payload.pollQuestion.trim().slice(0, 120)
+          : undefined;
       if (!cleanTitle || !cleanMessage) {
         return { ok: false, error: 'Headline and message are required.' };
       }
@@ -6382,6 +6437,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             category: payload.category,
             title: cleanTitle,
             message: cleanMessage,
+            ...(cleanBanner ? { bannerUrl: cleanBanner } : {}),
+            ...(cleanHighlights.length > 0 ? { highlights: cleanHighlights } : {}),
+            ...(cleanPollQuestion && cleanPollOptions.length >= 2
+              ? { pollQuestion: cleanPollQuestion, pollOptions: cleanPollOptions }
+              : {}),
             actionTab: payload.actionTab,
             ctaLabel: cleanCta,
             sendPush: payload.sendPush !== false,
@@ -6413,6 +6473,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             alertId,
             category: payload.category,
             title: cleanTitle,
+            ...(cleanBanner ? { bannerUrl: cleanBanner } : {}),
+            ...(cleanHighlights.length > 0 ? { highlights: cleanHighlights } : {}),
+            ...(cleanPollQuestion && cleanPollOptions.length >= 2
+              ? { pollQuestion: cleanPollQuestion, pollOptions: cleanPollOptions }
+              : {}),
             ...(payload.actionTab ? { actionTab: payload.actionTab } : {}),
             ...(cleanCta ? { ctaLabel: cleanCta } : {}),
             sentAt: nowIso,
@@ -6633,6 +6698,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         revealHiddenMessage,
         markViewOnceViewed,
         votePoll,
+        voteOfficialAlertPoll,
         respondToChatEvent,
         updateGameMove,
         startInChatGame,

@@ -369,7 +369,7 @@ export function NotificationsModal({
                         </p>
                         {officialItem.body && (
                           <p className="text-xs text-zinc-300 mt-0.5 line-clamp-2 break-words">
-                            {officialItem.body}
+                            {officialItem.body.replace(/[*`]/g, '')}
                           </p>
                         )}
                         <div className="text-[10px] text-zinc-500 mt-1 font-mono-num">

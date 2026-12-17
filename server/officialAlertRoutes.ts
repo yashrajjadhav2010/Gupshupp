@@ -9,6 +9,13 @@ import { sendPushToUsers } from './pushRoutes.ts';
 export type ServerOfficialAlertCategory = 'feature' | 'update' | 'announcement' | 'security';
 export type ServerOfficialAlertTab = 'chats' | 'sparks' | 'explore' | 'profile';
 
+export interface ServerOfficialAlertHighlight {
+  id: string;
+  title: string;
+  detail?: string;
+  actionTab?: ServerOfficialAlertTab;
+}
+
 export interface ServerOfficialAlertRecord {
   id: string;
   senderId: string;
@@ -19,6 +26,10 @@ export interface ServerOfficialAlertRecord {
   category: ServerOfficialAlertCategory;
   title: string;
   message: string;
+  bannerUrl?: string;
+  highlights?: ServerOfficialAlertHighlight[];
+  pollQuestion?: string;
+  pollOptions?: string[];
   actionTab?: ServerOfficialAlertTab;
   ctaLabel?: string;
   recipientCount: number;
@@ -99,6 +110,49 @@ function getSupabaseConfig(): { url: string; apiKey: string; authBearer: string 
   };
 }
 
+function sanitizeHighlights(raw: unknown): ServerOfficialAlertHighlight[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ServerOfficialAlertHighlight[] = [];
+  for (let i = 0; i < raw.length && out.length < 4; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 72) : '';
+    if (!title) continue;
+    const detail = typeof obj.detail === 'string' ? obj.detail.trim().slice(0, 180) : undefined;
+    const rawTab = obj.actionTab as ServerOfficialAlertTab;
+    const actionTab = VALID_TABS.has(rawTab) ? rawTab : undefined;
+    out.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 40) : `hl_${i}`,
+      title,
+      ...(detail ? { detail } : {}),
+      ...(actionTab ? { actionTab } : {}),
+    });
+  }
+  return out;
+}
+
+function sanitizePollOptions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, 48);
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
+    }
+    if (out.length >= 4) break;
+  }
+  return out.length >= 2 ? out : [];
+}
+
+function sanitizeBannerUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return undefined;
+  return trimmed.slice(0, 500);
+}
+
 function normalizeRecord(raw: unknown): ServerOfficialAlertRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -114,6 +168,13 @@ function normalizeRecord(raw: unknown): ServerOfficialAlertRecord | null {
   const actionTab = VALID_TABS.has(r.actionTab as ServerOfficialAlertTab)
     ? (r.actionTab as ServerOfficialAlertTab)
     : undefined;
+  const bannerUrl = sanitizeBannerUrl(r.bannerUrl);
+  const highlights = sanitizeHighlights(r.highlights);
+  const pollOptions = sanitizePollOptions(r.pollOptions);
+  const pollQuestion =
+    pollOptions.length >= 2 && typeof r.pollQuestion === 'string' && r.pollQuestion.trim()
+      ? r.pollQuestion.trim().slice(0, 120)
+      : undefined;
 
   return {
     id,
@@ -125,6 +186,9 @@ function normalizeRecord(raw: unknown): ServerOfficialAlertRecord | null {
     category,
     title,
     message,
+    ...(bannerUrl ? { bannerUrl } : {}),
+    ...(highlights.length > 0 ? { highlights } : {}),
+    ...(pollQuestion && pollOptions.length >= 2 ? { pollQuestion, pollOptions } : {}),
     ...(actionTab ? { actionTab } : {}),
     ...(typeof r.ctaLabel === 'string' && r.ctaLabel.trim()
       ? { ctaLabel: r.ctaLabel.trim().slice(0, 36) }
@@ -294,6 +358,13 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         typeof body.ctaLabel === 'string' && body.ctaLabel.trim()
           ? body.ctaLabel.trim().slice(0, 36)
           : undefined;
+      const bannerUrl = sanitizeBannerUrl(body.bannerUrl);
+      const highlights = sanitizeHighlights(body.highlights);
+      const pollOptions = sanitizePollOptions(body.pollOptions);
+      const pollQuestion =
+        pollOptions.length >= 2 && typeof body.pollQuestion === 'string' && body.pollQuestion.trim()
+          ? body.pollQuestion.trim().slice(0, 120)
+          : undefined;
       const sendPush = body.sendPush !== false;
 
       if (!actorUserId || !title || !message) {
@@ -309,6 +380,9 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         alertId,
         category,
         title,
+        ...(bannerUrl ? { bannerUrl } : {}),
+        ...(highlights.length > 0 ? { highlights } : {}),
+        ...(pollQuestion && pollOptions.length >= 2 ? { pollQuestion, pollOptions } : {}),
         ...(actionTab ? { actionTab } : {}),
         ...(ctaLabel ? { ctaLabel } : {}),
         sentAt: nowIso,
@@ -372,6 +446,9 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
           category,
           title,
           message,
+          ...(bannerUrl ? { bannerUrl } : {}),
+          ...(highlights.length > 0 ? { highlights } : {}),
+          ...(pollQuestion && pollOptions.length >= 2 ? { pollQuestion, pollOptions } : {}),
           ...(actionTab ? { actionTab } : {}),
           ...(ctaLabel ? { ctaLabel } : {}),
           recipientCount: previewRecipients.length,
@@ -642,6 +719,9 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         category,
         title,
         message,
+        ...(bannerUrl ? { bannerUrl } : {}),
+        ...(highlights.length > 0 ? { highlights } : {}),
+        ...(pollQuestion && pollOptions.length >= 2 ? { pollQuestion, pollOptions } : {}),
         ...(actionTab ? { actionTab } : {}),
         ...(ctaLabel ? { ctaLabel } : {}),
         recipientCount: recipients.length,

@@ -49,11 +49,12 @@ import { YouTubeLookupResult } from '../../lib/musicJam';
 import { getSparkTheme, isStructuredSparkUrl, parseSparkContent } from '../../lib/sparkContent';
 import { extractFirstHttpUrl, splitTextWithUrls } from '../../services/linkPreviewService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
-import { OFFICIAL_ALERT_CATEGORIES, getOfficialAlertMeta } from '../../lib/officialAlerts';
+import { getOfficialAlertMeta, isAlertPollReactionKey } from '../../lib/officialAlerts';
 import { NOTE_THEMES } from '../../lib/constants';
 import { parseMentionChatCard } from '../../lib/mentions';
 import { MentionText } from '../common/MentionAutocomplete';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { OfficialAlertCard } from './OfficialAlertCard';
 import {
   formatDisappearingRemaining,
   getMessageDisappearingExpiresAt,
@@ -84,6 +85,7 @@ interface MessageBubbleProps {
   onRevealHidden: (msg: Message) => void;
   onOpenViewOnce: (msg: Message) => void;
   onVotePoll: (msg: Message, optionId: string) => void;
+  onVoteOfficialPoll?: (msg: Message, optionIndex: number) => void;
   onRespondEvent?: (msg: Message, status: EventRsvpStatus) => void;
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
@@ -274,6 +276,7 @@ export function MessageBubble({
   onRevealHidden,
   onOpenViewOnce,
   onVotePoll,
+  onVoteOfficialPoll,
   onRespondEvent,
   onOpenGameArena,
   onOpenSpark,
@@ -304,7 +307,7 @@ export function MessageBubble({
   const alreadyViewedOnce = message.is_view_once && message.viewed_by?.includes(currentUserId);
 
   const reactionEntries = Object.entries(message.reactions || {}).filter(
-    ([, users]) => users && users.length > 0
+    ([key, users]) => !isAlertPollReactionKey(key) && users && users.length > 0
   );
   const reactionEffect = message.is_deleted
     ? { kind: 'none' as const, emoji: '' }
@@ -462,7 +465,9 @@ export function MessageBubble({
       ? parseMentionChatCard(message.media_meta)
       : null;
   const isStandaloneRichCard =
-    Boolean(jamInvite || amaBox) && !message.reply_to_preview && !isPendingScheduled;
+    Boolean(jamInvite || amaBox || officialAlert) &&
+    !message.reply_to_preview &&
+    !isPendingScheduled;
 
   return (
     <div
@@ -1109,44 +1114,27 @@ export function MessageBubble({
               })()
             ) : officialAlert ? (
               (() => {
-                const cat = OFFICIAL_ALERT_CATEGORIES[officialAlert.category];
                 const prefix = `${officialAlert.title}\n\n`;
                 const bodyText = message.text.startsWith(prefix)
                   ? message.text.slice(prefix.length)
                   : message.text;
                 return (
-                  <div className="space-y-2 min-w-[210px] sm:min-w-[250px]">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                      <span className={`w-1.5 h-1.5 rounded-full ${cat.dotClass}`} />
-                      <span className={cat.accentText}>{cat.kicker}</span>
-                      <span className="text-zinc-400 font-medium normal-case tracking-normal">
-                        · Official GupShup Update
-                      </span>
-                    </div>
-                    <div className="text-sm font-extrabold text-white leading-snug">
-                      {officialAlert.title}
-                    </div>
-                    {bodyText && (
-                      <div className="text-xs sm:text-[13px] text-zinc-100/90 leading-relaxed whitespace-pre-wrap">
-                        <HighlightedMessageText text={bodyText} query={searchHighlight} />
-                      </div>
-                    )}
-                    {officialAlert.actionTab && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onNavigateTab?.(officialAlert.actionTab!);
-                          }}
-                          className="min-h-[38px] w-full px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
-                        >
-                          <span>{officialAlert.ctaLabel || 'Open Section'}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <OfficialAlertCard
+                    alert={officialAlert}
+                    bodyText={bodyText}
+                    reactions={message.reactions}
+                    currentUserId={currentUserId}
+                    searchHighlight={searchHighlight}
+                    onNavigateTab={onNavigateTab}
+                    onToggleReaction={(emoji) => onToggleReaction(message, emoji)}
+                    onVotePollOption={(idx) => onVoteOfficialPoll?.(message, idx)}
+                    onOpenComments={
+                      isBroadcastChannel && !message.is_deleted && onOpenComments
+                        ? () => onOpenComments(message)
+                        : undefined
+                    }
+                    commentCount={commentCount}
+                  />
                 );
               })()
             ) : (
@@ -1291,7 +1279,7 @@ export function MessageBubble({
         )}
 
         {/* Broadcast Channel Post Comments Trigger */}
-        {isBroadcastChannel && !message.is_deleted && onOpenComments && (
+        {isBroadcastChannel && !message.is_deleted && !officialAlert && onOpenComments && (
           <button
             type="button"
             onClick={() => onOpenComments(message)}
