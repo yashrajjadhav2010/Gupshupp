@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AtSign, Loader2, Music2, Sparkles, Trash2, X } from 'lucide-react';
+import { AtSign, Loader2, Music2, Pause, Play, Sparkles, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { NOTE_THEMES } from '../../lib/constants';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getActiveNote, MAX_NOTE_CHARS, NOTE_QUICK_PROMPTS } from '../../lib/notes';
-import { getUserAvatarFallback } from '../../services/avatarService';
+import { getTrackAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { MusicTrack, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
 import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
@@ -16,6 +17,7 @@ interface NoteComposerModalProps {
 
 export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
   const { currentUser, publishNote, clearNote } = useApp();
+  const { currentTrack, isPlaying, activeContextId, togglePlay, pause } = useMusicPlayer();
   const [noteText, setNoteText] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
   const [themeId, setThemeId] = useState(NOTE_THEMES[0].id);
@@ -29,13 +31,17 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
   const activeExistingNote = getActiveNote(currentUser);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setMusicPickerOpen(false);
+      return;
+    }
     const existing = getActiveNote(currentUser);
     const initialText = existing?.text || '';
     setNoteText(initialText);
     setCursorPos(initialText.length);
     setThemeId(existing?.themeId || NOTE_THEMES[0].id);
     setMusicTrack(existing?.musicTrack || null);
+    setMusicPickerOpen(false);
     setErrorMsg(null);
     setSaving(false);
     setClearing(false);
@@ -85,6 +91,24 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
     });
   };
 
+  const composerTrackCtx = `note_composer_${musicTrack?.id || 'none'}`;
+  const isAttachedPreviewPlaying =
+    Boolean(musicTrack) &&
+    isPlaying &&
+    currentTrack?.id === musicTrack?.id &&
+    (!activeContextId || activeContextId === composerTrackCtx);
+
+  const handleCloseComposer = () => {
+    if (
+      isPlaying &&
+      (activeContextId?.startsWith('note_composer_') || activeContextId?.startsWith('picker_modal_'))
+    ) {
+      pause();
+    }
+    setMusicPickerOpen(false);
+    onClose();
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
@@ -96,7 +120,7 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
         themeId,
         musicTrack,
       });
-      onClose();
+      handleCloseComposer();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Could not publish your Note. Please try again.'
@@ -112,7 +136,7 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
     setErrorMsg(null);
     try {
       await clearNote();
-      onClose();
+      handleCloseComposer();
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Could not clear your Note. Please try again.'
@@ -125,8 +149,8 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
   return (
     <>
       <div
-        onClick={onClose}
-        className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+        onClick={handleCloseComposer}
+        className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
       >
         <form
           onClick={(e) => e.stopPropagation()}
@@ -141,12 +165,12 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
                 <span>{activeExistingNote ? 'Update Your 24h Note' : 'Drop a 24h Note'}</span>
               </h3>
               <p className="text-[11px] text-zinc-400 mt-0.5">
-                Visible to friends for 24 hours across Chats, Explore &amp; Profile.
+                Visible to friends for 24 hours across Explore &amp; Profile.
               </p>
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseComposer}
               aria-label="Close note composer"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
             >
@@ -270,28 +294,64 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
           </div>
 
           {/* Attach Music */}
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setMusicPickerOpen(true)}
-              className="flex-1 min-h-[42px] py-2.5 px-3 rounded-xl bg-[#0c0e14] hover:bg-white/5 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <Music2 className="w-4 h-4 text-fuchsia-400 shrink-0" />
-              <span className="truncate">
-                {musicTrack ? `${musicTrack.title} · ${musicTrack.artist}` : 'Attach Song Preview'}
-              </span>
-            </button>
-            {musicTrack && (
+          {musicTrack ? (
+            <div className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#0c0e14] border border-fuchsia-500/30">
+              <div className="relative w-10 h-10 rounded-xl overflow-hidden shrink-0 bg-zinc-900 border border-white/10">
+                <img
+                  src={musicTrack.artworkUrl || getTrackAvatarFallback(musicTrack.title)}
+                  alt={musicTrack.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                {musicTrack.previewUrl && (
+                  <button
+                    type="button"
+                    onClick={() => togglePlay(musicTrack, composerTrackCtx)}
+                    aria-label={isAttachedPreviewPlaying ? 'Pause song preview' : 'Play song preview'}
+                    className="absolute inset-0 bg-black/45 hover:bg-black/60 flex items-center justify-center text-white transition-colors"
+                  >
+                    {isAttachedPreviewPlaying ? (
+                      <Pause className="w-4 h-4 fill-white" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-white ml-0.5" />
+                    )}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setMusicTrack(null)}
+                onClick={() => setMusicPickerOpen(true)}
+                className="flex-1 min-w-0 text-left group"
+              >
+                <div className="text-xs font-bold text-white truncate group-hover:text-fuchsia-300 transition-colors">
+                  {musicTrack.title}
+                </div>
+                <div className="text-[11px] text-zinc-400 truncate">
+                  {musicTrack.artist} · Tap to change
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAttachedPreviewPlaying) pause();
+                  setMusicTrack(null);
+                }}
                 aria-label="Remove attached song"
-                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white"
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMusicPickerOpen(true)}
+              className="w-full min-h-[42px] py-2.5 px-3 rounded-xl bg-[#0c0e14] hover:bg-white/5 border border-white/10 text-xs font-semibold text-zinc-200 flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Music2 className="w-4 h-4 text-fuchsia-400 shrink-0" />
+              <span>Attach Song Preview</span>
+            </button>
+          )}
 
           {errorMsg && (
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200">
@@ -332,6 +392,7 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
         onClose={() => setMusicPickerOpen(false)}
         onSelect={(t) => setMusicTrack(t)}
         selectedTrackId={musicTrack?.id}
+        zIndexClass="z-[110]"
       />
     </>
   );

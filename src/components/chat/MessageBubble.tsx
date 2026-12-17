@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Check,
   CheckCheck,
   Clock,
@@ -15,7 +16,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import { ChatAmaQuestion, ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
+import { AppTab, ChatAmaQuestion, ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import {
   getAvatarReactionMood,
@@ -44,6 +45,7 @@ import { YouTubeLookupResult } from '../../lib/musicJam';
 import { getSparkTheme, isStructuredSparkUrl, parseSparkContent } from '../../lib/sparkContent';
 import { extractFirstHttpUrl, splitTextWithUrls } from '../../services/linkPreviewService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { OFFICIAL_ALERT_CATEGORIES, getOfficialAlertMeta } from '../../lib/officialAlerts';
 import { LinkPreviewCard } from './LinkPreviewCard';
 
 interface MessageBubbleProps {
@@ -74,6 +76,7 @@ interface MessageBubbleProps {
   onRespondEvent?: (msg: Message, status: EventRsvpStatus) => void;
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
+  onNavigateTab?: (tab: AppTab) => void;
   onViewProfile?: (userId: string) => void;
   activeJamTrackVideoId?: string | null;
   isJamActive?: boolean;
@@ -261,6 +264,7 @@ export function MessageBubble({
   onRespondEvent,
   onOpenGameArena,
   onOpenSpark,
+  onNavigateTab,
   onViewProfile,
   activeJamTrackVideoId,
   isJamActive = false,
@@ -433,6 +437,10 @@ export function MessageBubble({
   const amaBox =
     !message.is_deleted && !message.is_view_once && isRevealed
       ? parseChatAmaBox(message.media_meta)
+      : null;
+  const officialAlert =
+    !message.is_deleted && !message.is_view_once && isRevealed
+      ? getOfficialAlertMeta(message.media_meta)
       : null;
   const isStandaloneRichCard =
     Boolean(jamInvite || amaBox) && !message.reply_to_preview && !isPendingScheduled;
@@ -798,6 +806,48 @@ export function MessageBubble({
                 }
                 onAnswerToBlink={(q) => onAnswerChatAmaToBlink?.(message, q)}
               />
+            ) : officialAlert ? (
+              (() => {
+                const cat = OFFICIAL_ALERT_CATEGORIES[officialAlert.category];
+                const prefix = `${officialAlert.title}\n\n`;
+                const bodyText = message.text.startsWith(prefix)
+                  ? message.text.slice(prefix.length)
+                  : message.text;
+                return (
+                  <div className="space-y-2 min-w-[210px] sm:min-w-[250px]">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+                      <span className={`w-1.5 h-1.5 rounded-full ${cat.dotClass}`} />
+                      <span className={cat.accentText}>{cat.kicker}</span>
+                      <span className="text-zinc-400 font-medium normal-case tracking-normal">
+                        · Official GupShup Update
+                      </span>
+                    </div>
+                    <div className="text-sm font-extrabold text-white leading-snug">
+                      {officialAlert.title}
+                    </div>
+                    {bodyText && (
+                      <div className="text-xs sm:text-[13px] text-zinc-100/90 leading-relaxed whitespace-pre-wrap">
+                        <HighlightedMessageText text={bodyText} query={searchHighlight} />
+                      </div>
+                    )}
+                    {officialAlert.actionTab && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onNavigateTab?.(officialAlert.actionTab!);
+                          }}
+                          className="min-h-[38px] w-full px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                        >
+                          <span>{officialAlert.ctaLabel || 'Open Section'}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
             ) : (
               <div>
                 <span>

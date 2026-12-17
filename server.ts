@@ -8,6 +8,7 @@ import { attachCallSignaling } from './server/callSignaling.ts';
 import { attachInviteRoutes } from './server/inviteRoutes.ts';
 import { attachLinkPreviewRoutes } from './server/linkPreviewRoutes.ts';
 import { attachMusicJamSync } from './server/musicJamSync.ts';
+import { attachOfficialAlertRoutes } from './server/officialAlertRoutes.ts';
 import { attachPushRoutes } from './server/pushRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachYouTubeRoutes } from './server/youtubeRoutes.ts';
@@ -27,6 +28,7 @@ async function startServer(): Promise<void> {
   attachYouTubeRoutes(app);
   attachReportRoutes(app, io);
   attachInviteRoutes(app, io);
+  attachOfficialAlertRoutes(app, io);
   attachLinkPreviewRoutes(app);
 
   const isProduction = process.env.NODE_ENV === 'production';

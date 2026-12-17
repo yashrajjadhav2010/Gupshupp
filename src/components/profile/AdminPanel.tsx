@@ -48,6 +48,8 @@ import {
   VerificationTier,
 } from '../common/VerificationBadge';
 
+import { OfficialAlertComposer } from '../modals/OfficialAlertComposer';
+
 interface AdminPanelProps {
   isOpen: boolean;
   onClose: () => void;
@@ -67,7 +69,7 @@ type UserFilter =
   | 'pending'
   | 'private';
 type UserSort = 'last_active' | 'newest' | 'sparks' | 'messages' | 'name';
-type AdminSection = 'overview' | 'users' | 'channels' | 'reports';
+type AdminSection = 'overview' | 'users' | 'channels' | 'alerts' | 'reports';
 
 interface GroupChannelSnapshot {
   id: string;
@@ -825,6 +827,10 @@ export function AdminPanel({
       title: 'Official Channels & Groups',
       subtitle: `${officialChannelsCount} official main channels across ${overview.groupChats} group chats`,
     },
+    alerts: {
+      title: 'Official Updates & Alert Broadcasts',
+      subtitle: `Deliver verified announcements, release notes & alerts to all ${overview.totalUsers} users`,
+    },
     reports: {
       title: 'Moderation & Safety Queue',
       subtitle: `${openReportsCount} open report${openReportsCount === 1 ? '' : 's'} · ${reports.length} total logged`,
@@ -852,6 +858,12 @@ export function AdminPanel({
       shortLabel: 'Channels',
       icon: Radio,
       count: overview.groupChats,
+    },
+    {
+      id: 'alerts',
+      label: 'Official Alerts',
+      shortLabel: 'Alerts',
+      icon: Megaphone,
     },
     {
       id: 'reports',
@@ -2027,6 +2039,18 @@ export function AdminPanel({
                   </>
                 )}
               </>
+            )}
+
+            {activeSection === 'alerts' && (
+              <section className="space-y-4">
+                <OfficialAlertComposer
+                  mode="admin"
+                  authenticatedEmail={authenticatedEmail}
+                  onSent={() => {
+                    void refreshWorkspaceData();
+                  }}
+                />
+              </section>
             )}
 
             {activeSection === 'reports' && (

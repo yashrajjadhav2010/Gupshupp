@@ -78,8 +78,15 @@ import {
   isChatBroadcastMode,
   OFFICIAL_BADGE_MARKER,
   OFFICIAL_CHAT_KEY,
+  OFFICIAL_UPDATES_THREAD_KEY,
   VerificationTier,
 } from '../components/common/VerificationBadge';
+import {
+  encodeOfficialAlertNotification,
+  OfficialAlertActionTab,
+  OfficialAlertCategory,
+  OfficialAlertRecord,
+} from '../lib/officialAlerts';
 import {
   buildInvitePreviewFromChat,
   extractInviteCodeFromInput,
@@ -452,6 +459,21 @@ interface AppContextValue {
     requesterId: string,
     action: 'approve' | 'decline'
   ) => Promise<boolean>;
+  sendOfficialAlertBroadcast: (payload: {
+    senderUserId?: string;
+    category: OfficialAlertCategory;
+    title: string;
+    message: string;
+    actionTab?: OfficialAlertActionTab;
+    ctaLabel?: string;
+    sendPush?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    recipientCount?: number;
+    pushSentCount?: number;
+    alert?: OfficialAlertRecord;
+    error?: string;
+  }>;
   refreshWorkspaceData: () => Promise<void>;
 }
 
@@ -5750,6 +5772,268 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authUserId, fetchAllInitialData, flushOfflineOutbox, isPreviewMode, loadChatMessages]);
 
+  // Real-time Socket.IO official alert delivery listener (from CallContext 'gupshup:official-alert')
+  useEffect(() => {
+    if (!authUserId) return;
+    const onOfficialAlert = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          alert?: OfficialAlertRecord;
+          senderId?: string;
+          previewText?: string;
+        }>
+      ).detail;
+      if (!detail || !detail.alert) return;
+
+      if (!isPreviewMode && isSupabaseConfigured) {
+        void (async () => {
+          await fetchAllInitialData(authUserId);
+          if (activeChatIdRef.current) {
+            await loadChatMessages(activeChatIdRef.current, false);
+          }
+        })();
+      }
+
+      if (detail.senderId !== authUserId && detail.alert.actorUserId !== authUserId) {
+        playReceiveChime(soundEnabledRef.current);
+        const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
+        showBrowserNotification(
+          `${detail.alert.senderName || 'GupShup'} · Official`,
+          detail.previewText || detail.alert.title,
+          masked
+        );
+      }
+    };
+
+    window.addEventListener('gupshup:official-alert', onOfficialAlert);
+    return () => window.removeEventListener('gupshup:official-alert', onOfficialAlert);
+  }, [authUserId, fetchAllInitialData, isPreviewMode, loadChatMessages]);
+
+  const sendOfficialAlertBroadcast = useCallback(
+    async (payload: {
+      senderUserId?: string;
+      category: OfficialAlertCategory;
+      title: string;
+      message: string;
+      actionTab?: OfficialAlertActionTab;
+      ctaLabel?: string;
+      sendPush?: boolean;
+    }): Promise<{
+      ok: boolean;
+      recipientCount?: number;
+      pushSentCount?: number;
+      alert?: OfficialAlertRecord;
+      error?: string;
+    }> => {
+      const actor = currentUserRef.current;
+      if (!actor) {
+        return { ok: false, error: 'You must be signed in to send an official alert.' };
+      }
+      const cleanTitle = payload.title.trim().slice(0, 100);
+      const cleanMessage = payload.message.trim().slice(0, 1000);
+      const cleanCta = payload.ctaLabel?.trim().slice(0, 36) || undefined;
+      if (!cleanTitle || !cleanMessage) {
+        return { ok: false, error: 'Headline and message are required.' };
+      }
+
+      const senderUser =
+        (payload.senderUserId && users.find((u) => u.id === payload.senderUserId)) || actor;
+
+      try {
+        const previewRecipients = isPreviewMode
+          ? users.filter((u) => u.id !== senderUser.id).map((u) => u.id)
+          : undefined;
+
+        const res = await fetch('/api/official-alerts/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorUserId: actor.id,
+            actorEmail: authenticatedEmailRef.current || actor.email || undefined,
+            senderUserId: senderUser.id,
+            senderHandle: senderUser.handle,
+            senderName: senderUser.display_name,
+            senderAvatar: senderUser.avatar_url || '',
+            category: payload.category,
+            title: cleanTitle,
+            message: cleanMessage,
+            actionTab: payload.actionTab,
+            ctaLabel: cleanCta,
+            sendPush: payload.sendPush !== false,
+            ...(previewRecipients ? { previewRecipientIds: previewRecipients } : {}),
+          }),
+        });
+
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          alert?: OfficialAlertRecord;
+          recipientCount?: number;
+          pushSentCount?: number;
+          error?: string;
+        };
+
+        if (!res.ok || !data.ok) {
+          return {
+            ok: false,
+            error: data.error || `Failed to send official alert (${res.status}).`,
+          };
+        }
+
+        if (isPreviewMode) {
+          const nowIso = data.alert?.createdAt || new Date().toISOString();
+          const alertId = data.alert?.id || `alert_${Date.now()}`;
+          const previewText = `${cleanTitle}: ${cleanMessage}`.slice(0, 140);
+          const fullText = `${cleanTitle}\n\n${cleanMessage}`;
+          const officialAlertMeta = {
+            alertId,
+            category: payload.category,
+            title: cleanTitle,
+            ...(payload.actionTab ? { actionTab: payload.actionTab } : {}),
+            ...(cleanCta ? { ctaLabel: cleanCta } : {}),
+            sentAt: nowIso,
+          };
+
+          const targetIds = users.filter((u) => u.id !== senderUser.id).map((u) => u.id);
+          const nextChatMap = new Map<string, Chat>();
+          const newMsgByChat: Record<string, Message> = {};
+          const newNotifs: NotificationItem[] = [];
+
+          for (const recipientId of targetIds) {
+            const existing = chatsRef.current.find(
+              (c) =>
+                !c.is_group &&
+                c.participants.length === 2 &&
+                c.participants.includes(senderUser.id) &&
+                c.participants.includes(recipientId)
+            );
+            const chatId =
+              existing?.id || `chat_official_${senderUser.id}_${recipientId}`;
+            const updatedChat: Chat = existing
+              ? {
+                  ...existing,
+                  admins: Array.from(new Set([...(existing.admins || []), senderUser.id])),
+                  nicknames: {
+                    ...(existing.nicknames || {}),
+                    [OFFICIAL_CHAT_KEY]: GUPSHUP_CHAT_VALUE,
+                    [BROADCAST_CHAT_KEY]: '1',
+                    [OFFICIAL_UPDATES_THREAD_KEY]: '1',
+                  },
+                  deleted_by: (existing.deleted_by || []).filter((id) => id !== recipientId),
+                  unread_counts: {
+                    ...(existing.unread_counts || {}),
+                    [recipientId]: (existing.unread_counts?.[recipientId] || 0) + 1,
+                  },
+                  last_message_text: previewText,
+                  last_message_type: 'text',
+                  last_message_sender_id: senderUser.id,
+                  last_message_at: nowIso,
+                  updated_at: nowIso,
+                }
+              : {
+                  id: chatId,
+                  is_group: false,
+                  restrict_group_info: false,
+                  participants: [senderUser.id, recipientId],
+                  admins: [senderUser.id],
+                  nicknames: {
+                    [OFFICIAL_CHAT_KEY]: GUPSHUP_CHAT_VALUE,
+                    [BROADCAST_CHAT_KEY]: '1',
+                    [OFFICIAL_UPDATES_THREAD_KEY]: '1',
+                  },
+                  theme_id: 'live-nebula',
+                  pinned_by: [],
+                  locked_by: [],
+                  deleted_by: [],
+                  unread_counts: { [recipientId]: 1 },
+                  last_message_text: previewText,
+                  last_message_type: 'text',
+                  last_message_sender_id: senderUser.id,
+                  last_message_at: nowIso,
+                  created_at: nowIso,
+                  updated_at: nowIso,
+                };
+            nextChatMap.set(chatId, updatedChat);
+
+            newMsgByChat[chatId] = {
+              id: `msg_official_${alertId}_${recipientId}`,
+              chat_id: chatId,
+              sender_id: senderUser.id,
+              text: fullText,
+              type: 'text',
+              media_meta: { officialAlert: officialAlertMeta },
+              reactions: {},
+              is_hidden: false,
+              revealed_by: [],
+              is_view_once: false,
+              viewed_by: [],
+              is_edited: false,
+              is_deleted: false,
+              is_read: false,
+              seen_by: [],
+              is_delivered: true,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+
+            if (recipientId === actor.id) {
+              newNotifs.push({
+                id: `notif_official_${alertId}_${recipientId}`,
+                recipient_id: recipientId,
+                actor_id: senderUser.id,
+                type: 'official_alert',
+                entity_id: chatId,
+                message: encodeOfficialAlertNotification({
+                  alertId,
+                  category: payload.category,
+                  title: cleanTitle,
+                  body: cleanMessage.slice(0, 260),
+                  chatId,
+                  actionTab: payload.actionTab,
+                  ctaLabel: cleanCta,
+                }),
+                is_read: false,
+                created_at: nowIso,
+              });
+            }
+          }
+
+          setChats((prev) => {
+            const untouched = prev.filter((c) => !nextChatMap.has(c.id));
+            return [...Array.from(nextChatMap.values()), ...untouched].sort(
+              (a, b) =>
+                new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+            );
+          });
+          setMessagesByChat((prev) => {
+            const copy = { ...prev };
+            for (const [cid, msg] of Object.entries(newMsgByChat)) {
+              copy[cid] = [...(copy[cid] || []), msg];
+            }
+            return copy;
+          });
+          if (newNotifs.length > 0) {
+            setNotifications((prev) => [...newNotifs, ...prev]);
+          }
+        } else {
+          await refreshWorkspaceData();
+        }
+
+        return {
+          ok: true,
+          recipientCount: data.recipientCount ?? 0,
+          pushSentCount: data.pushSentCount ?? 0,
+          alert: data.alert,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Unable to send official alert.',
+        };
+      }
+    },
+    [isPreviewMode, refreshWorkspaceData, users]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -5910,6 +6194,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         requestOrJoinGroupByInvite,
         fetchGroupJoinRequests,
         resolveGroupJoinRequest,
+        sendOfficialAlertBroadcast,
         refreshWorkspaceData,
       }}
     >

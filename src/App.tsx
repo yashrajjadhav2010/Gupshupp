@@ -27,6 +27,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { SplashScreen } from './components/layout/SplashScreen';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
+import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
 import { AdminPanel } from './components/profile/AdminPanel';
 import { EditProfileModal } from './components/profile/EditProfileModal';
 import { Profile } from './components/profile/Profile';
@@ -95,6 +96,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [chatSearchTrigger, setChatSearchTrigger] = useState(0);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [showOfficialAlert, setShowOfficialAlert] = useState(false);
   const [viewProfileUserId, setViewProfileUserId] = useState<string | null>(null);
   const [activeHashtag, setActiveHashtag] = useState<string | null>(null);
   const [sparkPrefillTag, setSparkPrefillTag] = useState<string | null>(null);
@@ -311,6 +313,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         else if (showChatSettings) setShowChatSettings(false);
         else if (showEditProfile) setShowEditProfile(false);
         else if (showAdminPanel) setShowAdminPanel(false);
+        else if (showOfficialAlert) setShowOfficialAlert(false);
         else if (showNewChat) setShowNewChat(false);
         else if (showNewGroup) setShowNewGroup(false);
         else if (showRequests) setShowRequests(false);
@@ -349,6 +352,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     showNewChat,
     showNewGroup,
     showNotifications,
+    showOfficialAlert,
     showRequests,
     showShortcuts,
     showVaultSettings,
@@ -405,15 +409,21 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
               onOpenLockedVault={handleOpenLockedVault}
               canOpenAdminPanel={isOwnerAdmin}
               onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
+              onOpenOfficialAlert={() => setShowOfficialAlert(true)}
             />
 
             {activeChat ? (
               <>
                 <ChatArea
                   chat={activeChat}
+                  authenticatedEmail={authenticatedEmail}
                   onOpenSettings={() => setShowChatSettings(true)}
                   onViewProfile={(uid) => setViewProfileUserId(uid)}
                   onOpenSpark={() => setActiveTab('sparks')}
+                  onNavigateTab={(tab) => {
+                    setViewProfileUserId(null);
+                    setActiveTab(tab);
+                  }}
                   searchOpenTrigger={chatSearchTrigger}
                 />
                 {showChatDetails && (
@@ -511,6 +521,20 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           setBlinkViewerAuthorId(authorId);
           setBlinkViewerInitialId(blinkId || null);
         }}
+        onOpenChat={(chatId) => {
+          setViewProfileUserId(null);
+          setActiveTab('chats');
+          setActiveChatId(chatId);
+        }}
+        onNavigateTab={(tab) => {
+          setViewProfileUserId(null);
+          setActiveTab(tab);
+        }}
+      />
+      <OfficialAlertModal
+        isOpen={showOfficialAlert}
+        onClose={() => setShowOfficialAlert(false)}
+        authenticatedEmail={authenticatedEmail}
       />
       <KeyboardShortcutsModal
         isOpen={showShortcuts}

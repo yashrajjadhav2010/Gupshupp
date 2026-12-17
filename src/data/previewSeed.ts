@@ -16,6 +16,7 @@ import {
   encodeSparkPhotoPayload,
 } from '../lib/sparkContent';
 import { encodeSparkCommentBody } from '../lib/commentMeta';
+import { encodeOfficialAlertNotification } from '../lib/officialAlerts';
 
 const now = Date.now();
 const minsAgo = (m: number) => new Date(now - m * 60_000).toISOString();
@@ -192,6 +193,32 @@ export const PREVIEW_USERS: UserProfile[] = [
     created_at: minsAgo(6000),
     updated_at: minsAgo(75),
   },
+  {
+    id: 'u_gupshup',
+    handle: 'gupshup',
+    display_name: 'GupShup',
+    email: 'official@gupshup.app',
+    avatar_url: getUserAvatarFallback('gupshup_official'),
+    bio: 'Official GupShup announcements, new feature drops, release notes & security updates.',
+    vibe: '📣 Official Updates',
+    interests: ['🚀 Releases', '🔒 Security', '✨ Features'],
+    links: ['gupshup.app/updates'],
+    badges: ['GupShup Official'],
+    is_verified: true,
+    is_private: false,
+    is_admin: false,
+    onboarding_completed: true,
+    is_online: true,
+    last_seen: minsAgo(0),
+    vault_settings: {
+      hideLockedChats: true,
+      autoLockMinutes: 5,
+      maskNotifications: true,
+      biometricsEnabled: false,
+    },
+    created_at: minsAgo(20000),
+    updated_at: minsAgo(3),
+  },
 ];
 
 const toDayKey = (d: Date) =>
@@ -202,6 +229,30 @@ yesterdayDate.setDate(yesterdayDate.getDate() - 1);
 const yesterdayKey = toDayKey(yesterdayDate);
 
 export const PREVIEW_CHATS: Chat[] = [
+  {
+    id: 'chat_gupshup_official',
+    is_group: false,
+    participants: ['u_gupshup', PREVIEW_ME_ID],
+    admins: ['u_gupshup'],
+    nicknames: {
+      __official_channel__: 'gupshup',
+      __broadcast_mode__: '1',
+      __official_updates_thread__: '1',
+    },
+    theme_id: 'live-nebula',
+    pinned_by: [],
+    locked_by: [],
+    deleted_by: [],
+    unread_counts: { [PREVIEW_ME_ID]: 2 },
+    last_message_text:
+      'Explore 24h Notes & Floating Profile Notes: Share quick 24-hour thoughts with music in Explore or float a Note above your avatar.',
+    last_message_type: 'text',
+    last_message_sender_id: 'u_gupshup',
+    last_message_at: minsAgo(4),
+    created_at: minsAgo(15000),
+    updated_at: minsAgo(4),
+    restrict_group_info: false,
+  },
   {
     id: 'chat_zara',
     is_group: false,
@@ -311,6 +362,66 @@ export const PREVIEW_CHATS: Chat[] = [
 ];
 
 export const PREVIEW_MESSAGES: Record<string, Message[]> = {
+  chat_gupshup_official: [
+    {
+      id: 'msg_official_1',
+      chat_id: 'chat_gupshup_official',
+      sender_id: 'u_gupshup',
+      text: 'GupShup v2.6 Performance & Audio Upgrade\n\nWe upgraded voice calls, chat streak shields, and offline message caching for faster sync on any network.',
+      type: 'text',
+      media_meta: {
+        officialAlert: {
+          alertId: 'alert_seed_release',
+          category: 'update',
+          title: 'GupShup v2.6 Performance & Audio Upgrade',
+          actionTab: 'chats',
+          ctaLabel: 'View Chats',
+          sentAt: minsAgo(1440),
+        },
+      },
+      reactions: { '🔥': [PREVIEW_ME_ID] },
+      is_hidden: false,
+      revealed_by: [],
+      is_view_once: false,
+      viewed_by: [],
+      is_edited: false,
+      is_deleted: false,
+      is_read: true,
+      seen_by: [PREVIEW_ME_ID],
+      is_delivered: true,
+      created_at: minsAgo(1440),
+      updated_at: minsAgo(1440),
+    },
+    {
+      id: 'msg_official_2',
+      chat_id: 'chat_gupshup_official',
+      sender_id: 'u_gupshup',
+      text: 'Explore 24h Notes & Floating Profile Notes\n\nShare quick 24-hour thoughts with music in Explore or float a Note directly above your profile photo just like Instagram.',
+      type: 'text',
+      media_meta: {
+        officialAlert: {
+          alertId: 'alert_seed_notes',
+          category: 'feature',
+          title: 'Explore 24h Notes & Floating Profile Notes',
+          actionTab: 'explore',
+          ctaLabel: 'Open Explore',
+          sentAt: minsAgo(4),
+        },
+      },
+      reactions: {},
+      is_hidden: false,
+      revealed_by: [],
+      is_view_once: false,
+      viewed_by: [],
+      is_edited: false,
+      is_deleted: false,
+      is_read: false,
+      seen_by: [],
+      is_delivered: true,
+      created_at: minsAgo(4),
+      updated_at: minsAgo(4),
+    },
+  ],
   chat_zara: [
     {
       id: 'msg_zara_1',
@@ -572,6 +683,24 @@ export const PREVIEW_REQUESTS: MessageRequest[] = [
 ];
 
 export const PREVIEW_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: 'notif_official_1',
+    recipient_id: PREVIEW_ME_ID,
+    actor_id: 'u_gupshup',
+    type: 'official_alert',
+    entity_id: 'chat_gupshup_official',
+    message: encodeOfficialAlertNotification({
+      alertId: 'alert_seed_notes',
+      category: 'feature',
+      title: 'Explore 24h Notes & Floating Profile Notes',
+      body: 'Share quick 24-hour thoughts with music in Explore or float a Note directly above your profile photo.',
+      chatId: 'chat_gupshup_official',
+      actionTab: 'explore',
+      ctaLabel: 'Open Explore',
+    }),
+    is_read: false,
+    created_at: minsAgo(4),
+  },
   {
     id: 'notif_1',
     recipient_id: PREVIEW_ME_ID,

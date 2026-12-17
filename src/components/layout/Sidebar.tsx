@@ -25,9 +25,12 @@ import { verifyPinOrSecretCode } from '../../services/vaultCrypto';
 import { BlinkFeed } from '../blinks/BlinkFeed';
 import {
   getChatVerificationTier,
+  getUserVerificationTier,
   isChatBroadcastMode,
+  isOfficialUpdatesThread,
   VerificationBadge,
 } from '../common/VerificationBadge';
+import { formatOfficialInboxDate } from '../../lib/officialAlerts';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SidebarProps {
@@ -42,6 +45,7 @@ interface SidebarProps {
   onOpenLockedVault: (alreadyVerified?: boolean, targetChatId?: string) => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
+  onOpenOfficialAlert?: () => void;
 }
 
 function formatChatTime(iso: string): string {
@@ -65,6 +69,7 @@ export function Sidebar({
   onOpenLockedVault,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
+  onOpenOfficialAlert,
 }: SidebarProps) {
   const {
     currentUser,
@@ -196,6 +201,17 @@ export function Sidebar({
 
         <div className="flex items-center gap-1.5">
           <PWAInstallButton variant="icon" />
+          {getUserVerificationTier(currentUser) === 'gupshup' && onOpenOfficialAlert && (
+            <button
+              type="button"
+              onClick={onOpenOfficialAlert}
+              title="Send Official Update Alert"
+              aria-label="Send Official Update Alert"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 active:scale-95 transition-all"
+            >
+              <Megaphone className="w-4 h-4" />
+            </button>
+          )}
           {canOpenAdminPanel && onOpenAdminPanel && (
             <button
               type="button"
@@ -394,6 +410,7 @@ export function Sidebar({
               ? chat.group_avatar || getGroupAvatarFallback(title)
               : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
             const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
+            const isOfficialUpdates = isOfficialUpdatesThread(chat);
             const unread = currentUser ? chat.unread_counts?.[currentUser.id] || 0 : 0;
             const isRestrictedSender = Boolean(!chat.is_group && otherId && restrictedSet.has(otherId));
             const isPinned = currentUser ? chat.pinned_by?.includes(currentUser.id) : false;
@@ -469,9 +486,11 @@ export function Sidebar({
                       src={avatar}
                       alt={title}
                       referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-full object-cover border border-white/10"
+                      className={`w-12 h-12 rounded-full object-cover border ${
+                        isOfficialUpdates ? 'border-emerald-400/35' : 'border-white/10'
+                      }`}
                     />
-                    {isOnline && (
+                    {isOnline && !isOfficialUpdates && (
                       <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#09090b] animate-pulse" />
                     )}
                   </div>
@@ -484,14 +503,14 @@ export function Sidebar({
                           tier={getChatVerificationTier(chat, usersById, currentUser?.id)}
                           size="xs"
                         />
-                        {isChatBroadcastMode(chat) && (
+                        {isChatBroadcastMode(chat) && !isOfficialUpdates && (
                           <span title="Announcement Broadcast Channel" className="inline-flex shrink-0">
                             <Megaphone className="w-3 h-3 text-sky-400 shrink-0" />
                           </span>
                         )}
                         {isLocked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                         {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
-                        {streakStatus && streakStatus.count > 0 && (
+                        {streakStatus && streakStatus.count > 0 && !isOfficialUpdates && (
                           <span
                             title={
                               streakStatus.state === 'at_risk'
@@ -508,8 +527,16 @@ export function Sidebar({
                           </span>
                         )}
                       </span>
-                      <span className="text-[11px] text-zinc-500 font-mono-num shrink-0">
-                        {formatChatTime(chat.last_message_at)}
+                      <span
+                        className={`text-[11px] font-mono-num shrink-0 ${
+                          isOfficialUpdates && unread > 0
+                            ? 'text-emerald-400 font-semibold'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        {isOfficialUpdates
+                          ? formatOfficialInboxDate(chat.last_message_at)
+                          : formatChatTime(chat.last_message_at)}
                       </span>
                     </div>
 
@@ -535,7 +562,13 @@ export function Sidebar({
                           </span>
                         ) : (
                           unread > 0 && (
-                            <span className="px-2 min-w-[20px] h-5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
+                            <span
+                              className={`px-2 min-w-[20px] h-5 rounded-full text-[11px] font-bold flex items-center justify-center font-mono-num ${
+                                isOfficialUpdates
+                                  ? 'bg-emerald-500 text-zinc-950 font-extrabold'
+                                  : 'bg-rose-500 text-white'
+                              }`}
+                            >
                               {unread > 99 ? '99+' : unread}
                             </span>
                           )

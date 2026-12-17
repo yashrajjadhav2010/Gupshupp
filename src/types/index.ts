@@ -420,7 +420,8 @@ export interface NotificationItem {
     | 'spark_comment'
     | 'blink_like'
     | 'blink_mention'
-    | 'message_request';
+    | 'message_request'
+    | 'official_alert';
   entity_id?: string | null;
   message: string;
   is_read: boolean;

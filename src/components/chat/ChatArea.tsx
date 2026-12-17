@@ -43,7 +43,7 @@ import {
 } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { getChatStreakStatus } from '../../services/streakService';
-import { Chat, ChatAmaQuestion, ChatEventData, GameData, Message, PollData } from '../../types';
+import { AppTab, Chat, ChatAmaQuestion, ChatEventData, GameData, Message, PollData } from '../../types';
 import { AnswerAmaModal } from '../blinks/AnswerAmaModal';
 import { ChatGamesModal } from '../games/ChatGamesModal';
 import { GameArenaModal } from '../games/GameArenaModal';
@@ -79,14 +79,18 @@ import {
   isChannelCommentMessage,
   isChatAdmin,
   isChatBroadcastMode,
+  isOfficialUpdatesThread,
   VerificationBadge,
 } from '../common/VerificationBadge';
+import { canUserPostInOfficialThread } from '../../lib/officialAlerts';
 
 interface ChatAreaProps {
   chat: Chat;
+  authenticatedEmail?: string;
   onOpenSettings: () => void;
   onViewProfile: (userId: string) => void;
   onOpenSpark?: (sparkId: string) => void;
+  onNavigateTab?: (tab: AppTab) => void;
   searchOpenTrigger?: number;
 }
 
@@ -112,9 +116,11 @@ function formatLastSeen(iso?: string): string {
 
 export function ChatArea({
   chat,
+  authenticatedEmail,
   onOpenSettings,
   onViewProfile,
   onOpenSpark,
+  onNavigateTab,
   searchOpenTrigger,
 }: ChatAreaProps) {
   const {
@@ -251,9 +257,14 @@ export function ChatArea({
 
   const messages = messagesByChat[chat.id] || [];
   const hasMore = Boolean(hasMoreMessagesByChat[chat.id]);
-  const isBroadcastMode = isChatBroadcastMode(chat);
-  const isChannelAdmin = !chat.is_group || isChatAdmin(chat, currentUser?.id);
-  const canPostInMainFeed = !isBroadcastMode || isChannelAdmin;
+  const isOfficialUpdates = isOfficialUpdatesThread(chat);
+  const isBroadcastMode = isChatBroadcastMode(chat) || isOfficialUpdates;
+  const isChannelAdmin = isOfficialUpdates
+    ? canUserPostInOfficialThread(chat, currentUser, authenticatedEmail)
+    : !chat.is_group || isChatAdmin(chat, currentUser?.id);
+  const canPostInMainFeed = isOfficialUpdates
+    ? isChannelAdmin
+    : !isBroadcastMode || isChannelAdmin;
   const theme =
     CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
     CHAT_THEMES.find((t) => t.id === 'y-signature') ||
@@ -701,7 +712,7 @@ export function ChatArea({
                 referrerPolicy="no-referrer"
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-white/15"
               />
-              {isOnline && (
+              {isOnline && !isOfficialUpdates && (
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#08090f] animate-pulse" />
               )}
             </div>
@@ -714,7 +725,11 @@ export function ChatArea({
                 />
               </div>
               <div className="text-[11px] truncate">
-                {typingIds.length > 0 ? (
+                {isOfficialUpdates ? (
+                  <span className="text-emerald-300/90 font-medium">
+                    Official GupShup Updates
+                  </span>
+                ) : typingIds.length > 0 ? (
                   <span className="text-fuchsia-400 font-semibold">
                     {typingIds.map((id) => usersById[id]?.display_name || 'Someone').join(', ')}{' '}
                     typing...
@@ -734,29 +749,32 @@ export function ChatArea({
         </div>
 
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowStreakModal(true)}
-            title={
-              streakStatus.count > 0
-                ? `${streakStatus.count}-Day Streak · ${streakStatus.timeRemainingLabel}`
-                : 'View Daily Chat Streak'
-            }
-            aria-label="Daily Chat Streak"
-            className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all ${
-              streakStatus.count > 0
-                ? `bg-gradient-to-r ${streakStatus.tier.badgeBg} border ${streakStatus.tier.accentText}`
-                : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/10'
-            }`}
-          >
-            <Flame className={`w-3.5 h-3.5 ${streakStatus.count > 0 ? 'fill-current' : ''}`} />
-            {streakStatus.count > 0 && <span>{streakStatus.count}</span>}
-            {streakStatus.state === 'at_risk' && !streakStatus.myChattedToday && (
-              <Hourglass className="w-3 h-3 text-amber-300" />
-            )}
-          </button>
+          {!isOfficialUpdates && (
+            <button
+              type="button"
+              onClick={() => setShowStreakModal(true)}
+              title={
+                streakStatus.count > 0
+                  ? `${streakStatus.count}-Day Streak · ${streakStatus.timeRemainingLabel}`
+                  : 'View Daily Chat Streak'
+              }
+              aria-label="Daily Chat Streak"
+              className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all ${
+                streakStatus.count > 0
+                  ? `bg-gradient-to-r ${streakStatus.tier.badgeBg} border ${streakStatus.tier.accentText}`
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/10'
+              }`}
+            >
+              <Flame className={`w-3.5 h-3.5 ${streakStatus.count > 0 ? 'fill-current' : ''}`} />
+              {streakStatus.count > 0 && <span>{streakStatus.count}</span>}
+              {streakStatus.state === 'at_risk' && !streakStatus.myChattedToday && (
+                <Hourglass className="w-3 h-3 text-amber-300" />
+              )}
+            </button>
+          )}
 
-          {!chat.is_group &&
+          {!isOfficialUpdates &&
+            !chat.is_group &&
             otherUser &&
             !blockedUsers.some(
               (b) =>
@@ -790,36 +808,40 @@ export function ChatArea({
               <span className="hidden sm:inline">Board</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
-              setShowJamPicker(true);
-            }}
-            title={
-              musicJam.hasActiveJam
-                ? `Music Jam live: ${musicJam.jamSession?.currentTrack?.title || 'Listening'}`
-                : 'Start a Music Jam'
-            }
-            aria-label="Music Jam"
-            className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all ${
-              musicJam.hasActiveJam
-                ? 'bg-gradient-to-r from-violet-600/30 to-fuchsia-500/30 border border-fuchsia-400/40 text-fuchsia-200 shadow-sm shadow-fuchsia-600/20'
-                : 'text-zinc-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Radio className={`w-4 h-4 ${musicJam.hasActiveJam ? 'animate-pulse text-fuchsia-300' : ''}`} />
-            {musicJam.hasActiveJam && <span className="hidden md:inline">Jam</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowGamesModal(true)}
-            title="Mini-Games"
-            aria-label="Mini-Games"
-            className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
-          >
-            <Gamepad2 className="w-4 h-4" />
-          </button>
+          {!isOfficialUpdates && (
+            <button
+              type="button"
+              onClick={() => {
+                setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
+                setShowJamPicker(true);
+              }}
+              title={
+                musicJam.hasActiveJam
+                  ? `Music Jam live: ${musicJam.jamSession?.currentTrack?.title || 'Listening'}`
+                  : 'Start a Music Jam'
+              }
+              aria-label="Music Jam"
+              className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all ${
+                musicJam.hasActiveJam
+                  ? 'bg-gradient-to-r from-violet-600/30 to-fuchsia-500/30 border border-fuchsia-400/40 text-fuchsia-200 shadow-sm shadow-fuchsia-600/20'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Radio className={`w-4 h-4 ${musicJam.hasActiveJam ? 'animate-pulse text-fuchsia-300' : ''}`} />
+              {musicJam.hasActiveJam && <span className="hidden md:inline">Jam</span>}
+            </button>
+          )}
+          {!isOfficialUpdates && (
+            <button
+              type="button"
+              onClick={() => setShowGamesModal(true)}
+              title="Mini-Games"
+              aria-label="Mini-Games"
+              className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <Gamepad2 className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowChatDetails((s) => !s)}
@@ -958,19 +980,31 @@ export function ChatArea({
           <div className="flex items-center gap-2 min-w-0">
             <Megaphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="text-emerald-100 truncate">
-              {isChannelAdmin
+              {isOfficialUpdates
+                ? 'Verified Official Account · Feature releases, security notices & product updates'
+                : isChannelAdmin
                 ? `Broadcast Mode · Your updates reach ${chat.participants.length} members`
                 : 'Broadcast Channel · Only admins post updates. React, vote, or reply in comments.'}
             </span>
           </div>
-          {isChannelAdmin && (
+          {isOfficialUpdates && otherUser ? (
             <button
               type="button"
-              onClick={onOpenSettings}
+              onClick={() => onViewProfile(otherUser.id)}
               className="text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 whitespace-nowrap shrink-0"
             >
-              Channel Settings
+              View Profile
             </button>
+          ) : (
+            isChannelAdmin && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 whitespace-nowrap shrink-0"
+              >
+                Channel Settings
+              </button>
+            )
           )}
         </div>
       )}
@@ -1131,6 +1165,7 @@ export function ChatArea({
                     onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
                     onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
                     onOpenSpark={onOpenSpark}
+                    onNavigateTab={onNavigateTab}
                     onViewProfile={onViewProfile}
                     activeJamTrackVideoId={musicJam.jamSession?.currentTrack?.videoId}
                     isJamActive={musicJam.hasActiveJam}
@@ -1250,19 +1285,27 @@ export function ChatArea({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-bold text-white truncate">
-                  Announcement Mode — Admins Only
+                  {isOfficialUpdates ? 'Official GupShup Updates' : 'Announcement Mode — Admins Only'}
                 </div>
                 <div className="text-[11px] text-zinc-400 truncate">
-                  React to updates, vote in polls, or tap Comment on any post.
+                  {isOfficialUpdates
+                    ? `Verified announcements from @${otherUser?.handle || 'gupshup'}. You can react or comment.`
+                    : 'React to updates, vote in polls, or tap Comment on any post.'}
                 </div>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setShowChatDetails((s) => !s)}
+              onClick={() => {
+                if (isOfficialUpdates && otherUser) {
+                  onViewProfile(otherUser.id);
+                } else {
+                  setShowChatDetails((s) => !s);
+                }
+              }}
               className="min-h-[34px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-200 whitespace-nowrap shrink-0"
             >
-              Channel Info
+              {isOfficialUpdates ? 'Official Profile' : 'Channel Info'}
             </button>
           </div>
         ) : (

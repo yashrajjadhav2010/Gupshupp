@@ -1418,6 +1418,12 @@ export function CallProvider({
       setCallHistory((prev) => [log, ...prev.filter((c) => c.id !== log.id)].slice(0, 60));
     });
 
+    socket.on('official:alert', (payload: Record<string, unknown>) => {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('gupshup:official-alert', { detail: payload }));
+      }
+    });
+
     // Restore ringing or active call across page refresh or brief reconnect
     socket.on(
       'call:sync-state',

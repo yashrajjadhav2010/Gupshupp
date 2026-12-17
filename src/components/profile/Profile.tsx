@@ -15,6 +15,7 @@ import {
   Layers,
   Lock,
   MapPin,
+  Megaphone,
   Menu,
   MessageCircle,
   MessageSquareOff,
@@ -81,6 +82,7 @@ import { QRCodeCardModal } from './QRCodeCardModal';
 import { SettingsModal } from './SettingsModal';
 import { TimeSpentModal } from './TimeSpentModal';
 import { VibeRecapModal } from './VibeRecapModal';
+import { OfficialAlertModal } from '../modals/OfficialAlertModal';
 
 interface ProfileProps {
   onOpenEditProfile: () => void;
@@ -149,6 +151,7 @@ export function Profile({
   const [confirmDeleteSparkId, setConfirmDeleteSparkId] = useState<string | null>(null);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
   const [showNoteViewer, setShowNoteViewer] = useState(false);
+  const [showOfficialAlertModal, setShowOfficialAlertModal] = useState(false);
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
     : null;
@@ -698,6 +701,19 @@ export function Profile({
                   {userRewards.xp} XP · {userRewards.streakShields} Shields
                 </span>
               </button>
+              {isGupShupOfficial && (
+                <button
+                  type="button"
+                  onClick={() => setShowOfficialAlertModal(true)}
+                  className="col-span-2 min-h-[46px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/15 to-violet-600/20 hover:from-emerald-500/30 hover:to-violet-600/30 border border-emerald-400/40 text-emerald-100 text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Megaphone className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>Broadcast Official Update Alert</span>
+                  </span>
+                  <span className="text-[11px] text-emerald-300 font-semibold">All Users</span>
+                </button>
+              )}
             </div>
 
             {/* Anonymous Q&A Box Entry */}
@@ -1560,6 +1576,11 @@ export function Profile({
       <NoteComposerModal
         isOpen={showNoteComposer}
         onClose={() => setShowNoteComposer(false)}
+      />
+
+      <OfficialAlertModal
+        isOpen={showOfficialAlertModal}
+        onClose={() => setShowOfficialAlertModal(false)}
       />
     </div>
   );

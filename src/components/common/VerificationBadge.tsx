@@ -9,9 +9,16 @@ export const OFFICIAL_BADGE_MARKER = 'Official Channel';
 export const OFFICIAL_CHAT_KEY = '__official_channel__';
 export const GUPSHUP_CHAT_VALUE = 'gupshup';
 export const BROADCAST_CHAT_KEY = '__broadcast_mode__';
+export const OFFICIAL_UPDATES_THREAD_KEY = '__official_updates_thread__';
 
 export function isElevatedVerificationTier(tier: VerificationTier): boolean {
   return tier === 'official' || tier === 'gupshup';
+}
+
+export function isOfficialUpdatesThread(
+  chat?: Pick<Chat, 'is_group' | 'nicknames'> | null
+): boolean {
+  return Boolean(chat && !chat.is_group && chat.nicknames?.[OFFICIAL_UPDATES_THREAD_KEY] === '1');
 }
 
 export function isChatOfficialChannel(
@@ -45,6 +52,9 @@ export function canUserPostToChannel(
   chat?: Pick<Chat, 'is_group' | 'admins' | 'nicknames'> | null,
   userId?: string | null
 ): boolean {
+  if (isOfficialUpdatesThread(chat)) {
+    return Boolean(userId && chat?.admins?.includes(userId));
+  }
   if (!isChatBroadcastMode(chat)) return true;
   return isChatAdmin(chat, userId);
 }

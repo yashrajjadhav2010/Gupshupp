@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, Eye, EyeOff, Repeat2, Sparkles, Users, X } from 'lucide-react';
+import { ArrowUpRight, Bell, Check, Eye, EyeOff, Megaphone, Repeat2, Sparkles, Users, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { parseAmaNotification } from '../../lib/ama';
 import { isUserMentionedInBlink } from '../../lib/blinkExtras';
+import { OFFICIAL_ALERT_CATEGORIES, parseOfficialAlertNotification } from '../../lib/officialAlerts';
 import { getSparkCollab } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
-import { BlinkStory } from '../../types';
+import { AppTab, BlinkStory } from '../../types';
 import { AnswerAmaModal, AmaAnswerSource } from '../blinks/AnswerAmaModal';
 import { ReshareToBlinkModal } from '../blinks/ReshareToBlinkModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -14,9 +15,17 @@ interface NotificationsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenBlink?: (authorId: string, blinkId?: string) => void;
+  onOpenChat?: (chatId: string) => void;
+  onNavigateTab?: (tab: AppTab) => void;
 }
 
-export function NotificationsModal({ isOpen, onClose, onOpenBlink }: NotificationsModalProps) {
+export function NotificationsModal({
+  isOpen,
+  onClose,
+  onOpenBlink,
+  onOpenChat,
+  onNavigateTab,
+}: NotificationsModalProps) {
   const {
     currentUser,
     notifications,
@@ -187,6 +196,78 @@ export function NotificationsModal({ isOpen, onClose, onOpenBlink }: Notificatio
             </div>
           ) : (
             notifications.map((n) => {
+              const officialItem = parseOfficialAlertNotification(n);
+              if (officialItem) {
+                const sender = usersById[n.actor_id];
+                const cat = OFFICIAL_ALERT_CATEGORIES[officialItem.category];
+                return (
+                  <div
+                    key={n.id}
+                    className="p-3 rounded-2xl bg-gradient-to-br from-emerald-950/35 via-[#0c0e14] to-violet-950/25 border border-emerald-500/25 space-y-2.5"
+                  >
+                    <div className="flex items-start gap-3">
+                      <img
+                        src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'gupshup')}
+                        alt={sender?.display_name || 'GupShup'}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover border border-emerald-400/35 shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                          <span className="font-bold text-white inline-flex items-center gap-1">
+                            <span>{sender?.display_name || 'GupShup'}</span>
+                            <VerificationBadge tier="gupshup" size="xs" />
+                          </span>
+                          <span className={`font-bold text-[10px] uppercase tracking-wider ${cat.accentText}`}>
+                            · {cat.label}
+                          </span>
+                        </div>
+                        <p className="text-xs font-extrabold text-white mt-1 break-words">
+                          {officialItem.title}
+                        </p>
+                        {officialItem.body && (
+                          <p className="text-xs text-zinc-300 mt-0.5 line-clamp-2 break-words">
+                            {officialItem.body}
+                          </p>
+                        )}
+                        <div className="text-[10px] text-zinc-500 mt-1 font-mono-num">
+                          {new Date(n.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pl-12 flex-wrap">
+                      {officialItem.chatId && onOpenChat && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenChat(officialItem.chatId!);
+                          }}
+                          className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                          <Megaphone className="w-3.5 h-3.5" />
+                          <span>Open Official Chat</span>
+                        </button>
+                      )}
+                      {officialItem.actionTab && onNavigateTab && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onNavigateTab(officialItem.actionTab!);
+                          }}
+                          className="min-h-[34px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold inline-flex items-center gap-1 active:scale-95 transition-all"
+                        >
+                          <span>{officialItem.ctaLabel || 'Explore'}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
               const amaItem = parseAmaNotification(n);
               if (amaItem) {
                 return (

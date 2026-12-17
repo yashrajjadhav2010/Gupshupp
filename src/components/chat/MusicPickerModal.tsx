@@ -118,7 +118,12 @@ export function MusicPickerContent({
             return (
               <div
                 key={track.id}
+                onClick={() => {
+                  if (!isDrawer) onSelect(track);
+                }}
                 className={`flex items-center justify-between gap-2.5 p-2 rounded-2xl border transition-colors ${
+                  !isDrawer ? 'cursor-pointer' : ''
+                } ${
                   isSelected
                     ? 'bg-violet-600/20 border-violet-500/50'
                     : 'bg-[#0c0e14]/90 border-white/5 hover:border-white/15'
@@ -171,7 +176,10 @@ export function MusicPickerContent({
                   {track.previewUrl && (
                     <button
                       type="button"
-                      onClick={() => togglePlay(track, trackContextId)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        togglePlay(track, trackContextId);
+                      }}
                       aria-label={isThisPlaying ? `Pause ${track.title}` : `Preview ${track.title}`}
                       title={isThisPlaying ? 'Pause preview' : '30s Preview'}
                       className={`w-9 h-9 rounded-xl flex items-center justify-center active:scale-95 transition-all ${
@@ -192,7 +200,10 @@ export function MusicPickerContent({
 
                   <button
                     type="button"
-                    onClick={() => onSelect(track)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(track);
+                    }}
                     className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 flex items-center gap-1 active:scale-95 transition-all ${
                       isDrawer
                         ? 'bg-violet-600/30 hover:bg-violet-600 text-white border border-violet-500/30'
@@ -231,6 +242,7 @@ interface MusicPickerModalProps {
   onSelect: (track: MusicTrack) => void;
   title?: string;
   selectedTrackId?: string | null;
+  zIndexClass?: string;
 }
 
 export function MusicPickerModal({
@@ -239,13 +251,14 @@ export function MusicPickerModal({
   onSelect,
   title = 'Pick a Song',
   selectedTrackId,
+  zIndexClass = 'z-[110]',
 }: MusicPickerModalProps) {
   if (!isOpen) return null;
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className={`fixed inset-0 ${zIndexClass} bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
