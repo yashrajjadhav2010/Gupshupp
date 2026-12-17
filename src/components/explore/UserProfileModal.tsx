@@ -13,6 +13,7 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  MoreVertical,
   Music2,
   Pause,
   Phone,
@@ -138,6 +139,7 @@ export function UserProfileModal({
   const [reportToast, setReportToast] = useState('');
   const [showNoteViewer, setShowNoteViewer] = useState(false);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
+  const [showActionsMenu, setShowActionsMenu] = useState(false);
 
   useEffect(() => {
     setProfileStack(userId ? [userId] : []);
@@ -152,6 +154,7 @@ export function UserProfileModal({
     setReportTarget(null);
     setShowNoteViewer(false);
     setShowNoteComposer(false);
+    setShowActionsMenu(false);
   }, [userId]);
 
   const activeUserId = profileStack[profileStack.length - 1] || null;
@@ -328,6 +331,7 @@ export function UserProfileModal({
   };
 
   const handleBackNavigation = () => {
+    setShowActionsMenu(false);
     if (profileStack.length > 1) {
       setFollowListType(null);
       setSelectedSpark(null);
@@ -348,14 +352,14 @@ export function UserProfileModal({
     >
       {/* Sticky Full-Screen Instagram-Style Header */}
       <header
-        className={`shrink-0 backdrop-blur-xl border-b pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6 ${
+        className={`shrink-0 relative z-30 backdrop-blur-xl border-b pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6 ${
           isGupShupOfficial
             ? 'bg-[#0e0b1c]/95 border-violet-400/20'
             : 'bg-[#08090f]/95 border-white/10'
         }`}
       >
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
             <button
               type="button"
               onClick={handleBackNavigation}
@@ -364,16 +368,16 @@ export function UserProfileModal({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-base sm:text-lg font-extrabold text-white truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm sm:text-lg font-extrabold text-white truncate">
                   @{user.handle}
                 </span>
-                <VerificationBadge tier={verificationTier} size="md" />
+                <VerificationBadge tier={verificationTier} size="sm" />
                 {user.is_private && <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
               </div>
               <div
-                className={`text-[11px] font-medium ${
+                className={`text-[11px] font-medium truncate whitespace-nowrap ${
                   isGupShupOfficial
                     ? 'text-violet-300'
                     : isOnline
@@ -382,19 +386,19 @@ export function UserProfileModal({
                 }`}
               >
                 {isGupShupOfficial
-                  ? `Official GupShup Account · ${formatPresenceLabel(isOnline, user.last_seen)}`
+                  ? `Verified Official · ${formatPresenceLabel(isOnline, user.last_seen)}`
                   : formatPresenceLabel(isOnline, user.last_seen)}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 relative">
             <button
               type="button"
               onClick={() => setShowQrModal(true)}
               title="Profile QR Card"
               aria-label="Profile QR Card"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 hover:bg-white/10 text-zinc-200 active:scale-95 transition-all"
+              className="hidden md:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl bg-[#11121A] border border-white/10 hover:bg-white/10 text-zinc-200 active:scale-95 transition-all"
             >
               <QrCode className="w-4 h-4" />
             </button>
@@ -411,8 +415,10 @@ export function UserProfileModal({
                 <Share2 className="w-4 h-4" />
               )}
             </button>
+
+            {/* Desktop Inline Actions */}
             {!isMe && (
-              <>
+              <div className="hidden md:flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => void toggleFavoriteUser(user.id)}
@@ -483,6 +489,133 @@ export function UserProfileModal({
                 >
                   <Flag className="w-4 h-4" />
                 </button>
+              </div>
+            )}
+
+            {/* Mobile Overflow Actions Menu Button */}
+            <button
+              type="button"
+              onClick={() => setShowActionsMenu((prev) => !prev)}
+              title="More options"
+              aria-label="More account options"
+              aria-expanded={showActionsMenu}
+              className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 hover:bg-white/10 text-zinc-200 active:scale-95 transition-all"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {showActionsMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowActionsMenu(false)}
+                  aria-hidden="true"
+                />
+                <div className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-60 rounded-2xl bg-[#151624] border border-white/15 shadow-2xl shadow-black/70 p-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowActionsMenu(false);
+                      setShowQrModal(true);
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-zinc-100 hover:bg-white/10 active:bg-white/15 transition-colors"
+                  >
+                    <QrCode className="w-4 h-4 text-violet-300 shrink-0" />
+                    <span>Profile QR Card</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCopyProfileLink();
+                      setShowActionsMenu(false);
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-zinc-100 hover:bg-white/10 active:bg-white/15 transition-colors"
+                  >
+                    <Share2 className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                    <span>Copy Profile Link</span>
+                  </button>
+
+                  {!isMe && (
+                    <>
+                      <div className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          void toggleFavoriteUser(user.id);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-zinc-100 hover:bg-white/10 active:bg-white/15 transition-colors"
+                      >
+                        <Star
+                          className={`w-4 h-4 shrink-0 ${
+                            isFavorite ? 'fill-amber-400 text-amber-400' : 'text-zinc-300'
+                          }`}
+                        />
+                        <span>{isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          void toggleMuteUser(user.id);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-zinc-100 hover:bg-white/10 active:bg-white/15 transition-colors"
+                      >
+                        {isMuted ? (
+                          <VolumeX className="w-4 h-4 text-amber-300 shrink-0" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-zinc-300 shrink-0" />
+                        )}
+                        <span>{isMuted ? 'Unmute User' : 'Mute Posts & Blinks'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          void toggleRestrictUser(user.id);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-zinc-100 hover:bg-white/10 active:bg-white/15 transition-colors"
+                      >
+                        <ShieldAlert
+                          className={`w-4 h-4 shrink-0 ${
+                            isRestricted ? 'text-violet-300' : 'text-zinc-300'
+                          }`}
+                        />
+                        <span>{isRestricted ? 'Unrestrict User' : 'Restrict Comments & DMs'}</span>
+                      </button>
+                      <div className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          toggleBlockUser(user.id);
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-rose-300 hover:bg-rose-500/15 active:bg-rose-500/20 transition-colors"
+                      >
+                        <Ban className="w-4 h-4 shrink-0" />
+                        <span>{isBlocked ? 'Unblock User' : 'Block User'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          setReportTarget({
+                            targetType: 'user',
+                            targetId: user.id,
+                            reportedUserId: user.id,
+                            reportedHandle: user.handle,
+                            reportedName: user.display_name,
+                            contentPreview: user.bio || `@${user.handle}`,
+                          });
+                        }}
+                        className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-2.5 text-left text-xs font-semibold text-rose-300 hover:bg-rose-500/15 active:bg-rose-500/20 transition-colors"
+                      >
+                        <Flag className="w-4 h-4 shrink-0" />
+                        <span>Report Account</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -514,14 +647,14 @@ export function UserProfileModal({
             )}
 
             <div
-              className={`px-4 sm:px-6 pb-5 space-y-4 relative z-10 ${
-                isGupShupOfficial ? '-mt-12 sm:-mt-14' : '-mt-9 sm:-mt-11'
+              className={`px-4 sm:px-6 pb-5 space-y-3.5 sm:space-y-4 relative z-10 ${
+                isGupShupOfficial ? '-mt-10 sm:-mt-14' : '-mt-9 sm:-mt-11'
               }`}
             >
               {isGupShupOfficial ? (
                 <>
                 {/* Flagship Portrait + Editorial Identity Lockup */}
-                <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5">
+                <div className="flex items-end gap-3.5 sm:gap-5">
                   <div className="relative shrink-0 w-fit">
                     {canViewPrivate && (
                       <FloatingProfileNote
@@ -545,7 +678,7 @@ export function UserProfileModal({
                           onOpenBlink(user.id);
                         }
                       }}
-                      className={`relative block rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_28px_rgba(168,85,247,0.38)] ${
+                      className={`relative block rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)] ${
                         hasActiveBlink ? 'cursor-pointer active:scale-95 transition-transform' : 'cursor-default'
                       }`}
                       title={hasActiveBlink ? 'View active Blink story' : undefined}
@@ -557,25 +690,25 @@ export function UserProfileModal({
                         )}
                         alt={user.display_name}
                         referrerPolicy="no-referrer"
-                        className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-4 border-[#131024]"
+                        className="w-20 h-20 sm:w-28 sm:h-28 rounded-full object-cover border-[3px] sm:border-4 border-[#131024]"
                       />
                     </button>
-                    <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-1 border border-violet-400/35 shadow-lg pointer-events-none">
-                      <VerificationBadge tier="gupshup" size="md" />
+                    <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
+                      <VerificationBadge tier="gupshup" size="sm" />
                     </span>
                   </div>
 
-                  <div className="min-w-0 flex-1 sm:pb-1 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                  <div className="min-w-0 flex-1 pt-10 sm:pt-14 pb-0.5 space-y-0.5 sm:space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
                         {user.display_name}
                       </h2>
-                      <VerificationBadge tier="gupshup" size="md" />
+                      <VerificationBadge tier="gupshup" size="sm" />
                     </div>
-                    <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="font-semibold text-white/90">@{user.handle}</span>
+                    <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="font-semibold text-white/90 truncate">@{user.handle}</span>
                       <span aria-hidden="true">·</span>
-                      <span>Official GupShup Channel</span>
+                      <span>Verified</span>
                       {followsMe && !isMe && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -898,11 +1031,11 @@ export function UserProfileModal({
 
               {/* Action Buttons */}
               {!isMe && (
-                <div className="flex items-center gap-2.5 pt-1">
+                <div className="flex items-center gap-2 sm:gap-2.5 pt-1">
                   <button
                     type="button"
                     onClick={() => (iFollow || requested ? unfollowUser(user.id) : followUser(user.id))}
-                    className={`flex-1 min-h-[44px] py-2.5 px-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all ${
+                    className={`flex-1 min-h-[44px] py-2.5 px-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all ${
                       iFollow
                         ? 'bg-white/10 hover:bg-white/15 text-zinc-100 border border-white/10'
                         : requested
@@ -912,20 +1045,27 @@ export function UserProfileModal({
                   >
                     {iFollow ? (
                       <>
-                        <UserCheck className="w-4 h-4" />
+                        <UserCheck className="w-4 h-4 shrink-0" />
                         <span>Following</span>
                       </>
                     ) : requested ? (
                       <>
-                        <Clock className="w-4 h-4" />
+                        <Clock className="w-4 h-4 shrink-0" />
                         <span>Requested</span>
                       </>
                     ) : (
                       <>
-                        <UserPlus className="w-4 h-4" />
-                        <span>
-                          {followsMe ? 'Follow Back' : user.is_private ? 'Request Follow' : 'Follow'}
-                        </span>
+                        <UserPlus className="w-4 h-4 shrink-0" />
+                        {followsMe ? (
+                          <span>Follow Back</span>
+                        ) : user.is_private ? (
+                          <>
+                            <span className="sm:hidden">Request</span>
+                            <span className="hidden sm:inline">Request Follow</span>
+                          </>
+                        ) : (
+                          <span>Follow</span>
+                        )}
                       </>
                     )}
                   </button>
@@ -935,9 +1075,9 @@ export function UserProfileModal({
                       await openOrCreateDirectChat(user.id);
                       onClose();
                     }}
-                    className="flex-1 min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+                    className="flex-1 min-h-[44px] py-2.5 px-3 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-all"
                   >
-                    <MessageCircle className="w-4 h-4 text-fuchsia-400" />
+                    <MessageCircle className="w-4 h-4 text-fuchsia-400 shrink-0" />
                     <span>Message</span>
                   </button>
                   {!isBlocked && canViewPrivate && (
@@ -950,9 +1090,9 @@ export function UserProfileModal({
                       disabled={Boolean(activeCall && activeCall.stage !== 'ended')}
                       title={`Voice call ${user.display_name}`}
                       aria-label={`Voice call ${user.display_name}`}
-                      className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-all shrink-0"
+                      className="min-h-[44px] px-3.5 sm:px-4 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40 active:scale-[0.98] transition-all shrink-0"
                     >
-                      <Phone className="w-4 h-4" />
+                      <Phone className="w-4 h-4 shrink-0" />
                       <span>Call</span>
                     </button>
                   )}

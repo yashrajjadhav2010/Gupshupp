@@ -293,11 +293,11 @@ export function Profile({
       <div className="max-w-3xl mx-auto px-3.5 sm:px-8 pt-[max(0.85rem,env(safe-area-inset-top))] pb-6 space-y-4 sm:space-y-6">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white truncate">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <h1 className="text-base sm:text-xl font-extrabold text-white truncate">
               @{currentUser.handle}
             </h1>
-            <VerificationBadge tier={verificationTier} size="md" />
+            <VerificationBadge tier={verificationTier} size="sm" />
             {currentUser.is_private && <Lock className="w-4 h-4 text-zinc-400 shrink-0" />}
           </div>
 
@@ -306,10 +306,11 @@ export function Profile({
               type="button"
               onClick={() => setShowVibeRecap(true)}
               title="My GupShup Vibe Recap"
-              className="min-h-[40px] px-3 rounded-xl bg-gradient-to-r from-violet-600/25 to-fuchsia-600/25 hover:from-violet-600/35 hover:to-fuchsia-600/35 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all"
+              aria-label="My GupShup Vibe Recap"
+              className="min-w-[40px] min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-violet-600/25 to-fuchsia-600/25 hover:from-violet-600/35 hover:to-fuchsia-600/35 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all"
             >
-              <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
-              <span>Recap</span>
+              <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="hidden sm:inline">Recap</span>
             </button>
             <button
               type="button"
@@ -370,15 +371,15 @@ export function Profile({
           )}
 
           <div
-            className={`px-4 sm:px-6 pb-5 space-y-4 relative z-10 ${
-              isGupShupOfficial ? '-mt-12 sm:-mt-14' : '-mt-9 sm:-mt-11'
+            className={`px-4 sm:px-6 pb-5 space-y-3.5 sm:space-y-4 relative z-10 ${
+              isGupShupOfficial ? '-mt-10 sm:-mt-14' : '-mt-9 sm:-mt-11'
             }`}
           >
             {isGupShupOfficial ? (
               <>
               {/* Flagship Portrait + Editorial Identity Lockup */}
-              <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5">
-                <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0">
+              <div className="flex items-end gap-3.5 sm:gap-5">
+                <div className="relative w-20 h-20 sm:w-28 sm:h-28 shrink-0">
                   <FloatingProfileNote
                     note={getActiveNote(currentUser)}
                     isOwnProfile
@@ -390,7 +391,7 @@ export function Profile({
                       }
                     }}
                   />
-                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_28px_rgba(168,85,247,0.38)]">
+                  <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)]">
                     <img
                       src={optimizeCloudinaryUrl(
                         currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
@@ -398,25 +399,25 @@ export function Profile({
                       )}
                       alt={currentUser.display_name}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full rounded-full object-cover border-4 border-[#131024]"
+                      className="w-full h-full rounded-full object-cover border-[3px] sm:border-4 border-[#131024]"
                     />
                   </div>
-                  <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-1 border border-violet-400/35 shadow-lg">
-                    <VerificationBadge tier="gupshup" size="md" />
+                  <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
+                    <VerificationBadge tier="gupshup" size="sm" />
                   </span>
                 </div>
 
-                <div className="min-w-0 flex-1 sm:pb-1 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                <div className="min-w-0 flex-1 pt-10 sm:pt-14 pb-0.5 space-y-0.5 sm:space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h2 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
                       {currentUser.display_name}
                     </h2>
-                    <VerificationBadge tier="gupshup" size="md" />
+                    <VerificationBadge tier="gupshup" size="sm" />
                   </div>
-                  <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="font-semibold text-white/90">@{currentUser.handle}</span>
+                  <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="font-semibold text-white/90 truncate">@{currentUser.handle}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Official GupShup Channel</span>
+                    <span>Verified</span>
                   </div>
                 </div>
               </div>
@@ -721,11 +722,13 @@ export function Profile({
                   onClick={() => setShowOfficialAlertModal(true)}
                   className="col-span-2 min-h-[46px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/15 to-violet-600/20 hover:from-emerald-500/30 hover:to-violet-600/30 border border-emerald-400/40 text-emerald-100 text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
                 >
-                  <span className="inline-flex items-center gap-2">
+                  <span className="inline-flex items-center gap-2 min-w-0">
                     <Megaphone className="w-4 h-4 text-emerald-300 shrink-0" />
-                    <span>Broadcast Official Update Alert</span>
+                    <span className="truncate">Broadcast Official Update Alert</span>
                   </span>
-                  <span className="text-[11px] text-emerald-300 font-semibold">All Users</span>
+                  <span className="text-[11px] text-emerald-300 font-semibold shrink-0 whitespace-nowrap">
+                    All Users
+                  </span>
                 </button>
               )}
             </div>
