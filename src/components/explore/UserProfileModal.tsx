@@ -37,6 +37,7 @@ import { useCall } from '../../contexts/CallContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { AMA_ICEBREAKER_QUESTIONS, DEFAULT_AMA_PROMPT } from '../../lib/ama';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
+import { getActiveNote } from '../../lib/notes';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
@@ -50,6 +51,10 @@ import {
 } from '../common/VerificationBadge';
 import { MentionText } from '../common/MentionAutocomplete';
 import { ReportModal, ReportTarget } from '../modals/ReportModal';
+import { FloatingProfileNote } from '../notes/FloatingProfileNote';
+import { NoteComposerModal } from '../notes/NoteComposerModal';
+import { NoteViewerModal } from '../notes/NoteViewerModal';
+import { OfficialBannerDecor } from '../profile/OfficialBannerDecor';
 import { QRCodeCardModal } from '../profile/QRCodeCardModal';
 import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
@@ -130,6 +135,8 @@ export function UserProfileModal({
   const [amaSentBanner, setAmaSentBanner] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [reportToast, setReportToast] = useState('');
+  const [showNoteViewer, setShowNoteViewer] = useState(false);
+  const [showNoteComposer, setShowNoteComposer] = useState(false);
 
   useEffect(() => {
     setProfileStack(userId ? [userId] : []);
@@ -142,6 +149,8 @@ export function UserProfileModal({
     setAmaDraft('');
     setAmaSentBanner(false);
     setReportTarget(null);
+    setShowNoteViewer(false);
+    setShowNoteComposer(false);
   }, [userId]);
 
   const activeUserId = profileStack[profileStack.length - 1] || null;
@@ -294,7 +303,7 @@ export function UserProfileModal({
   );
   const hasActiveBlink = visibleUserBlinks.length > 0;
   const hasCloseFriendsBlink = visibleUserBlinks.some((b) => isCloseFriendsBlink(b));
-  const hasActiveNote = Boolean(user.active_note && user.active_note.expiresAt > nowIso);
+  const activeUserNote = getActiveNote(user);
 
   const handleCopyProfileLink = () => {
     const shareUrl = `${window.location.origin}/?u=${encodeURIComponent(user.handle)}`;
@@ -313,10 +322,23 @@ export function UserProfileModal({
     }
   };
 
+  const verificationTier = getUserVerificationTier(user);
+  const isGupShupOfficial = verificationTier === 'gupshup';
+
   return (
-    <div className="fixed inset-0 z-50 md:absolute md:inset-0 md:z-30 bg-[#08090f] flex flex-col overflow-hidden">
+    <div
+      className={`fixed inset-0 z-50 md:absolute md:inset-0 md:z-30 flex flex-col overflow-hidden ${
+        isGupShupOfficial ? 'bg-gradient-to-b from-[#0e0b1d] via-[#090912] to-[#08090f]' : 'bg-[#08090f]'
+      }`}
+    >
       {/* Sticky Full-Screen Instagram-Style Header */}
-      <header className="shrink-0 bg-[#08090f]/95 backdrop-blur-xl border-b border-white/10 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6">
+      <header
+        className={`shrink-0 backdrop-blur-xl border-b pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6 ${
+          isGupShupOfficial
+            ? 'bg-[#0e0b1c]/95 border-violet-400/20'
+            : 'bg-[#08090f]/95 border-white/10'
+        }`}
+      >
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -332,15 +354,21 @@ export function UserProfileModal({
                 <span className="text-base sm:text-lg font-extrabold text-white truncate">
                   @{user.handle}
                 </span>
-                <VerificationBadge tier={getUserVerificationTier(user)} size="md" />
+                <VerificationBadge tier={verificationTier} size="md" />
                 {user.is_private && <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
               </div>
               <div
                 className={`text-[11px] font-medium ${
-                  isOnline ? 'text-emerald-400' : 'text-zinc-400'
+                  isGupShupOfficial
+                    ? 'text-violet-300'
+                    : isOnline
+                    ? 'text-emerald-400'
+                    : 'text-zinc-400'
                 }`}
               >
-                {formatPresenceLabel(isOnline, user.last_seen)}
+                {isGupShupOfficial
+                  ? `Official GupShup Account · ${formatPresenceLabel(isOnline, user.last_seen)}`
+                  : formatPresenceLabel(isOnline, user.last_seen)}
               </div>
             </div>
           </div>
@@ -449,208 +477,389 @@ export function UserProfileModal({
       {/* Full-Screen Scrollable Profile Body */}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-3.5 sm:px-8 py-4 sm:py-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] space-y-5 sm:space-y-6">
-          {/* Instagram-Style Profile Hero Card */}
-          <div className="rounded-3xl bg-[#11121A] border border-white/10 overflow-hidden shadow-xl shadow-black/40">
-            {/* Compact Ambient Banner */}
-            <div className="relative h-16 sm:h-24 bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
-              <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
-              <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
-              {user.vibe && (
-                <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
-                  {user.vibe}
+          <div
+            className={
+              isGupShupOfficial
+                ? 'rounded-3xl bg-gradient-to-b from-[#17122c] via-[#10101c] to-[#0d0e16] border border-violet-400/25 shadow-2xl shadow-violet-950/35'
+                : 'rounded-3xl bg-[#11121A] border border-white/10 shadow-xl shadow-black/40'
+            }
+          >
+            {isGupShupOfficial ? (
+              <OfficialBannerDecor vibe={user.vibe} />
+            ) : (
+              <div className="relative h-24 sm:h-28 rounded-t-3xl bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
+                <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
+                <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
+                {user.vibe && (
+                  <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+                    {user.vibe}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div
+              className={`px-4 sm:px-6 pb-5 space-y-4 relative z-10 ${
+                isGupShupOfficial ? '-mt-12 sm:-mt-14' : '-mt-9 sm:-mt-11'
+              }`}
+            >
+              {isGupShupOfficial ? (
+                <>
+                {/* Flagship Portrait + Editorial Identity Lockup */}
+                <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5">
+                  <div className="relative shrink-0 w-fit">
+                    <FloatingProfileNote
+                      note={activeUserNote}
+                      isOwnProfile={isMe}
+                      onClick={() => {
+                        if (activeUserNote) {
+                          setShowNoteViewer(true);
+                        } else if (isMe) {
+                          setShowNoteComposer(true);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!hasActiveBlink || !onOpenBlink}
+                      onClick={() => {
+                        if (hasActiveBlink && onOpenBlink) {
+                          onClose();
+                          onOpenBlink(user.id);
+                        }
+                      }}
+                      className={`relative block rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_28px_rgba(168,85,247,0.38)] ${
+                        hasActiveBlink ? 'cursor-pointer active:scale-95 transition-transform' : 'cursor-default'
+                      }`}
+                      title={hasActiveBlink ? 'View active Blink story' : undefined}
+                    >
+                      <img
+                        src={optimizeCloudinaryUrl(
+                          user.avatar_url || getUserAvatarFallback(user.handle),
+                          { width: 280 }
+                        )}
+                        alt={user.display_name}
+                        referrerPolicy="no-referrer"
+                        className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-4 border-[#131024]"
+                      />
+                    </button>
+                    <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-1 border border-violet-400/35 shadow-lg pointer-events-none">
+                      <VerificationBadge tier="gupshup" size="md" />
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1 sm:pb-1 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                        {user.display_name}
+                      </h2>
+                      <VerificationBadge tier="gupshup" size="md" />
+                    </div>
+                    <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-semibold text-white/90">@{user.handle}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Official GupShup Channel</span>
+                      {followsMe && !isMe && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-zinc-300">
+                            {iFollow ? 'Mutual friends' : 'Follows you'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              )}
-            </div>
 
-            <div className="px-4 sm:px-6 pb-5 -mt-8 sm:-mt-10 space-y-4 relative z-10">
-              {/* Avatar + Stats Row */}
-              <div className="flex items-center gap-4 sm:gap-6">
-                <button
-                  type="button"
-                  disabled={!hasActiveBlink || !onOpenBlink}
-                  onClick={() => {
-                    if (hasActiveBlink && onOpenBlink) {
-                      onClose();
-                      onOpenBlink(user.id);
-                    }
-                  }}
-                  className={`relative shrink-0 rounded-full ${
-                    hasActiveBlink
-                      ? hasCloseFriendsBlink
-                        ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300 cursor-pointer active:scale-95 transition-transform'
-                        : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
-                      : 'cursor-default'
-                  }`}
-                  title={
-                    hasActiveBlink
-                      ? hasCloseFriendsBlink
-                        ? 'View Close Friends Blink'
-                        : 'View active Blink story'
-                      : undefined
-                  }
-                >
-                  <img
-                    src={optimizeCloudinaryUrl(
-                      user.avatar_url || getUserAvatarFallback(user.handle),
-                      { width: 240 }
-                    )}
-                    alt={user.display_name}
-                    referrerPolicy="no-referrer"
-                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl"
-                  />
-                  {isOnline && (
-                    <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
+                {/* Bio, Interests & Links */}
+                <div className="space-y-1.5">
+                  {user.bio && (
+                    <p className="text-sm text-zinc-100 leading-relaxed">{user.bio}</p>
                   )}
-                </button>
 
-                <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
-                  <div className="py-1.5 rounded-xl">
-                    <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                  {user.interests && user.interests.length > 0 && (
+                    <div className="text-xs text-zinc-400 pt-0.5">{user.interests.join(' · ')}</div>
+                  )}
+
+                  {user.links && user.links.length > 0 && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                      {user.links.map((lnk, idx) => (
+                        <a
+                          key={idx}
+                          href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-violet-300 hover:underline inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>{lnk.replace(/^https?:\/\//, '')}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+
+                  {!isMe && mutualFollowers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFollowListType('mutual')}
+                      className="pt-1.5 flex items-center gap-2 text-left group"
+                    >
+                      <div className="flex items-center -space-x-2 shrink-0">
+                        {mutualFollowers.slice(0, 3).map((mf) => (
+                          <img
+                            key={mf.id}
+                            src={mf.avatar_url || getUserAvatarFallback(mf.handle)}
+                            alt={mf.display_name}
+                            referrerPolicy="no-referrer"
+                            className="w-6 h-6 rounded-full object-cover ring-2 ring-[#131024]"
+                          />
+                        ))}
+                      </div>
+                      <span className="text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors leading-snug">
+                        Followed by{' '}
+                        <span className="font-semibold text-zinc-200">
+                          @{mutualFollowers[0].handle}
+                        </span>
+                        {mutualFollowers.length === 2 && (
+                          <>
+                            {' '}
+                            and{' '}
+                            <span className="font-semibold text-zinc-200">
+                              @{mutualFollowers[1].handle}
+                            </span>
+                          </>
+                        )}
+                        {mutualFollowers.length > 2 && (
+                          <>
+                            ,{' '}
+                            <span className="font-semibold text-zinc-200">
+                              @{mutualFollowers[1].handle}
+                            </span>{' '}
+                            and{' '}
+                            <span className="font-semibold text-zinc-200">
+                              {mutualFollowers.length - 2}{' '}
+                              {mutualFollowers.length - 2 === 1 ? 'other' : 'others'}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Authoritative Full-Width Divided Metrics Strip */}
+                <div className="grid grid-cols-3 divide-x divide-violet-400/15 border-y border-violet-400/15 py-2.5 text-center">
+                  <div className="py-1">
+                    <div className="text-lg sm:text-xl font-extrabold text-white font-mono-num leading-tight">
                       {userSparks.length}
                     </div>
-                    <div className="text-[11px] text-zinc-400">Sparks</div>
+                    <div className="text-[11px] text-violet-200/70">Dispatches</div>
                   </div>
                   <button
                     type="button"
                     disabled={!canViewPrivate}
                     onClick={() => canViewPrivate && setFollowListType('followers')}
-                    className="py-1.5 rounded-xl hover:bg-white/[0.04] disabled:opacity-70 transition-colors"
+                    className="py-1 hover:bg-violet-500/10 disabled:opacity-70 transition-colors"
                   >
-                    <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                    <div className="text-lg sm:text-xl font-extrabold text-white font-mono-num leading-tight">
                       {followers.length}
                     </div>
-                    <div className="text-[11px] text-zinc-400">Followers</div>
+                    <div className="text-[11px] text-violet-200/70">Followers</div>
                   </button>
                   <button
                     type="button"
                     disabled={!canViewPrivate}
                     onClick={() => canViewPrivate && setFollowListType('following')}
-                    className="py-1.5 rounded-xl hover:bg-white/[0.04] disabled:opacity-70 transition-colors"
+                    className="py-1 hover:bg-violet-500/10 disabled:opacity-70 transition-colors"
                   >
-                    <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                    <div className="text-lg sm:text-xl font-extrabold text-white font-mono-num leading-tight">
                       {following.length}
                     </div>
-                    <div className="text-[11px] text-zinc-400">Following</div>
+                    <div className="text-[11px] text-violet-200/70">Following</div>
                   </button>
                 </div>
-              </div>
+                </>
+              ) : (
+                <>
+                {/* Avatar + Floating Note + Stats Row */}
+                <div className="flex items-center gap-4 sm:gap-6">
+                  <div className="relative shrink-0">
+                    <FloatingProfileNote
+                      note={activeUserNote}
+                      isOwnProfile={isMe}
+                      onClick={() => {
+                        if (activeUserNote) {
+                          setShowNoteViewer(true);
+                        } else if (isMe) {
+                          setShowNoteComposer(true);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!hasActiveBlink || !onOpenBlink}
+                      onClick={() => {
+                        if (hasActiveBlink && onOpenBlink) {
+                          onClose();
+                          onOpenBlink(user.id);
+                        }
+                      }}
+                      className={`relative block rounded-full ${
+                        hasActiveBlink
+                          ? hasCloseFriendsBlink
+                            ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300 cursor-pointer active:scale-95 transition-transform'
+                            : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
+                          : 'cursor-default'
+                      }`}
+                      title={
+                        hasActiveBlink
+                          ? hasCloseFriendsBlink
+                            ? 'View Close Friends Blink'
+                            : 'View active Blink story'
+                          : undefined
+                      }
+                    >
+                      <img
+                        src={optimizeCloudinaryUrl(
+                          user.avatar_url || getUserAvatarFallback(user.handle),
+                          { width: 240 }
+                        )}
+                        alt={user.display_name}
+                        referrerPolicy="no-referrer"
+                        className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl"
+                      />
+                      {isOnline && (
+                        <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
+                      )}
+                    </button>
+                  </div>
 
-              {/* Name, Bio, Interests & Links */}
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                    {user.display_name}
-                  </h2>
-                  <VerificationBadge
-                    tier={getUserVerificationTier(user)}
-                    size="sm"
-                    showLabel={isElevatedVerificationTier(getUserVerificationTier(user))}
-                  />
+                  <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
+                    <div className="py-1.5 rounded-xl">
+                      <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                        {userSparks.length}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Sparks</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canViewPrivate}
+                      onClick={() => canViewPrivate && setFollowListType('followers')}
+                      className="py-1.5 rounded-xl hover:bg-white/[0.04] disabled:opacity-70 transition-colors"
+                    >
+                      <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                        {followers.length}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Followers</div>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canViewPrivate}
+                      onClick={() => canViewPrivate && setFollowListType('following')}
+                      className="py-1.5 rounded-xl hover:bg-white/[0.04] disabled:opacity-70 transition-colors"
+                    >
+                      <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                        {following.length}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">Following</div>
+                    </button>
+                  </div>
                 </div>
 
-                {followsMe && !isMe && (
-                  <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                    <span>{iFollow ? 'Mutual friends' : 'Follows you'}</span>
+                {/* Name, Bio, Interests & Links */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                      {user.display_name}
+                    </h2>
+                    <VerificationBadge
+                      tier={verificationTier}
+                      size="sm"
+                      showLabel={isElevatedVerificationTier(verificationTier)}
+                    />
                   </div>
-                )}
 
-                {user.bio && (
-                  <p className="text-sm text-zinc-200 leading-relaxed pt-0.5">{user.bio}</p>
-                )}
+                  {followsMe && !isMe && (
+                    <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                      <span>{iFollow ? 'Mutual friends' : 'Follows you'}</span>
+                    </div>
+                  )}
 
-                {user.interests && user.interests.length > 0 && (
-                  <div className="text-xs text-zinc-400 pt-0.5">{user.interests.join(' · ')}</div>
-                )}
+                  {user.bio && (
+                    <p className="text-sm text-zinc-200 leading-relaxed">{user.bio}</p>
+                  )}
 
-                {user.links && user.links.length > 0 && (
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
-                    {user.links.map((lnk, idx) => (
-                      <a
-                        key={idx}
-                        href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-fuchsia-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>{lnk.replace(/^https?:\/\//, '')}</span>
-                      </a>
-                    ))}
-                  </div>
-                )}
+                  {user.interests && user.interests.length > 0 && (
+                    <div className="text-xs text-zinc-400 pt-0.5">{user.interests.join(' · ')}</div>
+                  )}
 
-                {/* Instagram-Style Mutual Followers Row */}
-                {!isMe && mutualFollowers.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFollowListType('mutual')}
-                    className="pt-1.5 flex items-center gap-2 text-left group"
-                  >
-                    <div className="flex items-center -space-x-2 shrink-0">
-                      {mutualFollowers.slice(0, 3).map((mf) => (
-                        <img
-                          key={mf.id}
-                          src={mf.avatar_url || getUserAvatarFallback(mf.handle)}
-                          alt={mf.display_name}
-                          referrerPolicy="no-referrer"
-                          className="w-6 h-6 rounded-full object-cover ring-2 ring-[#11121A]"
-                        />
+                  {user.links && user.links.length > 0 && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                      {user.links.map((lnk, idx) => (
+                        <a
+                          key={idx}
+                          href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-fuchsia-400 hover:underline inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>{lnk.replace(/^https?:\/\//, '')}</span>
+                        </a>
                       ))}
                     </div>
-                    <span className="text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors leading-snug">
-                      Followed by{' '}
-                      <span className="font-semibold text-zinc-200">
-                        @{mutualFollowers[0].handle}
-                      </span>
-                      {mutualFollowers.length === 2 && (
-                        <>
-                          {' '}
-                          and{' '}
-                          <span className="font-semibold text-zinc-200">
-                            @{mutualFollowers[1].handle}
-                          </span>
-                        </>
-                      )}
-                      {mutualFollowers.length > 2 && (
-                        <>
-                          ,{' '}
-                          <span className="font-semibold text-zinc-200">
-                            @{mutualFollowers[1].handle}
-                          </span>{' '}
-                          and{' '}
-                          <span className="font-semibold text-zinc-200">
-                            {mutualFollowers.length - 2}{' '}
-                            {mutualFollowers.length - 2 === 1 ? 'other' : 'others'}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                  </button>
-                )}
-              </div>
+                  )}
 
-              {/* Active 24h Note */}
-              {hasActiveNote && user.active_note && (
-                <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-3 flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-fuchsia-400 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-zinc-400">24h Note</div>
-                    <p className="text-xs text-white leading-snug mt-0.5">
-                      <MentionText
-                        text={user.active_note.text}
-                        onMentionClick={(uid) => setProfileStack((prev) => [...prev, uid])}
-                        onHashtagClick={
-                          onHashtagClick
-                            ? (tag) => {
-                                onClose();
-                                onHashtagClick(tag);
-                              }
-                            : undefined
-                        }
-                      />
-                    </p>
-                  </div>
+                  {/* Instagram-Style Mutual Followers Row */}
+                  {!isMe && mutualFollowers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFollowListType('mutual')}
+                      className="pt-1.5 flex items-center gap-2 text-left group"
+                    >
+                      <div className="flex items-center -space-x-2 shrink-0">
+                        {mutualFollowers.slice(0, 3).map((mf) => (
+                          <img
+                            key={mf.id}
+                            src={mf.avatar_url || getUserAvatarFallback(mf.handle)}
+                            alt={mf.display_name}
+                            referrerPolicy="no-referrer"
+                            className="w-6 h-6 rounded-full object-cover ring-2 ring-[#11121A]"
+                          />
+                        ))}
+                      </div>
+                      <span className="text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors leading-snug">
+                        Followed by{' '}
+                        <span className="font-semibold text-zinc-200">
+                          @{mutualFollowers[0].handle}
+                        </span>
+                        {mutualFollowers.length === 2 && (
+                          <>
+                            {' '}
+                            and{' '}
+                            <span className="font-semibold text-zinc-200">
+                              @{mutualFollowers[1].handle}
+                            </span>
+                          </>
+                        )}
+                        {mutualFollowers.length > 2 && (
+                          <>
+                            ,{' '}
+                            <span className="font-semibold text-zinc-200">
+                              @{mutualFollowers[1].handle}
+                            </span>{' '}
+                            and{' '}
+                            <span className="font-semibold text-zinc-200">
+                              {mutualFollowers.length - 2}{' '}
+                              {mutualFollowers.length - 2 === 1 ? 'other' : 'others'}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    </button>
+                  )}
                 </div>
+                </>
               )}
 
               {/* Profile Anthem */}
@@ -845,12 +1054,14 @@ export function UserProfileModal({
                 onClick={() => setProfileTab('sparks')}
                 className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'sparks'
-                    ? 'border-fuchsia-400 text-white'
+                    ? isGupShupOfficial
+                      ? 'border-violet-400 text-white'
+                      : 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <Grid3X3 className="w-4 h-4 text-fuchsia-400" />
-                <span>Sparks</span>
+                <Grid3X3 className={`w-4 h-4 ${isGupShupOfficial ? 'text-violet-400' : 'text-fuchsia-400'}`} />
+                <span>{isGupShupOfficial ? 'Dispatches' : 'Sparks'}</span>
                 <span className="font-mono-num text-[11px] opacity-75">{userSparks.length}</span>
               </button>
               <button
@@ -858,11 +1069,13 @@ export function UserProfileModal({
                 onClick={() => setProfileTab('tagged')}
                 className={`min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'tagged'
-                    ? 'border-fuchsia-400 text-white'
+                    ? isGupShupOfficial
+                      ? 'border-violet-400 text-white'
+                      : 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <Tag className="w-4 h-4 text-fuchsia-400" />
+                <Tag className={`w-4 h-4 ${isGupShupOfficial ? 'text-violet-400' : 'text-fuchsia-400'}`} />
                 <span>Tagged</span>
                 <span className="font-mono-num text-[11px] opacity-75">{taggedSparks.length}</span>
               </button>
@@ -1210,6 +1423,26 @@ export function UserProfileModal({
           {reportToast}
         </div>
       )}
+
+      <NoteViewerModal
+        user={showNoteViewer ? user : null}
+        onEditOwnNote={() => setShowNoteComposer(true)}
+        onClose={() => setShowNoteViewer(false)}
+        onViewProfile={(uid) => setProfileStack((prev) => [...prev, uid])}
+        onHashtagClick={
+          onHashtagClick
+            ? (tag) => {
+                onClose();
+                onHashtagClick(tag);
+              }
+            : undefined
+        }
+      />
+
+      <NoteComposerModal
+        isOpen={showNoteComposer}
+        onClose={() => setShowNoteComposer(false)}
+      />
     </div>
   );
 }

@@ -918,6 +918,18 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
             requireInteraction: true,
           });
 
+          void sendPushToUsers([calleeId], {
+            category: 'calls',
+            title: `${callerProfile.display_name} is calling`,
+            body: 'Incoming GupShup voice call — tap to answer',
+            maskedTitle: 'Incoming Voice Call',
+            maskedBody: 'Tap to open GupShup',
+            chatId: chatId || undefined,
+            tab: 'chats',
+            tag: `gupshup-call-${callId}`,
+            requireInteraction: true,
+          });
+
           ack?.({
             ok: true,
             call: {

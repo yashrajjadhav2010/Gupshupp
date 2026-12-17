@@ -37,6 +37,7 @@ import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { MusicTrack, SparkPost, UserProfile } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { NoteComposerModal } from '../notes/NoteComposerModal';
 import { NotesFeed } from '../notes/NotesFeed';
 import { NoteViewerModal } from '../notes/NoteViewerModal';
 import { CommentsSheet } from '../sparks/CommentsSheet';
@@ -76,6 +77,8 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
   const [placeFilter, setPlaceFilter] = useState<string | null>(null);
   const [audioFilterId, setAudioFilterId] = useState<string | null>(null);
   const [selectedNoteUser, setSelectedNoteUser] = useState<UserProfile | null>(null);
+  const [noteNavUsers, setNoteNavUsers] = useState<UserProfile[]>([]);
+  const [noteComposerOpen, setNoteComposerOpen] = useState(false);
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
@@ -377,7 +380,12 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
 
         {/* 24h Notes Feed (All tab) */}
         {discoveryTab === 'all' && !query.trim() && (
-          <NotesFeed onSelectNoteUser={(u) => setSelectedNoteUser(u)} />
+          <NotesFeed
+            onSelectNoteUser={(u, ordered) => {
+              setNoteNavUsers(ordered);
+              setSelectedNoteUser(u);
+            }}
+          />
         )}
 
         {/* Trending #Hashtags */}
@@ -990,9 +998,17 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
 
       <NoteViewerModal
         user={selectedNoteUser}
+        orderedUsers={noteNavUsers}
+        onSelectUser={(u) => setSelectedNoteUser(u)}
+        onEditOwnNote={() => setNoteComposerOpen(true)}
         onClose={() => setSelectedNoteUser(null)}
         onViewProfile={onViewProfile}
         onHashtagClick={onHashtagClick}
+      />
+
+      <NoteComposerModal
+        isOpen={noteComposerOpen}
+        onClose={() => setNoteComposerOpen(false)}
       />
     </div>
   );

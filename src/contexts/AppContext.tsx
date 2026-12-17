@@ -72,6 +72,7 @@ import {
 import { hashPin } from '../services/vaultCrypto';
 import {
   BROADCAST_CHAT_KEY,
+  getChatVerificationTier,
   GUPSHUP_BADGE_MARKER,
   GUPSHUP_CHAT_VALUE,
   isChatBroadcastMode,
@@ -79,6 +80,18 @@ import {
   OFFICIAL_CHAT_KEY,
   VerificationTier,
 } from '../components/common/VerificationBadge';
+import {
+  buildInvitePreviewFromChat,
+  extractInviteCodeFromInput,
+  generateInviteCode,
+  GroupInviteConfig,
+  GroupJoinRequest,
+  INVITE_CONFIG_KEY,
+  INVITE_REQUESTS_KEY,
+  PublicGroupInvitePreview,
+  readGroupInviteConfig,
+  readGroupJoinRequests,
+} from '../lib/groupInvites';
 import {
   encodeSparkPollPayload,
   encodeSparkRepostPayload,
@@ -220,7 +233,8 @@ interface AppContextValue {
   checkUsernameAvailable: (handle: string) => Promise<boolean>;
   openOrCreateDirectChat: (
     targetUserId: string,
-    initialText?: string
+    initialText?: string,
+    options?: { stayOnCurrentScreen?: boolean }
   ) => Promise<{ chatId?: string; requested?: boolean }>;
   createGroupChat: (payload: {
     name: string;
@@ -416,6 +430,28 @@ interface AppContextValue {
     questionId: string,
     blinkId?: string
   ) => Promise<void>;
+  generateOrUpdateGroupInvite: (
+    chatId: string,
+    options?: { resetCode?: boolean; enabled?: boolean; requireApproval?: boolean }
+  ) => Promise<GroupInviteConfig | null>;
+  lookupGroupInvite: (
+    codeOrUrl: string
+  ) => Promise<{ invite: PublicGroupInvitePreview | null; error?: string }>;
+  requestOrJoinGroupByInvite: (
+    codeOrUrl: string,
+    note?: string
+  ) => Promise<{
+    status: 'joined' | 'pending' | 'already_member' | 'error';
+    chatId?: string;
+    invite?: PublicGroupInvitePreview;
+    error?: string;
+  }>;
+  fetchGroupJoinRequests: (chatId: string) => Promise<GroupJoinRequest[]>;
+  resolveGroupJoinRequest: (
+    chatId: string,
+    requesterId: string,
+    action: 'approve' | 'decline'
+  ) => Promise<boolean>;
   refreshWorkspaceData: () => Promise<void>;
 }
 
@@ -1910,8 +1946,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const openOrCreateDirectChat = useCallback(
-    async (targetUserId: string, initialText?: string) => {
+    async (
+      targetUserId: string,
+      initialText?: string,
+      options?: { stayOnCurrentScreen?: boolean }
+    ) => {
       if (!authUserId || targetUserId === authUserId) return {};
+      const shouldNavigate = !options?.stayOnCurrentScreen;
 
       const existing = chats.find(
         (c) =>
@@ -1929,8 +1970,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             await supabase.from('chats').update({ deleted_by: nextDel }).eq('id', existing.id);
           }
         }
-        setActiveChatId(existing.id);
-        setActiveTab('chats');
+        if (shouldNavigate) {
+          setActiveChatId(existing.id);
+          setActiveTab('chats');
+        }
         return { chatId: existing.id };
       }
 
@@ -1954,8 +1997,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           updated_at: nowIso,
         };
         setChats((prev) => [created, ...prev]);
-        setActiveChatId(created.id);
-        setActiveTab('chats');
+        if (shouldNavigate) {
+          setActiveChatId(created.id);
+          setActiveTab('chats');
+        }
         return { chatId: created.id };
       }
 
@@ -1986,6 +2031,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .single();
 
         if (chatData) {
+          setChats((prev) => [chatData as Chat, ...prev]);
           await supabase.from('message_requests').upsert({
             sender_id: authUserId,
             recipient_id: targetUserId,
@@ -2010,8 +2056,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             tab: 'chats',
             tag: `gupshup-req-${chatData.id}`,
           });
-          setActiveChatId(chatData.id);
-          setActiveTab('chats');
+          if (shouldNavigate) {
+            setActiveChatId(chatData.id);
+            setActiveTab('chats');
+          }
           return { chatId: chatData.id, requested: true };
         }
         return { requested: true };
@@ -2030,8 +2078,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (created) {
         setChats((prev) => [created as Chat, ...prev]);
-        setActiveChatId(created.id);
-        setActiveTab('chats');
+        if (shouldNavigate) {
+          setActiveChatId(created.id);
+          setActiveTab('chats');
+        }
         return { chatId: created.id };
       }
       return {};
@@ -2758,6 +2808,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         entity_id: AMA_NOTIFICATION_ENTITY_ID,
         message: encoded,
       });
+      if (!error) {
+        triggerRemoteWebPush({
+          recipientIds: [targetUserId],
+          category: 'social',
+          title: 'New Anonymous AMA Question ❓',
+          body: cleanQuestion,
+          maskedTitle: 'GupShup AMA',
+          maskedBody: 'Someone asked you an anonymous question',
+          tab: 'profile',
+          tag: `gupshup-ama-${targetUserId}`,
+        });
+      }
       if (!error) {
         triggerRemoteWebPush({
           recipientIds: [targetUserId],
@@ -4216,25 +4278,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const publishNote = useCallback(
     async (payload: { text: string; themeId: string; musicTrack?: MusicTrack | null }) => {
       if (!authUserId) return;
+      const cleanText = payload.text.trim().slice(0, 100);
+      if (!cleanText && !payload.musicTrack) return;
+
       const now = new Date();
+      const noteId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
       const note: UserNote = {
-        id: crypto.randomUUID(),
-        text: payload.text.trim().slice(0, 100),
+        id: noteId,
+        text: cleanText,
         themeId: payload.themeId,
         musicTrack: payload.musicTrack || null,
         createdAt: now.toISOString(),
         expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
       };
       await updateCurrentUser({ active_note: note });
-      if (!isPreviewMode) {
+      if (!isPreviewMode && cleanText) {
         const mentioned = resolveMentionedUsers(note.text, users, authUserId);
-        for (const target of mentioned) {
-          await supabase.from('notifications').insert({
-            recipient_id: target.id,
-            actor_id: authUserId,
-            type: 'blink_mention',
-            entity_id: note.id,
-            message: 'mentioned you in a 24h Note',
+        if (mentioned.length > 0) {
+          for (const target of mentioned) {
+            await supabase.from('notifications').insert({
+              recipient_id: target.id,
+              actor_id: authUserId,
+              type: 'blink_mention',
+              entity_id: note.id,
+              message: 'mentioned you in a 24h Note',
+            });
+          }
+          triggerRemoteWebPush({
+            recipientIds: mentioned.map((m) => m.id),
+            category: 'social',
+            title: `${currentUserRef.current?.display_name || 'Someone'} mentioned you in a Note`,
+            body: cleanText,
+            tab: 'explore',
+            tag: `note-mention-${note.id}`,
           });
         }
       }
@@ -5013,6 +5093,437 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [authUserId, chats, isPreviewMode]
   );
 
+  const syncInviteConfigToServer = useCallback(
+    async (chat: Chat, config: GroupInviteConfig, pendingRequests: GroupJoinRequest[]) => {
+      if (!authUserId) return;
+      try {
+        await fetch('/api/invites', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorUserId: authUserId,
+            chatId: chat.id,
+            code: config.code,
+            enabled: config.enabled,
+            requireApproval: config.requireApproval,
+            groupName: chat.group_name || 'Group Chat',
+            groupDescription: chat.group_description || '',
+            groupAvatar: chat.group_avatar || '',
+            memberCount: chat.participants.length,
+            verifiedTier: getChatVerificationTier(chat, usersById),
+            isBroadcast: isChatBroadcastMode(chat),
+            adminIds: chat.admins || [authUserId],
+            participantIds: chat.participants || [authUserId],
+            pendingRequests,
+          }),
+        });
+      } catch {
+        // Keep local & Supabase state intact if offline
+      }
+    },
+    [authUserId, usersById]
+  );
+
+  const generateOrUpdateGroupInvite = useCallback(
+    async (
+      chatId: string,
+      options?: { resetCode?: boolean; enabled?: boolean; requireApproval?: boolean }
+    ): Promise<GroupInviteConfig | null> => {
+      if (!authUserId) return null;
+      const existingChat = chatsRef.current.find((c) => c.id === chatId);
+      if (!existingChat || !existingChat.is_group) return null;
+      const isGroupAdmin = Boolean(existingChat.admins?.includes(authUserId));
+      const isPlatformOwner = isOwnerAdminEmail(authenticatedEmailRef.current);
+      if (!isGroupAdmin && !isPlatformOwner) return null;
+
+      const currentConfig = readGroupInviteConfig(existingChat);
+      const nextCode =
+        !currentConfig || options?.resetCode ? generateInviteCode(10) : currentConfig.code;
+      const nextConfig: GroupInviteConfig = {
+        code: nextCode,
+        enabled:
+          options?.enabled !== undefined
+            ? options.enabled
+            : currentConfig?.enabled ?? true,
+        requireApproval:
+          options?.requireApproval !== undefined
+            ? options.requireApproval
+            : currentConfig?.requireApproval ?? false,
+        createdBy: currentConfig?.createdBy || authUserId,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const nextNicknames = {
+        ...(existingChat.nicknames || {}),
+        [INVITE_CONFIG_KEY]: JSON.stringify(nextConfig),
+      };
+      const pendingRequests = readGroupJoinRequests(existingChat);
+
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, nicknames: nextNicknames } : c))
+      );
+
+      if (!isPreviewMode && isSupabaseConfigured) {
+        await supabase
+          .from('chats')
+          .update({ nicknames: nextNicknames, updated_at: new Date().toISOString() })
+          .eq('id', chatId);
+      }
+
+      await syncInviteConfigToServer(existingChat, nextConfig, pendingRequests);
+      return nextConfig;
+    },
+    [authUserId, isPreviewMode, syncInviteConfigToServer]
+  );
+
+  const lookupGroupInvite = useCallback(
+    async (
+      codeOrUrl: string
+    ): Promise<{ invite: PublicGroupInvitePreview | null; error?: string }> => {
+      const code = extractInviteCodeFromInput(codeOrUrl);
+      if (!code) {
+        return { invite: null, error: 'Please enter a valid group invite link or code.' };
+      }
+
+      try {
+        const res = await fetch(
+          `/api/invites/${encodeURIComponent(code)}${
+            authUserId ? `?userId=${encodeURIComponent(authUserId)}` : ''
+          }`
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { invite?: PublicGroupInvitePreview };
+          if (data.invite) {
+            return { invite: data.invite };
+          }
+        }
+      } catch {
+        // Fallback to local chats scan below
+      }
+
+      const localMatch = chatsRef.current.find((c) => {
+        const cfg = readGroupInviteConfig(c);
+        return cfg && cfg.code === code && cfg.enabled;
+      });
+      if (localMatch) {
+        const cfg = readGroupInviteConfig(localMatch)!;
+        return { invite: buildInvitePreviewFromChat(localMatch, cfg, authUserId || undefined) };
+      }
+
+      return { invite: null, error: 'This group invite link is invalid or has been disabled.' };
+    },
+    [authUserId]
+  );
+
+  const requestOrJoinGroupByInvite = useCallback(
+    async (
+      codeOrUrl: string,
+      note?: string
+    ): Promise<{
+      status: 'joined' | 'pending' | 'already_member' | 'error';
+      chatId?: string;
+      invite?: PublicGroupInvitePreview;
+      error?: string;
+    }> => {
+      if (!authUserId || !currentUserRef.current) {
+        return { status: 'error', error: 'Sign in required to join this group.' };
+      }
+      const code = extractInviteCodeFromInput(codeOrUrl);
+      if (!code) {
+        return { status: 'error', error: 'Invalid group invite link or code.' };
+      }
+
+      const me = currentUserRef.current;
+
+      // Check local chats first (e.g. if user already a member or preview mode)
+      const localChat = chatsRef.current.find((c) => {
+        const cfg = readGroupInviteConfig(c);
+        return cfg && cfg.code === code;
+      });
+      if (localChat && localChat.participants.includes(authUserId)) {
+        const cfg = readGroupInviteConfig(localChat)!;
+        setActiveTab('chats');
+        setActiveChatId(localChat.id);
+        return {
+          status: 'already_member',
+          chatId: localChat.id,
+          invite: buildInvitePreviewFromChat(localChat, cfg, authUserId),
+        };
+      }
+
+      try {
+        const res = await fetch(`/api/invites/${encodeURIComponent(code)}/request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: me.id,
+            displayName: me.display_name,
+            handle: me.handle,
+            avatarUrl: me.avatar_url || '',
+            note: note?.trim().slice(0, 180) || '',
+          }),
+        });
+        const payload = (await res.json().catch(() => ({}))) as {
+          status?: 'joined' | 'pending' | 'already_member';
+          invite?: PublicGroupInvitePreview;
+          supabaseSynced?: boolean;
+          error?: string;
+        };
+
+        if (res.ok && payload.invite) {
+          const chatId = payload.invite.chatId;
+          if (payload.status === 'joined' || payload.status === 'already_member') {
+            if (localChat) {
+              const nextParticipants = Array.from(
+                new Set([...localChat.participants, authUserId])
+              );
+              const nextDeletedBy = (localChat.deleted_by || []).filter((id) => id !== authUserId);
+              setChats((prev) =>
+                prev.map((c) =>
+                  c.id === chatId
+                    ? { ...c, participants: nextParticipants, deleted_by: nextDeletedBy }
+                    : c
+                )
+              );
+            } else if (!isPreviewMode && isSupabaseConfigured) {
+              if (!payload.supabaseSynced) {
+                const { data: chatRow } = await supabase
+                  .from('chats')
+                  .select('*')
+                  .eq('id', chatId)
+                  .single();
+                if (chatRow) {
+                  const row = chatRow as Chat;
+                  const nextParticipants = Array.from(
+                    new Set([...(row.participants || []), authUserId])
+                  );
+                  const nextDeletedBy = (row.deleted_by || []).filter((id) => id !== authUserId);
+                  await supabase
+                    .from('chats')
+                    .update({
+                      participants: nextParticipants,
+                      deleted_by: nextDeletedBy,
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', chatId);
+                }
+              }
+              await fetchAllInitialData(authUserId);
+            }
+            setActiveTab('chats');
+            setActiveChatId(chatId);
+          } else if (payload.status === 'pending' && localChat) {
+            const existingReqs = readGroupJoinRequests(localChat);
+            const nextReq: GroupJoinRequest = {
+              userId: me.id,
+              displayName: me.display_name,
+              handle: me.handle,
+              avatarUrl: me.avatar_url || '',
+              requestedAt: new Date().toISOString(),
+              note: note?.trim().slice(0, 180) || undefined,
+            };
+            const merged = [nextReq, ...existingReqs.filter((r) => r.userId !== me.id)];
+            const nextNicknames = {
+              ...(localChat.nicknames || {}),
+              [INVITE_REQUESTS_KEY]: JSON.stringify(merged),
+            };
+            setChats((prev) =>
+              prev.map((c) => (c.id === chatId ? { ...c, nicknames: nextNicknames } : c))
+            );
+          }
+
+          return {
+            status: payload.status || 'joined',
+            chatId,
+            invite: payload.invite,
+          };
+        }
+
+        if (res.status !== 404) {
+          return { status: 'error', error: payload.error || 'Could not process invite.' };
+        }
+      } catch {
+        // Offline / preview fallback below
+      }
+
+      if (localChat) {
+        const cfg = readGroupInviteConfig(localChat);
+        if (!cfg || !cfg.enabled) {
+          return { status: 'error', error: 'This invite link is disabled or expired.' };
+        }
+        if (!cfg.requireApproval) {
+          const nextParticipants = Array.from(new Set([...localChat.participants, authUserId]));
+          setChats((prev) =>
+            prev.map((c) =>
+              c.id === localChat.id ? { ...c, participants: nextParticipants } : c
+            )
+          );
+          if (!isPreviewMode && isSupabaseConfigured) {
+            await supabase
+              .from('chats')
+              .update({ participants: nextParticipants, updated_at: new Date().toISOString() })
+              .eq('id', localChat.id);
+          }
+          setActiveTab('chats');
+          setActiveChatId(localChat.id);
+          return {
+            status: 'joined',
+            chatId: localChat.id,
+            invite: buildInvitePreviewFromChat(localChat, cfg, authUserId),
+          };
+        }
+        const existingReqs = readGroupJoinRequests(localChat);
+        const nextReq: GroupJoinRequest = {
+          userId: me.id,
+          displayName: me.display_name,
+          handle: me.handle,
+          avatarUrl: me.avatar_url || '',
+          requestedAt: new Date().toISOString(),
+          note: note?.trim().slice(0, 180) || undefined,
+        };
+        const merged = [nextReq, ...existingReqs.filter((r) => r.userId !== me.id)];
+        const nextNicknames = {
+          ...(localChat.nicknames || {}),
+          [INVITE_REQUESTS_KEY]: JSON.stringify(merged),
+        };
+        setChats((prev) =>
+          prev.map((c) => (c.id === localChat.id ? { ...c, nicknames: nextNicknames } : c))
+        );
+        return {
+          status: 'pending',
+          chatId: localChat.id,
+          invite: buildInvitePreviewFromChat(localChat, cfg, authUserId),
+        };
+      }
+
+      return { status: 'error', error: 'This invite link is expired or invalid.' };
+    },
+    [authUserId, fetchAllInitialData, isPreviewMode]
+  );
+
+  const fetchGroupJoinRequests = useCallback(
+    async (chatId: string): Promise<GroupJoinRequest[]> => {
+      if (!authUserId) return [];
+      const chat = chatsRef.current.find((c) => c.id === chatId);
+      const localRequests = readGroupJoinRequests(chat);
+      const reqMap = new Map<string, GroupJoinRequest>();
+      for (const req of localRequests) {
+        if (!chat?.participants.includes(req.userId)) {
+          reqMap.set(req.userId, req);
+        }
+      }
+
+      try {
+        const res = await fetch(
+          `/api/invites/chat/${encodeURIComponent(chatId)}/status?userId=${encodeURIComponent(
+            authUserId
+          )}`
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { pendingRequests?: GroupJoinRequest[] };
+          for (const req of data.pendingRequests || []) {
+            if (!chat?.participants.includes(req.userId)) {
+              reqMap.set(req.userId, req);
+            }
+          }
+        }
+      } catch {
+        // Keep local requests when offline
+      }
+
+      return Array.from(reqMap.values()).sort(
+        (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+      );
+    },
+    [authUserId]
+  );
+
+  const resolveGroupJoinRequest = useCallback(
+    async (
+      chatId: string,
+      requesterId: string,
+      action: 'approve' | 'decline'
+    ): Promise<boolean> => {
+      if (!authUserId) return false;
+      const existingChat = chatsRef.current.find((c) => c.id === chatId);
+      if (!existingChat || !existingChat.is_group) return false;
+      const isGroupAdmin = Boolean(existingChat.admins?.includes(authUserId));
+      const isPlatformOwner = isOwnerAdminEmail(authenticatedEmailRef.current);
+      if (!isGroupAdmin && !isPlatformOwner) return false;
+
+      const config = readGroupInviteConfig(existingChat);
+      const existingRequests = readGroupJoinRequests(existingChat);
+      const remainingRequests = existingRequests.filter((r) => r.userId !== requesterId);
+      const nextParticipants =
+        action === 'approve'
+          ? Array.from(new Set([...existingChat.participants, requesterId]))
+          : existingChat.participants;
+      const nextDeletedBy =
+        action === 'approve'
+          ? (existingChat.deleted_by || []).filter((id) => id !== requesterId)
+          : existingChat.deleted_by;
+
+      const nextNicknames = {
+        ...(existingChat.nicknames || {}),
+        [INVITE_REQUESTS_KEY]: JSON.stringify(remainingRequests),
+      };
+
+      setChats((prev) =>
+        prev.map((c) =>
+          c.id === chatId
+            ? {
+                ...c,
+                participants: nextParticipants,
+                deleted_by: nextDeletedBy,
+                nicknames: nextNicknames,
+              }
+            : c
+        )
+      );
+
+      if (!isPreviewMode && isSupabaseConfigured) {
+        await supabase
+          .from('chats')
+          .update({
+            participants: nextParticipants,
+            deleted_by: nextDeletedBy,
+            nicknames: nextNicknames,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', chatId);
+      }
+
+      if (config?.code) {
+        try {
+          await fetch(`/api/invites/${encodeURIComponent(config.code)}/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              actorUserId: authUserId,
+              targetUserId: requesterId,
+              action,
+            }),
+          });
+        } catch {
+          // Best-effort server sync
+        }
+      } else if (action === 'approve') {
+        triggerRemoteWebPush({
+          recipientIds: [requesterId],
+          category: 'social',
+          title: `Approved for ${existingChat.group_name || 'Group Chat'}`,
+          body: 'An admin approved your request to join.',
+          chatId,
+          tab: 'chats',
+          tag: `invite-approved-${chatId}`,
+        });
+      }
+
+      return true;
+    },
+    [authUserId, isPreviewMode]
+  );
+
   const flushOfflineOutbox = useCallback(async () => {
     if (
       isPreviewMode ||
@@ -5394,6 +5905,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         equipRewardBadge,
         useStreakShield,
         updatePushPreferences,
+        generateOrUpdateGroupInvite,
+        lookupGroupInvite,
+        requestOrJoinGroupByInvite,
+        fetchGroupJoinRequests,
+        resolveGroupJoinRequest,
         refreshWorkspaceData,
       }}
     >

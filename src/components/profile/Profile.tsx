@@ -41,6 +41,7 @@ import { SparkCommentPolicy, SparkPost } from '../../types';
 import { CloseFriendsModal } from '../blinks/CloseFriendsModal';
 import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { getActiveNote } from '../../lib/notes';
 import {
   getUserVerificationTier,
   GUPSHUP_BADGE_MARKER,
@@ -49,6 +50,9 @@ import {
   VerificationBadge,
 } from '../common/VerificationBadge';
 import { MentionText } from '../common/MentionAutocomplete';
+import { FloatingProfileNote } from '../notes/FloatingProfileNote';
+import { NoteComposerModal } from '../notes/NoteComposerModal';
+import { NoteViewerModal } from '../notes/NoteViewerModal';
 import { CommentsSheet } from '../sparks/CommentsSheet';
 import { RepostModal } from '../sparks/RepostModal';
 import { SaveToCollectionModal } from '../sparks/SaveToCollectionModal';
@@ -72,6 +76,7 @@ import { RewardsHubModal } from '../games/RewardsHubModal';
 import { AmaInboxModal } from './AmaInboxModal';
 import { ArchiveModal } from './ArchiveModal';
 import { CreatorInsightsModal } from './CreatorInsightsModal';
+import { OfficialBannerDecor } from './OfficialBannerDecor';
 import { QRCodeCardModal } from './QRCodeCardModal';
 import { SettingsModal } from './SettingsModal';
 import { TimeSpentModal } from './TimeSpentModal';
@@ -142,6 +147,8 @@ export function Profile({
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
   const [pinNotice, setPinNotice] = useState<string | null>(null);
   const [confirmDeleteSparkId, setConfirmDeleteSparkId] = useState<string | null>(null);
+  const [showNoteComposer, setShowNoteComposer] = useState(false);
+  const [showNoteViewer, setShowNoteViewer] = useState(false);
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
     : null;
@@ -257,8 +264,15 @@ export function Profile({
     }
   };
 
+  const verificationTier = getUserVerificationTier(currentUser);
+  const isGupShupOfficial = verificationTier === 'gupshup';
+
   return (
-    <div className="flex-1 h-full bg-[#08090f] overflow-y-auto pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
+    <div
+      className={`flex-1 h-full overflow-y-auto pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10 ${
+        isGupShupOfficial ? 'bg-gradient-to-b from-[#0e0b1d] via-[#090912] to-[#08090f]' : 'bg-[#08090f]'
+      }`}
+    >
       <div className="max-w-3xl mx-auto px-3.5 sm:px-8 pt-[max(0.85rem,env(safe-area-inset-top))] pb-6 space-y-4 sm:space-y-6">
         {/* Top Bar */}
         <div className="flex items-center justify-between gap-2">
@@ -266,7 +280,7 @@ export function Profile({
             <h1 className="text-lg sm:text-xl font-extrabold text-white truncate">
               @{currentUser.handle}
             </h1>
-            <VerificationBadge tier={getUserVerificationTier(currentUser)} size="md" />
+            <VerificationBadge tier={verificationTier} size="md" />
             {currentUser.is_private && <Lock className="w-4 h-4 text-zinc-400 shrink-0" />}
           </div>
 
@@ -319,136 +333,298 @@ export function Profile({
           </div>
         </div>
 
-        {/* Mobile-Optimized Instagram-Style Profile Card */}
-        <div className="rounded-3xl bg-[#11121A] border border-white/10 overflow-hidden shadow-xl shadow-black/40">
-          {/* Compact Ambient Banner */}
-          <div className="relative h-16 sm:h-24 bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
-            <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
-            <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
-            <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
-              {currentUser.vibe}
+        <div
+          className={
+            isGupShupOfficial
+              ? 'rounded-3xl bg-gradient-to-b from-[#17122c] via-[#10101c] to-[#0d0e16] border border-violet-400/25 shadow-2xl shadow-violet-950/35'
+              : 'rounded-3xl bg-[#11121A] border border-white/10 shadow-xl shadow-black/40'
+          }
+        >
+          {isGupShupOfficial ? (
+            <OfficialBannerDecor vibe={currentUser.vibe} />
+          ) : (
+            <div className="relative h-24 sm:h-28 rounded-t-3xl bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
+              <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
+              <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
+              <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+                {currentUser.vibe}
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="px-4 sm:px-6 pb-5 -mt-8 sm:-mt-10 space-y-4 relative z-10">
-            {/* Avatar + Inline Stats Row (Instagram Style) */}
-            <div className="flex items-center gap-4 sm:gap-6">
-              <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
-                <img
-                  src={optimizeCloudinaryUrl(
-                    currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
-                    { width: 240 }
-                  )}
-                  alt={currentUser.display_name}
-                  referrerPolicy="no-referrer"
-                  className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl ${
-                    userRewards.equippedFrame && userRewards.equippedFrame !== 'none'
-                      ? getAvatarFrameRingClass(userRewards.equippedFrame)
-                      : 'ring-2 ring-fuchsia-500/60'
-                  }`}
-                />
-                <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
+          <div
+            className={`px-4 sm:px-6 pb-5 space-y-4 relative z-10 ${
+              isGupShupOfficial ? '-mt-12 sm:-mt-14' : '-mt-9 sm:-mt-11'
+            }`}
+          >
+            {isGupShupOfficial ? (
+              <>
+              {/* Flagship Portrait + Editorial Identity Lockup */}
+              <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5">
+                <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0">
+                  <FloatingProfileNote
+                    note={getActiveNote(currentUser)}
+                    isOwnProfile
+                    onClick={() => {
+                      if (getActiveNote(currentUser)) {
+                        setShowNoteViewer(true);
+                      } else {
+                        setShowNoteComposer(true);
+                      }
+                    }}
+                  />
+                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_28px_rgba(168,85,247,0.38)]">
+                    <img
+                      src={optimizeCloudinaryUrl(
+                        currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                        { width: 280 }
+                      )}
+                      alt={currentUser.display_name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full rounded-full object-cover border-4 border-[#131024]"
+                    />
+                  </div>
+                  <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-1 border border-violet-400/35 shadow-lg">
+                    <VerificationBadge tier="gupshup" size="md" />
+                  </span>
+                </div>
+
+                <div className="min-w-0 flex-1 sm:pb-1 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                      {currentUser.display_name}
+                    </h2>
+                    <VerificationBadge tier="gupshup" size="md" />
+                  </div>
+                  <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-semibold text-white/90">@{currentUser.handle}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Official GupShup Channel</span>
+                  </div>
+                </div>
               </div>
 
-              {/* Stats cleanly aligned beside avatar on mobile & desktop */}
-              <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
-                <div className="py-1.5 rounded-xl">
-                  <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+              {/* Bio, Links & Rewards summary */}
+              <div className="space-y-1.5">
+                {currentUser.bio && (
+                  <p className="text-sm text-zinc-100 leading-relaxed">{currentUser.bio}</p>
+                )}
+
+                {(() => {
+                  const displayBadges = (currentUser.badges || []).filter(
+                    (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
+                  );
+                  const levelInfo = getLevelProgress(userRewards.xp);
+                  const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
+                  return (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-violet-200/70">
+                      <button
+                        type="button"
+                        onClick={() => setShowRewardsHub(true)}
+                        className="inline-flex items-center gap-1 font-semibold text-amber-300 hover:text-amber-200 transition-colors font-mono-num"
+                      >
+                        <Award className="w-3 h-3" />
+                        <span>
+                          Lv.{levelInfo.level} {levelInfo.title}
+                        </span>
+                      </button>
+                      {equippedBadgeDef && (
+                        <span>
+                          · {equippedBadgeDef.emoji} {equippedBadgeDef.name}
+                        </span>
+                      )}
+                      {displayBadges.length > 0 && <span>· {displayBadges.join(' · ')}</span>}
+                    </div>
+                  );
+                })()}
+
+                {currentUser.interests && currentUser.interests.length > 0 && (
+                  <div className="text-xs text-zinc-400 pt-0.5">
+                    {currentUser.interests.join(' · ')}
+                  </div>
+                )}
+
+                {currentUser.links && currentUser.links.length > 0 && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                    {currentUser.links.map((lnk, idx) => (
+                      <a
+                        key={idx}
+                        href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-violet-300 hover:underline inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>{lnk.replace(/^https?:\/\//, '')}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Authoritative Full-Width Divided Metrics Strip */}
+              <div className="grid grid-cols-3 divide-x divide-violet-400/15 border-y border-violet-400/15 py-2.5 text-center">
+                <div className="py-1">
+                  <div className="text-lg sm:text-xl font-extrabold text-white font-mono-num leading-tight">
                     {mySparks.length}
                   </div>
-                  <div className="text-[11px] text-zinc-400">Sparks</div>
+                  <div className="text-[11px] text-violet-200/70">Dispatches</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setFollowModalType('followers')}
-                  className="py-1.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                  className="py-1 hover:bg-violet-500/10 transition-colors"
                 >
-                  <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                  <div className="text-lg sm:text-xl font-extrabold text-white font-mono-num leading-tight">
                     {followers.length}
                   </div>
-                  <div className="text-[11px] text-zinc-400">Followers</div>
+                  <div className="text-[11px] text-violet-200/70">Followers</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setFollowModalType('following')}
-                  className="py-1.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                  className="py-1 hover:bg-violet-500/10 transition-colors"
                 >
-                  <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                  <div className="text-lg sm:text-xl font-extrabold text-white font-mono-num leading-tight">
                     {following.length}
                   </div>
-                  <div className="text-[11px] text-zinc-400">Following</div>
+                  <div className="text-[11px] text-violet-200/70">Following</div>
                 </button>
               </div>
-            </div>
+              </>
+            ) : (
+              <>
+              {/* Avatar + Floating Note + Inline Stats Row (Instagram Style) */}
+              <div className="flex items-center gap-4 sm:gap-6">
+                <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
+                  <FloatingProfileNote
+                    note={getActiveNote(currentUser)}
+                    isOwnProfile
+                    onClick={() => {
+                      if (getActiveNote(currentUser)) {
+                        setShowNoteViewer(true);
+                      } else {
+                        setShowNoteComposer(true);
+                      }
+                    }}
+                  />
+                  <img
+                    src={optimizeCloudinaryUrl(
+                      currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                      { width: 240 }
+                    )}
+                    alt={currentUser.display_name}
+                    referrerPolicy="no-referrer"
+                    className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl ${
+                      userRewards.equippedFrame && userRewards.equippedFrame !== 'none'
+                        ? getAvatarFrameRingClass(userRewards.equippedFrame)
+                        : 'ring-2 ring-fuchsia-500/60'
+                    }`}
+                  />
+                  <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
+                </div>
 
-            {/* Name, Badges & Bio */}
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                  {currentUser.display_name}
-                </h2>
-                <VerificationBadge
-                  tier={getUserVerificationTier(currentUser)}
-                  size="sm"
-                  showLabel={isElevatedVerificationTier(getUserVerificationTier(currentUser))}
-                />
+                {/* Stats cleanly aligned beside avatar on mobile & desktop */}
+                <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
+                  <div className="py-1.5 rounded-xl">
+                    <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                      {mySparks.length}
+                    </div>
+                    <div className="text-[11px] text-zinc-400">Sparks</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFollowModalType('followers')}
+                    className="py-1.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                  >
+                    <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                      {followers.length}
+                    </div>
+                    <div className="text-[11px] text-zinc-400">Followers</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFollowModalType('following')}
+                    className="py-1.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors"
+                  >
+                    <div className="text-base sm:text-lg font-extrabold text-white font-mono-num leading-tight">
+                      {following.length}
+                    </div>
+                    <div className="text-[11px] text-zinc-400">Following</div>
+                  </button>
+                </div>
               </div>
 
-              {(() => {
-                const displayBadges = (currentUser.badges || []).filter(
-                  (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
-                );
-                const levelInfo = getLevelProgress(userRewards.xp);
-                const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
-                return (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400">
-                    <button
-                      type="button"
-                      onClick={() => setShowRewardsHub(true)}
-                      className="inline-flex items-center gap-1 font-semibold text-amber-300 hover:text-amber-200 transition-colors font-mono-num"
-                    >
-                      <Award className="w-3 h-3" />
-                      <span>
-                        Lv.{levelInfo.level} {levelInfo.title}
-                      </span>
-                    </button>
-                    {equippedBadgeDef && (
-                      <span>
-                        · {equippedBadgeDef.emoji} {equippedBadgeDef.name}
-                      </span>
-                    )}
-                    {displayBadges.length > 0 && <span>· {displayBadges.join(' · ')}</span>}
+              {/* Name, Badges & Bio */}
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                    {currentUser.display_name}
+                  </h2>
+                  <VerificationBadge
+                    tier={verificationTier}
+                    size="sm"
+                    showLabel={isElevatedVerificationTier(verificationTier)}
+                  />
+                </div>
+
+                {(() => {
+                  const displayBadges = (currentUser.badges || []).filter(
+                    (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
+                  );
+                  const levelInfo = getLevelProgress(userRewards.xp);
+                  const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
+                  return (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400">
+                      <button
+                        type="button"
+                        onClick={() => setShowRewardsHub(true)}
+                        className="inline-flex items-center gap-1 font-semibold text-amber-300 hover:text-amber-200 transition-colors font-mono-num"
+                      >
+                        <Award className="w-3 h-3" />
+                        <span>
+                          Lv.{levelInfo.level} {levelInfo.title}
+                        </span>
+                      </button>
+                      {equippedBadgeDef && (
+                        <span>
+                          · {equippedBadgeDef.emoji} {equippedBadgeDef.name}
+                        </span>
+                      )}
+                      {displayBadges.length > 0 && <span>· {displayBadges.join(' · ')}</span>}
+                    </div>
+                  );
+                })()}
+
+                {currentUser.bio && (
+                  <p className="text-sm text-zinc-200 leading-relaxed">{currentUser.bio}</p>
+                )}
+
+                {currentUser.interests && currentUser.interests.length > 0 && (
+                  <div className="text-xs text-zinc-400 pt-0.5">
+                    {currentUser.interests.join(' · ')}
                   </div>
-                );
-              })()}
+                )}
 
-              {currentUser.bio && (
-                <p className="text-sm text-zinc-200 leading-relaxed">{currentUser.bio}</p>
-              )}
-
-              {currentUser.interests && currentUser.interests.length > 0 && (
-                <div className="text-xs text-zinc-400 pt-0.5">
-                  {currentUser.interests.join(' · ')}
-                </div>
-              )}
-
-              {currentUser.links && currentUser.links.length > 0 && (
-                <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
-                  {currentUser.links.map((lnk, idx) => (
-                    <a
-                      key={idx}
-                      href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-fuchsia-400 hover:underline inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>{lnk.replace(/^https?:\/\//, '')}</span>
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
+                {currentUser.links && currentUser.links.length > 0 && (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                    {currentUser.links.map((lnk, idx) => (
+                      <a
+                        key={idx}
+                        href={lnk.startsWith('http') ? lnk : `https://${lnk}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-fuchsia-400 hover:underline inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>{lnk.replace(/^https?:\/\//, '')}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+              </>
+            )}
 
             {/* Pinned Profile Song */}
             {currentUser.profile_song && (
@@ -577,12 +753,14 @@ export function Profile({
                 onClick={() => setProfileTab('sparks')}
                 className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'sparks'
-                    ? 'border-fuchsia-400 text-white'
+                    ? isGupShupOfficial
+                      ? 'border-violet-400 text-white'
+                      : 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <Grid3X3 className="w-4 h-4" />
-                <span>Sparks</span>
+                <span>{isGupShupOfficial ? 'Dispatches' : 'Sparks'}</span>
                 <span className="font-mono-num text-[11px] opacity-75">{mySparks.length}</span>
               </button>
               <button
@@ -590,7 +768,9 @@ export function Profile({
                 onClick={() => setProfileTab('tagged')}
                 className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'tagged'
-                    ? 'border-fuchsia-400 text-white'
+                    ? isGupShupOfficial
+                      ? 'border-violet-400 text-white'
+                      : 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -603,7 +783,9 @@ export function Profile({
                 onClick={() => setProfileTab('saved')}
                 className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 text-xs font-bold border-b-2 transition-colors ${
                   profileTab === 'saved'
-                    ? 'border-fuchsia-400 text-white'
+                    ? isGupShupOfficial
+                      ? 'border-violet-400 text-white'
+                      : 'border-fuchsia-400 text-white'
                     : 'border-transparent text-zinc-400 hover:text-zinc-200'
                 }`}
               >
@@ -1366,6 +1548,19 @@ export function Profile({
       <AmaInboxModal isOpen={showAmaInbox} onClose={() => setShowAmaInbox(false)} />
 
       <RewardsHubModal isOpen={showRewardsHub} onClose={() => setShowRewardsHub(false)} />
+
+      <NoteViewerModal
+        user={showNoteViewer ? currentUser : null}
+        onEditOwnNote={() => setShowNoteComposer(true)}
+        onClose={() => setShowNoteViewer(false)}
+        onViewProfile={onViewProfile}
+        onHashtagClick={onHashtagClick}
+      />
+
+      <NoteComposerModal
+        isOpen={showNoteComposer}
+        onClose={() => setShowNoteComposer(false)}
+      />
     </div>
   );
 }

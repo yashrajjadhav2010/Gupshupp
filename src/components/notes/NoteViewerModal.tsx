@@ -1,9 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Music2, Send, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Edit3,
+  Loader2,
+  Music2,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { NOTE_THEMES } from '../../lib/constants';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
+import {
+  formatNoteAge,
+  formatNoteTimeLeft,
+  getActiveNote,
+  NOTE_QUICK_REACTIONS,
+} from '../../lib/notes';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
@@ -12,6 +28,9 @@ import { getUserVerificationTier, VerificationBadge } from '../common/Verificati
 
 interface NoteViewerModalProps {
   user: UserProfile | null;
+  orderedUsers?: UserProfile[];
+  onSelectUser?: (user: UserProfile) => void;
+  onEditOwnNote?: () => void;
   onClose: () => void;
   onViewProfile?: (userId: string) => void;
   onHashtagClick?: (tag: string) => void;
@@ -19,17 +38,46 @@ interface NoteViewerModalProps {
 
 export function NoteViewerModal({
   user,
+  orderedUsers = [],
+  onSelectUser,
+  onEditOwnNote,
   onClose,
   onViewProfile,
   onHashtagClick,
 }: NoteViewerModalProps) {
-  const { currentUser, openOrCreateDirectChat, sendMessage } = useApp();
+  const {
+    currentUser,
+    usersById,
+    openOrCreateDirectChat,
+    sendMessage,
+    clearNote,
+  } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
+
   const [replyText, setReplyText] = useState('');
   const [replyCursor, setReplyCursor] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const replyInputRef = useRef<HTMLInputElement | null>(null);
 
-  const note = user?.active_note;
+  const freshUser = user
+    ? user.id === currentUser?.id
+      ? currentUser
+      : usersById[user.id] || user
+    : null;
+  const note = getActiveNote(freshUser);
+
+  const navList = orderedUsers.filter((u) => Boolean(getActiveNote(u)));
+  const currentIdx = freshUser ? navList.findIndex((u) => u.id === freshUser.id) : -1;
+  const hasPrev = currentIdx > 0;
+  const hasNext = currentIdx !== -1 && currentIdx < navList.length - 1;
+
+  useEffect(() => {
+    setFeedback(null);
+    setReplyText('');
+    setReplyCursor(0);
+  }, [freshUser?.id, note?.id]);
 
   useEffect(() => {
     if (!note?.musicTrack?.previewUrl) return;
@@ -37,29 +85,85 @@ export function NoteViewerModal({
     return () => {
       pause();
     };
-  }, [user?.id, note?.id, note?.musicTrack?.id, playTrack, pause]);
+  }, [freshUser?.id, note?.id, note?.musicTrack?.id, playTrack, pause]);
 
-  if (!user || !note || !currentUser) return null;
+  if (!freshUser || !note || !currentUser) return null;
 
   const theme = NOTE_THEMES.find((t) => t.id === note.themeId) || NOTE_THEMES[0];
-  const isMe = user.id === currentUser.id;
+  const isMe = freshUser.id === currentUser.id;
   const isTrackPlaying =
     Boolean(note.musicTrack) && isPlaying && currentTrack?.id === note.musicTrack?.id;
+  const quoteLabel =
+    note.text || (note.musicTrack ? `🎵 ${note.musicTrack.title}` : '24h Note');
+
+  const sendNoteResponse = async (rawText: string, stayOnScreen: boolean) => {
+    const clean = rawText.trim();
+    if (!clean || isMe || sending) return;
+    setSending(true);
+    setFeedback(null);
+    try {
+      const res = await openOrCreateDirectChat(freshUser.id, clean, {
+        stayOnCurrentScreen: stayOnScreen,
+      });
+
+      if (res.requested) {
+        setReplyText('');
+        setFeedback({
+          type: 'ok',
+          text: `Message request sent to @${freshUser.handle}`,
+        });
+        return;
+      }
+
+      if (res.chatId) {
+        await sendMessage({
+          chatId: res.chatId,
+          text: clean,
+          type: 'note_reply',
+          mediaMeta: { quote: quoteLabel, noteId: note.id },
+        });
+        setReplyText('');
+        if (stayOnScreen) {
+          setFeedback({
+            type: 'ok',
+            text: `Sent ${clean} to ${freshUser.display_name}`,
+          });
+        } else {
+          onClose();
+        }
+        return;
+      }
+
+      setFeedback({
+        type: 'err',
+        text: 'Could not open a chat to deliver your reply.',
+      });
+    } catch {
+      setFeedback({
+        type: 'err',
+        text: 'Failed to send reply. Please try again.',
+      });
+    } finally {
+      setSending(false);
+    }
+  };
 
   const handleReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyText.trim() || isMe) return;
-    const res = await openOrCreateDirectChat(user.id);
-    if (res.chatId) {
-      await sendMessage({
-        chatId: res.chatId,
-        text: replyText.trim(),
-        type: 'note_reply',
-        mediaMeta: { quote: note.text },
-      });
+    await sendNoteResponse(replyText, false);
+  };
+
+  const handleClearOwnNote = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await clearNote();
+      onClose();
+    } catch {
+      setFeedback({ type: 'err', text: 'Could not clear note. Please try again.' });
+    } finally {
+      setClearing(false);
     }
-    setReplyText('');
-    onClose();
   };
 
   return (
@@ -73,65 +177,107 @@ export function NoteViewerModal({
       >
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/30 mx-auto -mt-1" />
 
+        {/* Header: Author + Time Left + Prev/Next + Close */}
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
               if (onViewProfile) {
                 onClose();
-                onViewProfile(user.id);
+                onViewProfile(freshUser.id);
               }
             }}
             className="flex items-center gap-3 min-w-0 text-left"
           >
             <img
-              src={user.avatar_url || getUserAvatarFallback(user.handle)}
-              alt={user.display_name}
+              src={freshUser.avatar_url || getUserAvatarFallback(freshUser.handle)}
+              alt={freshUser.display_name}
               referrerPolicy="no-referrer"
               className="w-11 h-11 rounded-full object-cover border border-white/25 shrink-0"
             />
             <div className="min-w-0">
-              <div className={`text-sm font-bold truncate flex items-center gap-1 ${theme.textClass}`}>
-                <span className="truncate">{user.display_name}</span>
-                <VerificationBadge tier={getUserVerificationTier(user)} size="xs" />
+              <div
+                className={`text-sm font-bold truncate flex items-center gap-1 ${theme.textClass}`}
+              >
+                <span className="truncate">{freshUser.display_name}</span>
+                <VerificationBadge tier={getUserVerificationTier(freshUser)} size="xs" />
               </div>
-              <div className={`text-xs opacity-75 truncate ${theme.textClass}`}>@{user.handle}</div>
+              <div className={`text-[11px] opacity-80 truncate flex items-center gap-1 ${theme.textClass}`}>
+                <span>@{freshUser.handle}</span>
+                <span className="font-mono-num">
+                  · {formatNoteAge(note.createdAt)} · {formatNoteTimeLeft(note.expiresAt)}
+                </span>
+              </div>
             </div>
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close note"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-black/25 text-white hover:bg-black/40 active:scale-95 transition-all shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {onSelectUser && navList.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  disabled={!hasPrev}
+                  onClick={() => hasPrev && onSelectUser(navList[currentIdx - 1])}
+                  aria-label="Previous note"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-black/25 text-white hover:bg-black/40 disabled:opacity-30 transition-all"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasNext}
+                  onClick={() => hasNext && onSelectUser(navList[currentIdx + 1])}
+                  aria-label="Next note"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-black/25 text-white hover:bg-black/40 disabled:opacity-30 transition-all"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close note"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl bg-black/25 text-white hover:bg-black/40 active:scale-95 transition-all"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
+        {/* Main Note Copy */}
         <p className={`text-lg sm:text-xl font-bold leading-snug break-words ${theme.textClass}`}>
-          <MentionText
-            text={note.text}
-            onMentionClick={
-              onViewProfile
-                ? (mentionedId) => {
-                    onClose();
-                    onViewProfile(mentionedId);
-                  }
-                : undefined
-            }
-            onHashtagClick={
-              onHashtagClick
-                ? (tag) => {
-                    onClose();
-                    onHashtagClick(tag);
-                  }
-                : undefined
-            }
-            mentionClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
-            hashtagClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
-          />
+          {note.text ? (
+            <MentionText
+              text={note.text}
+              onMentionClick={
+                onViewProfile
+                  ? (mentionedId) => {
+                      onClose();
+                      onViewProfile(mentionedId);
+                    }
+                  : undefined
+              }
+              onHashtagClick={
+                onHashtagClick
+                  ? (tag) => {
+                      onClose();
+                      onHashtagClick(tag);
+                    }
+                  : undefined
+              }
+              mentionClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
+              hashtagClassName="underline decoration-2 underline-offset-2 hover:opacity-80 font-extrabold"
+            />
+          ) : (
+            <span className="opacity-90 flex items-center gap-2 text-base">
+              <Music2 className="w-4 h-4 shrink-0" />
+              <span>Sharing a 24h soundtrack</span>
+            </span>
+          )}
         </p>
 
+        {/* Attached Soundtrack */}
         {note.musicTrack && (
           <div className="space-y-2">
             {isTrackPlaying && (
@@ -144,8 +290,72 @@ export function NoteViewerModal({
           </div>
         )}
 
-        {!isMe && (
-          <div className="pt-1">
+        {feedback && (
+          <div
+            className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+              feedback.type === 'ok'
+                ? 'bg-emerald-500/20 border border-emerald-400/35 text-emerald-100'
+                : 'bg-rose-500/20 border border-rose-400/35 text-rose-100'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        {/* Own Note Management */}
+        {isMe ? (
+          <div className="pt-1 flex items-center justify-between gap-2">
+            <div className={`text-[11px] opacity-80 flex items-center gap-1 font-mono-num ${theme.textClass}`}>
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>Expires in {formatNoteTimeLeft(note.expiresAt)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {onEditOwnNote && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEditOwnNote();
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-black/30 hover:bg-black/45 border border-white/20 text-xs font-bold text-white flex items-center gap-1.5"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => void handleClearOwnNote()}
+                className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/35 text-xs font-bold text-rose-100 flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {clearing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Clear</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="pt-1 space-y-2.5">
+            {/* One-tap Quick Reactions */}
+            <div className="flex items-center justify-between gap-1.5">
+              {NOTE_QUICK_REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void sendNoteResponse(emoji, true)}
+                  aria-label={`React ${emoji} to note`}
+                  className="flex-1 min-h-[38px] rounded-xl bg-black/25 hover:bg-black/40 border border-white/15 text-base flex items-center justify-center active:scale-90 transition-transform disabled:opacity-50"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+
             {(() => {
               const activeReplyMention = getActiveMentionQuery(replyText, replyCursor);
               return (
@@ -182,15 +392,20 @@ export function NoteViewerModal({
                 }}
                 onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
                 onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
-                placeholder={`Reply to ${user.display_name}'s note...`}
+                placeholder={`Reply to ${freshUser.display_name}'s note...`}
                 className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-black/35 border border-white/20 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/40"
               />
               <button
                 type="submit"
+                disabled={sending || !replyText.trim()}
                 aria-label="Send reply"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white active:scale-95 transition-transform shrink-0"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-50 text-white active:scale-95 transition-transform shrink-0"
               >
-                <Send className="w-4 h-4" />
+                {sending ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
               </button>
             </form>
           </div>

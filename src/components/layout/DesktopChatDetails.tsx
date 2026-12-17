@@ -30,6 +30,7 @@ import {
   isElevatedVerificationTier,
   VerificationBadge,
 } from '../common/VerificationBadge';
+import { GroupInviteAdminSection } from '../chat/GroupInviteAdminSection';
 
 interface DesktopChatDetailsProps {
   chat: Chat;
@@ -308,6 +309,9 @@ export function DesktopChatDetails({
             </p>
           </div>
         )}
+
+        {/* Group Invite Link & Member Approvals */}
+        {chat.is_group && isAdmin && <GroupInviteAdminSection chat={chat} compact />}
 
         {/* Members & Nicknames */}
         <div className="space-y-2.5">

@@ -39,9 +39,12 @@ import {
   resolveReactionEffect,
 } from './ReactionBubbleEffects';
 import { parseChatAmaBox } from '../../lib/ama';
+import { extractInviteCodeFromInput } from '../../lib/groupInvites';
 import { YouTubeLookupResult } from '../../lib/musicJam';
 import { getSparkTheme, isStructuredSparkUrl, parseSparkContent } from '../../lib/sparkContent';
+import { extractFirstHttpUrl, splitTextWithUrls } from '../../services/linkPreviewService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { LinkPreviewCard } from './LinkPreviewCard';
 
 interface MessageBubbleProps {
   message: Message;
@@ -82,7 +85,7 @@ interface MessageBubbleProps {
   activeReactionPulse?: { kind: ReactionEffectKind; key: number } | null;
 }
 
-function HighlightedMessageText({ text, query }: { text: string; query?: string }) {
+function HighlightedChunk({ text, query }: { text: string; query?: string }) {
   const q = (query || '').trim();
   if (!q) return <>{text}</>;
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -101,6 +104,67 @@ function HighlightedMessageText({ text, query }: { text: string; query?: string 
           <React.Fragment key={idx}>{part}</React.Fragment>
         )
       )}
+    </>
+  );
+}
+
+function getInternalInviteCodeFromUrl(href: string): string | null {
+  try {
+    const parsed = new URL(href);
+    const joinParam = parsed.searchParams.get('join');
+    if (!joinParam) return null;
+    const sameOrigin =
+      typeof window !== 'undefined' && parsed.origin === window.location.origin;
+    if (!sameOrigin && !parsed.hostname.toLowerCase().includes('gupshup')) return null;
+    return extractInviteCodeFromInput(joinParam) || null;
+  } catch {
+    return null;
+  }
+}
+
+function HighlightedMessageText({ text, query }: { text: string; query?: string }) {
+  const segments = splitTextWithUrls(text);
+  if (segments.length === 0) return <>{text}</>;
+
+  return (
+    <>
+      {segments.map((seg, idx) => {
+        if (seg.type === 'url' && seg.href) {
+          const inviteCode = getInternalInviteCodeFromUrl(seg.href);
+          if (inviteCode) {
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.dispatchEvent(
+                    new CustomEvent('gupshup:open-invite', { detail: { code: inviteCode } })
+                  );
+                }}
+                className="underline decoration-white/60 hover:decoration-white text-left break-all font-medium"
+              >
+                <HighlightedChunk text={seg.value} query={query} />
+              </button>
+            );
+          }
+
+          return (
+            <a
+              key={idx}
+              href={seg.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="underline decoration-white/50 hover:decoration-white break-all"
+            >
+              <HighlightedChunk text={seg.value} query={query} />
+            </a>
+          );
+        }
+
+        return <HighlightedChunk key={idx} text={seg.value} query={query} />;
+      })}
     </>
   );
 }
@@ -742,6 +806,11 @@ export function MessageBubble({
                 {message.is_edited && (
                   <span className="ml-1.5 text-[10px] opacity-60">(edited)</span>
                 )}
+                {!isPendingScheduled &&
+                  (() => {
+                    const firstUrl = extractFirstHttpUrl(message.text);
+                    return firstUrl ? <LinkPreviewCard url={firstUrl} isMine={isMine} /> : null;
+                  })()}
               </div>
             )}
             </div>

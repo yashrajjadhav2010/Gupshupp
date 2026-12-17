@@ -6,6 +6,7 @@ import { isThemeUnlocked, REWARD_THEME_REQUIREMENTS } from '../../lib/rewards';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { Chat, ChatThemeCategory } from '../../types';
 import { isChatBroadcastMode } from '../common/VerificationBadge';
+import { GroupInviteAdminSection } from './GroupInviteAdminSection';
 import { LiveThemeBackground } from './LiveThemeBackground';
 
 interface ChatSettingsModalProps {
@@ -179,6 +180,8 @@ export function ChatSettingsModal({
               )}
             </div>
           )}
+
+          {chat.is_group && isAdmin && <GroupInviteAdminSection chat={chat} />}
 
           {/* Secret Vault Lock Controls */}
           <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

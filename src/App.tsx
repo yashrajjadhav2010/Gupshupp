@@ -11,8 +11,10 @@ import { CallOverlayModal } from './components/calls/CallOverlayModal';
 import { ChatArea } from './components/chat/ChatArea';
 import { ChatSettingsModal } from './components/chat/ChatSettingsModal';
 import { CreateGroupModal } from './components/chat/CreateGroupModal';
+import { GroupInvitePreviewModal } from './components/chat/GroupInvitePreviewModal';
 import { MessageRequestsInbox } from './components/chat/MessageRequestsInbox';
 import { NewChatModal } from './components/chat/NewChatModal';
+import { extractInviteCodeFromInput } from './lib/groupInvites';
 import { Explore } from './components/explore/Explore';
 import { HashtagFeedModal } from './components/explore/HashtagFeedModal';
 import { UserProfileModal } from './components/explore/UserProfileModal';
@@ -104,10 +106,13 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showLockedChats, setShowLockedChats] = useState(false);
   const [showVaultSettings, setShowVaultSettings] = useState(false);
   const [showBreakPrompt, setShowBreakPrompt] = useState(false);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [inviteModalCode, setInviteModalCode] = useState<string | null>(null);
   const continuousSecondsRef = useRef(0);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
   const handledDeepLinkRef = useRef(false);
+  const handledJoinDeepLinkRef = useRef(false);
 
   const breakReminderMinutes = currentUser?.vault_settings?.breakReminderMinutes ?? 0;
 
@@ -154,6 +159,35 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       window.history.replaceState({}, '', nextUrl);
     }
   }, [currentUser, setActiveTab, users]);
+
+  // Support ?join=<code> group invite deep links & in-app invite link clicks
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!handledJoinDeepLinkRef.current) {
+      handledJoinDeepLinkRef.current = true;
+      const params = new URLSearchParams(window.location.search);
+      const rawJoin = params.get('join');
+      const code = rawJoin ? extractInviteCodeFromInput(rawJoin) : '';
+      if (code) {
+        setInviteModalCode(code);
+        setInviteModalOpen(true);
+        params.delete('join');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    }
+
+    const onOpenInvite = (event: Event) => {
+      const detail = (event as CustomEvent<{ code?: string }>).detail;
+      const code = detail?.code ? extractInviteCodeFromInput(detail.code) : '';
+      setInviteModalCode(code || null);
+      setInviteModalOpen(true);
+    };
+
+    window.addEventListener('gupshup:open-invite', onOpenInvite);
+    return () => window.removeEventListener('gupshup:open-invite', onOpenInvite);
+  }, [currentUser]);
 
   useEffect(() => {
     if (!activeChatId && showChatSettings) {
@@ -452,8 +486,23 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       <BottomNav onOpenCreateSpark={() => setShowCreateSpark(true)} />
 
       {/* Global Modals */}
-      <NewChatModal isOpen={showNewChat} onClose={() => setShowNewChat(false)} />
+      <NewChatModal
+        isOpen={showNewChat}
+        onClose={() => setShowNewChat(false)}
+        onOpenJoinInvite={() => {
+          setInviteModalCode(null);
+          setInviteModalOpen(true);
+        }}
+      />
       <CreateGroupModal isOpen={showNewGroup} onClose={() => setShowNewGroup(false)} />
+      <GroupInvitePreviewModal
+        isOpen={inviteModalOpen}
+        initialCode={inviteModalCode}
+        onClose={() => {
+          setInviteModalOpen(false);
+          setInviteModalCode(null);
+        }}
+      />
       <MessageRequestsInbox isOpen={showRequests} onClose={() => setShowRequests(false)} />
       <NotificationsModal
         isOpen={showNotifications}
