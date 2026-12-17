@@ -923,7 +923,9 @@ export function UserProfileModal({
                     ) : (
                       <>
                         <UserPlus className="w-4 h-4" />
-                        <span>{user.is_private ? 'Request Follow' : 'Follow'}</span>
+                        <span>
+                          {followsMe ? 'Follow Back' : user.is_private ? 'Request Follow' : 'Follow'}
+                        </span>
                       </>
                     )}
                   </button>

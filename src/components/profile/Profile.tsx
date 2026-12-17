@@ -33,6 +33,7 @@ import {
   Trash2,
   Trophy,
   UserMinus,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -113,10 +114,12 @@ export function Profile({
     currentUser,
     usersById,
     follows,
+    followRequests,
     notifications,
     sparks,
     toggleSparkLike,
     voteSparkPoll,
+    followUser,
     unfollowUser,
     removeFollower,
     savedSparkIds,
@@ -1490,8 +1493,15 @@ export function Profile({
                         </div>
                       </button>
 
-                      {followModalType === 'followers' && (
-                        confirmRemoveFollowerId === u.id ? (
+                      {followModalType === 'followers' && (() => {
+                        const iFollow = followingIds.has(u.id);
+                        const requested = followRequests.some(
+                          (r) =>
+                            r.requester_id === currentUser.id &&
+                            r.target_id === u.id &&
+                            r.status === 'pending'
+                        );
+                        return confirmRemoveFollowerId === u.id ? (
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
@@ -1512,19 +1522,46 @@ export function Profile({
                             </button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmUnfollowId(null);
-                              setConfirmRemoveFollowerId(u.id);
-                            }}
-                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <UserMinus className="w-3.5 h-3.5" />
-                            <span>Remove</span>
-                          </button>
-                        )
-                      )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!iFollow && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  requested ? unfollowUser(u.id) : followUser(u.id)
+                                }
+                                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-all ${
+                                  requested
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                    : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white'
+                                }`}
+                              >
+                                {requested ? (
+                                  <>
+                                    <Clock className="w-3 h-3" />
+                                    <span>Requested</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserPlus className="w-3 h-3" />
+                                    <span>Follow Back</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmUnfollowId(null);
+                                setConfirmRemoveFollowerId(u.id);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {followModalType === 'following' && (
                         confirmUnfollowId === u.id ? (

@@ -1310,9 +1310,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, (payload) => {
         if (payload.eventType === 'INSERT') {
           const f = payload.new as FollowRelation;
-          setFollows((prev) => (prev.some((x) => x.id === f.id) ? prev : [...prev, f]));
+          setFollows((prev) => [
+            ...prev.filter(
+              (x) =>
+                x.id !== f.id &&
+                !(x.follower_id === f.follower_id && x.following_id === f.following_id)
+            ),
+            f,
+          ]);
         } else if (payload.eventType === 'DELETE') {
-          setFollows((prev) => prev.filter((x) => x.id !== (payload.old as { id: string }).id));
+          const old = payload.old as Partial<FollowRelation>;
+          setFollows((prev) =>
+            prev.filter(
+              (x) =>
+                x.id !== old.id &&
+                !(
+                  old.follower_id &&
+                  old.following_id &&
+                  x.follower_id === old.follower_id &&
+                  x.following_id === old.following_id
+                )
+            )
+          );
         }
       })
       .on(
@@ -1321,7 +1340,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (payload) => {
           const row = (payload.new || payload.old) as FollowRequest;
           setFollowRequests((prev) => {
-            const filtered = prev.filter((r) => r.id !== row.id);
+            const filtered = prev.filter(
+              (r) =>
+                r.id !== row.id &&
+                !(r.requester_id === row.requester_id && r.target_id === row.target_id)
+            );
             return payload.eventType !== 'DELETE' && row.status === 'pending'
               ? [row, ...filtered]
               : filtered;
@@ -3265,11 +3288,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (target?.is_private) {
-        await supabase.from('follow_requests').upsert({
+        const optReqId = `fr_opt_${authUserId}_${targetUserId}`;
+        setFollowRequests((prev) => [
+          ...prev.filter((r) => !(r.requester_id === authUserId && r.target_id === targetUserId)),
+          {
+            id: optReqId,
+            requester_id: authUserId,
+            target_id: targetUserId,
+            status: 'pending',
+            created_at: new Date().toISOString(),
+          },
+        ]);
+        const { error } = await supabase.from('follow_requests').upsert({
           requester_id: authUserId,
           target_id: targetUserId,
           status: 'pending',
         });
+        if (error) {
+          setFollowRequests((prev) => prev.filter((r) => r.id !== optReqId));
+          return;
+        }
         await supabase.from('notifications').insert({
           recipient_id: targetUserId,
           actor_id: authUserId,
@@ -3287,10 +3325,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tag: `gupshup-follow-req-${authUserId}`,
         });
       } else {
-        await supabase.from('follows').upsert({
+        const optFollowId = `fl_opt_${authUserId}_${targetUserId}`;
+        setFollows((prev) => [
+          ...prev.filter((f) => !(f.follower_id === authUserId && f.following_id === targetUserId)),
+          {
+            id: optFollowId,
+            follower_id: authUserId,
+            following_id: targetUserId,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+        const { error } = await supabase.from('follows').upsert({
           follower_id: authUserId,
           following_id: targetUserId,
         });
+        if (error) {
+          setFollows((prev) => prev.filter((f) => f.id !== optFollowId));
+          return;
+        }
         await supabase.from('notifications').insert({
           recipient_id: targetUserId,
           actor_id: authUserId,
@@ -3366,7 +3418,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isPreviewMode) {
         if (action === 'accepted') {
           setFollows((prev) => [
-            ...prev,
+            ...prev.filter(
+              (f) => !(f.follower_id === req.requester_id && f.following_id === authUserId)
+            ),
             {
               id: `fl_${Date.now()}`,
               follower_id: req.requester_id,
@@ -3380,10 +3434,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       await supabase.from('follow_requests').update({ status: action }).eq('id', req.id);
       if (action === 'accepted') {
-        await supabase.from('follows').upsert({
+        setFollows((prev) => [
+          ...prev.filter(
+            (f) => !(f.follower_id === req.requester_id && f.following_id === authUserId)
+          ),
+          {
+            id: `fl_opt_${req.requester_id}_${authUserId}`,
+            follower_id: req.requester_id,
+            following_id: authUserId,
+            created_at: new Date().toISOString(),
+          },
+        ]);
+        const { error } = await supabase.from('follows').upsert({
           follower_id: req.requester_id,
           following_id: authUserId,
         });
+        if (error) {
+          setFollows((prev) =>
+            prev.filter((f) => f.id !== `fl_opt_${req.requester_id}_${authUserId}`)
+          );
+          return;
+        }
         await supabase.from('notifications').insert({
           recipient_id: req.requester_id,
           actor_id: authUserId,

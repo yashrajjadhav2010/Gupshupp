@@ -1,5 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, Bell, Check, Eye, EyeOff, Megaphone, Repeat2, Sparkles, Users, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bell,
+  Check,
+  Clock,
+  Eye,
+  EyeOff,
+  Megaphone,
+  Repeat2,
+  Sparkles,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { parseAmaNotification } from '../../lib/ama';
 import { canViewerSeeBlink, isUserMentionedInBlink } from '../../lib/blinkExtras';
@@ -7,7 +21,7 @@ import { OFFICIAL_ALERT_CATEGORIES, parseOfficialAlertNotification } from '../..
 import { getFollowingIdSet } from '../../lib/privacy';
 import { getSparkCollab } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
-import { AppTab, BlinkStory } from '../../types';
+import { AppTab, BlinkStory, FollowRequest } from '../../types';
 import { AnswerAmaModal, AmaAnswerSource } from '../blinks/AnswerAmaModal';
 import { ReshareToBlinkModal } from '../blinks/ReshareToBlinkModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -18,6 +32,7 @@ interface NotificationsModalProps {
   onOpenBlink?: (authorId: string, blinkId?: string) => void;
   onOpenChat?: (chatId: string) => void;
   onNavigateTab?: (tab: AppTab) => void;
+  onViewProfile?: (userId: string) => void;
 }
 
 export function NotificationsModal({
@@ -26,6 +41,7 @@ export function NotificationsModal({
   onOpenBlink,
   onOpenChat,
   onNavigateTab,
+  onViewProfile,
 }: NotificationsModalProps) {
   const {
     currentUser,
@@ -36,6 +52,8 @@ export function NotificationsModal({
     sparks,
     usersById,
     markAllNotificationsRead,
+    followUser,
+    unfollowUser,
     respondFollowRequest,
     respondSparkCollab,
     markAmaQuestionAnswered,
@@ -44,10 +62,15 @@ export function NotificationsModal({
   const [answerAmaTarget, setAnswerAmaTarget] = useState<
     (AmaAnswerSource & { notificationId: string }) | null
   >(null);
+  const [approvedFollowReqs, setApprovedFollowReqs] = useState<FollowRequest[]>([]);
+  const [processingReqIds, setProcessingReqIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (isOpen) {
       markAllNotificationsRead();
+    } else {
+      setApprovedFollowReqs([]);
+      setProcessingReqIds({});
     }
   }, [isOpen]);
 
@@ -56,12 +79,76 @@ export function NotificationsModal({
   const incomingFollowReqs = followRequests.filter(
     (r) => r.target_id === currentUser.id && r.status === 'pending'
   );
+  const pendingReqIdSet = new Set(incomingFollowReqs.map((r) => r.id));
+  const visibleApprovedReqs = approvedFollowReqs.filter((r) => !pendingReqIdSet.has(r.id));
   const pendingCollabSparks = sparks.filter((s) => {
     const collab = getSparkCollab(s);
     return Boolean(collab && collab.status === 'pending' && collab.userId === currentUser.id);
   });
   const followingIds = getFollowingIdSet(follows, currentUser.id);
+  const requestedIds = new Set(
+    followRequests
+      .filter((r) => r.requester_id === currentUser.id && r.status === 'pending')
+      .map((r) => r.target_id)
+  );
   const nowMs = Date.now();
+
+  const handleRespondRequest = async (req: FollowRequest, action: 'accepted' | 'declined') => {
+    if (processingReqIds[req.id]) return;
+    setProcessingReqIds((prev) => ({ ...prev, [req.id]: true }));
+    try {
+      if (action === 'accepted') {
+        setApprovedFollowReqs((prev) => [
+          req,
+          ...prev.filter((r) => r.id !== req.id && r.requester_id !== req.requester_id),
+        ]);
+      } else {
+        setApprovedFollowReqs((prev) => prev.filter((r) => r.id !== req.id));
+      }
+      await respondFollowRequest(req, action);
+    } finally {
+      setProcessingReqIds((prev) => {
+        const next = { ...prev };
+        delete next[req.id];
+        return next;
+      });
+    }
+  };
+
+  const renderFollowBackButton = (targetUserId: string) => {
+    const iFollow = followingIds.has(targetUserId);
+    const requested = requestedIds.has(targetUserId);
+    return (
+      <button
+        type="button"
+        onClick={() => (iFollow || requested ? unfollowUser(targetUserId) : followUser(targetUserId))}
+        className={`min-h-[34px] px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-all ${
+          iFollow
+            ? 'bg-white/10 hover:bg-white/15 text-zinc-200 border border-white/10'
+            : requested
+            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+            : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white shadow-sm shadow-fuchsia-950/30'
+        }`}
+      >
+        {iFollow ? (
+          <>
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>Following</span>
+          </>
+        ) : requested ? (
+          <>
+            <Clock className="w-3.5 h-3.5" />
+            <span>Requested</span>
+          </>
+        ) : (
+          <>
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Follow Back</span>
+          </>
+        )}
+      </button>
+    );
+  };
 
   return (
     <div
@@ -89,23 +176,32 @@ export function NotificationsModal({
         </div>
 
         <div className="flex-1 overflow-y-auto py-3 space-y-3">
-          {/* Pending Follow Requests */}
-          {incomingFollowReqs.length > 0 && (
+          {/* Pending & Recently Approved Follow Requests */}
+          {(incomingFollowReqs.length > 0 || visibleApprovedReqs.length > 0) && (
             <div className="space-y-2">
               <div className="text-xs font-bold text-zinc-400">Follow Requests</div>
               {incomingFollowReqs.map((req) => {
                 const actor = usersById[req.requester_id];
+                const isBusy = Boolean(processingReqIds[req.id]);
                 return (
                   <div
                     key={req.id}
                     className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#0c0e14] border border-violet-500/25"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!onViewProfile || !actor) return;
+                        onClose();
+                        onViewProfile(actor.id);
+                      }}
+                      className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+                    >
                       <img
                         src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
                         alt=""
                         referrerPolicy="no-referrer"
-                        className="w-9 h-9 rounded-full object-cover"
+                        className="w-9 h-9 rounded-full object-cover shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate flex items-center gap-1">
@@ -114,23 +210,65 @@ export function NotificationsModal({
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">@{actor?.handle}</div>
                       </div>
-                    </div>
+                    </button>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => respondFollowRequest(req, 'accepted')}
-                        className="p-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white"
+                        disabled={isBusy}
+                        onClick={() => void handleRespondRequest(req, 'accepted')}
+                        aria-label="Approve follow request"
+                        className="min-h-[34px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-60 text-white text-[11px] font-bold inline-flex items-center gap-1 active:scale-95 transition-all"
                       >
                         <Check className="w-3.5 h-3.5" />
+                        <span>Confirm</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => respondFollowRequest(req, 'declined')}
-                        className="p-2 rounded-xl bg-white/10 text-zinc-300"
+                        disabled={isBusy}
+                        onClick={() => void handleRespondRequest(req, 'declined')}
+                        aria-label="Decline follow request"
+                        className="min-h-[34px] min-w-[34px] p-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-60 text-zinc-300 flex items-center justify-center active:scale-95 transition-all"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                  </div>
+                );
+              })}
+
+              {visibleApprovedReqs.map((req) => {
+                const actor = usersById[req.requester_id];
+                return (
+                  <div
+                    key={`approved_${req.id}`}
+                    className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#0c0e14] border border-emerald-500/25"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!onViewProfile || !actor) return;
+                        onClose();
+                        onViewProfile(actor.id);
+                      }}
+                      className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+                    >
+                      <img
+                        src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                          <span className="truncate">{actor?.display_name || 'User'}</span>
+                          <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
+                        </div>
+                        <div className="text-[11px] text-emerald-300/90 truncate">
+                          @{actor?.handle || 'user'} · Approved
+                        </div>
+                      </div>
+                    </button>
+                    {renderFollowBackButton(req.requester_id)}
                   </div>
                 );
               })}
@@ -193,6 +331,7 @@ export function NotificationsModal({
           {/* General Notifications */}
           {notifications.length === 0 &&
           incomingFollowReqs.length === 0 &&
+          visibleApprovedReqs.length === 0 &&
           pendingCollabSparks.length === 0 ? (
             <div className="py-12 text-center text-xs text-zinc-500">
               You are all caught up!
@@ -342,37 +481,66 @@ export function NotificationsModal({
                   (mentionedBlink!.author_id !== currentUser.id &&
                     n.message.toLowerCase().includes('mentioned')));
 
+              const isFollowNotif =
+                n.type === 'follow' &&
+                Boolean(n.actor_id) &&
+                n.actor_id !== currentUser.id &&
+                follows.some(
+                  (f) => f.follower_id === n.actor_id && f.following_id === currentUser.id
+                );
+
               return (
                 <div
                   key={n.id}
                   className="p-3 rounded-2xl bg-[#0c0e14] border border-white/5 space-y-2.5"
                 >
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-full object-cover shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-zinc-200">
-                        <b className="text-white inline-flex items-center gap-1 align-bottom">
-                          <span>{actor?.display_name || 'Someone'}</span>
-                          <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
-                        </b>{' '}
-                        {n.message.startsWith('whispered privately') ? (
-                          <span className="inline-flex items-center gap-1 text-fuchsia-300 font-medium">
-                            <EyeOff className="w-3 h-3 inline shrink-0" />
-                            <span>{n.message}</span>
-                          </span>
-                        ) : (
-                          n.message
-                        )}
-                      </p>
-                      <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">
-                        {new Date(n.created_at).toLocaleString()}
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!onViewProfile || !actor) return;
+                          onClose();
+                          onViewProfile(actor.id);
+                        }}
+                        className="shrink-0 rounded-full"
+                      >
+                        <img
+                          src={actor?.avatar_url || getUserAvatarFallback(actor?.handle || 'u')}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full object-cover"
+                        />
+                      </button>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs text-zinc-200">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!onViewProfile || !actor) return;
+                              onClose();
+                              onViewProfile(actor.id);
+                            }}
+                            className="font-bold text-white inline-flex items-center gap-1 align-bottom text-left hover:underline"
+                          >
+                            <span>{actor?.display_name || 'Someone'}</span>
+                            <VerificationBadge tier={getUserVerificationTier(actor)} size="xs" />
+                          </button>{' '}
+                          {n.message.startsWith('whispered privately') ? (
+                            <span className="inline-flex items-center gap-1 text-fuchsia-300 font-medium">
+                              <EyeOff className="w-3 h-3 inline shrink-0" />
+                              <span>{n.message}</span>
+                            </span>
+                          ) : (
+                            n.message
+                          )}
+                        </p>
+                        <div className="text-[10px] text-zinc-500 mt-0.5 font-mono-num">
+                          {new Date(n.created_at).toLocaleString()}
+                        </div>
                       </div>
                     </div>
+                    {isFollowNotif && renderFollowBackButton(n.actor_id)}
                   </div>
 
                   {mentionedBlink && (

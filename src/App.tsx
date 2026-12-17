@@ -587,6 +587,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           setViewProfileUserId(null);
           setActiveTab(tab);
         }}
+        onViewProfile={(uid) => setViewProfileUserId(uid)}
       />
       <OfficialAlertModal
         isOpen={showOfficialAlert}

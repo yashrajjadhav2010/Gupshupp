@@ -762,7 +762,7 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
                         {u.bio && <p className="text-xs text-zinc-300 line-clamp-2">{u.bio}</p>}
 
                         <div className="text-[11px] text-zinc-400 truncate">
-                          {isMutual ? 'Mutual connection · ' : ''}
+                          {isMutual ? 'Mutual connection · ' : followsMe ? 'Follows you · ' : ''}
                           {u.interests?.slice(0, 3).join(' · ')}
                         </div>
                       </button>
@@ -794,7 +794,9 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
                           ) : (
                             <>
                               <UserPlus className="w-3.5 h-3.5" />
-                              <span>{u.is_private ? 'Request' : 'Follow'}</span>
+                              <span>
+                                {followsMe ? 'Follow Back' : u.is_private ? 'Request' : 'Follow'}
+                              </span>
                             </>
                           )}
                         </button>
