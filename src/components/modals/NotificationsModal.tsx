@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Bell, Check, Eye, EyeOff, Megaphone, Repeat2, Sparkles, Users, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { parseAmaNotification } from '../../lib/ama';
-import { isUserMentionedInBlink } from '../../lib/blinkExtras';
+import { canViewerSeeBlink, isUserMentionedInBlink } from '../../lib/blinkExtras';
 import { OFFICIAL_ALERT_CATEGORIES, parseOfficialAlertNotification } from '../../lib/officialAlerts';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getSparkCollab } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { AppTab, BlinkStory } from '../../types';
@@ -29,6 +30,7 @@ export function NotificationsModal({
   const {
     currentUser,
     notifications,
+    follows,
     followRequests,
     blinks,
     sparks,
@@ -58,6 +60,7 @@ export function NotificationsModal({
     const collab = getSparkCollab(s);
     return Boolean(collab && collab.status === 'pending' && collab.userId === currentUser.id);
   });
+  const followingIds = getFollowingIdSet(follows, currentUser.id);
   const nowMs = Date.now();
 
   return (
@@ -325,11 +328,16 @@ export function NotificationsModal({
               const mentionedBlink =
                 n.type === 'blink_mention' && n.entity_id
                   ? blinks.find(
-                      (b) => b.id === n.entity_id && new Date(b.expires_at).getTime() > nowMs
+                      (b) =>
+                        b.id === n.entity_id &&
+                        new Date(b.expires_at).getTime() > nowMs &&
+                        canViewerSeeBlink(b, currentUser.id, usersById[b.author_id], followingIds, usersById)
                     ) || null
                   : null;
+              const blinkAuthor = mentionedBlink ? usersById[mentionedBlink.author_id] : null;
               const canRepostMention =
                 Boolean(mentionedBlink) &&
+                (!blinkAuthor?.is_private || mentionedBlink!.author_id === currentUser.id) &&
                 (isUserMentionedInBlink(mentionedBlink, currentUser) ||
                   (mentionedBlink!.author_id !== currentUser.id &&
                     n.message.toLowerCase().includes('mentioned')));

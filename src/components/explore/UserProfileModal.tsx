@@ -69,6 +69,7 @@ import {
   parseSparkContent,
   toggleSparkPollVote,
 } from '../../lib/sparkContent';
+import { getFollowingIdSet } from '../../lib/privacy';
 
 interface UserProfileModalProps {
   userId: string | null;
@@ -155,9 +156,19 @@ export function UserProfileModal({
 
   const activeUserId = profileStack[profileStack.length - 1] || null;
 
-  // Fetch this user's Sparks on demand if live Supabase is enabled
+  const activeProfileUser = activeUserId ? usersById[activeUserId] : undefined;
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
+  // Fetch this user's Sparks on demand if live Supabase is enabled (skip when profile is private & unfollowed)
   useEffect(() => {
-    if (!activeUserId || isPreviewMode || !isSupabaseConfigured) {
+    const canFetchPrivate =
+      !activeProfileUser?.is_private ||
+      activeUserId === currentUser?.id ||
+      (activeUserId ? followingIds.has(activeUserId) : false);
+    if (!activeUserId || isPreviewMode || !isSupabaseConfigured || !canFetchPrivate) {
       setFetchedSparks([]);
       return;
     }
@@ -176,9 +187,8 @@ export function UserProfileModal({
     return () => {
       cancelled = true;
     };
-  }, [activeUserId, isPreviewMode]);
+  }, [activeProfileUser?.is_private, activeUserId, currentUser?.id, followingIds, isPreviewMode]);
 
-  const activeProfileUser = activeUserId ? usersById[activeUserId] : undefined;
   const userPinnedIds = useMemo(
     () => activeProfileUser?.vault_settings?.pinnedSparkIds || [],
     [activeProfileUser?.vault_settings?.pinnedSparkIds]
@@ -197,7 +207,7 @@ export function UserProfileModal({
       if (
         isSparkAuthorOrCollab(s, activeUserId) &&
         !userArchivedSet.has(s.id) &&
-        canViewerSeeSpark(s, viewerId, usersById[s.author_id] || activeProfileUser)
+        canViewerSeeSpark(s, viewerId, usersById[s.author_id] || activeProfileUser, followingIds, usersById)
       ) {
         map.set(s.id, s);
       }
@@ -206,7 +216,7 @@ export function UserProfileModal({
       if (
         isSparkAuthorOrCollab(s, activeUserId) &&
         !userArchivedSet.has(s.id) &&
-        canViewerSeeSpark(s, viewerId, usersById[s.author_id] || activeProfileUser)
+        canViewerSeeSpark(s, viewerId, usersById[s.author_id] || activeProfileUser, followingIds, usersById)
       ) {
         map.set(s.id, s);
       }
@@ -219,7 +229,7 @@ export function UserProfileModal({
       if (bPin !== -1) return 1;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
-  }, [activeProfileUser, activeUserId, currentUser?.id, fetchedSparks, sparks, userArchivedSet, userPinnedIds, usersById]);
+  }, [activeProfileUser, activeUserId, currentUser?.id, fetchedSparks, followingIds, sparks, userArchivedSet, userPinnedIds, usersById]);
 
   const taggedSparks = useMemo(() => {
     if (!activeUserId) return [];
@@ -229,10 +239,10 @@ export function UserProfileModal({
       const author = usersById[s.author_id];
       const authorArchived = author?.vault_settings?.archivedSparkIds || [];
       if (authorArchived.includes(s.id)) return false;
-      if (!canViewerSeeSpark(s, viewerId, author)) return false;
+      if (!canViewerSeeSpark(s, viewerId, author, followingIds, usersById)) return false;
       return getSparkPhotoTags(s).some((t) => t.userId === activeUserId);
     });
-  }, [activeUserId, currentUser?.id, sparks, userArchivedSet, usersById]);
+  }, [activeUserId, currentUser?.id, followingIds, sparks, userArchivedSet, usersById]);
 
   const activeSelectedSpark = selectedSpark
     ? userSparks.find((s) => s.id === selectedSpark.id) ||
@@ -298,12 +308,17 @@ export function UserProfileModal({
   const isOnline = onlineUserIds.has(user.id) || user.is_online;
 
   const nowIso = new Date().toISOString();
-  const visibleUserBlinks = blinks.filter(
-    (b) => b.author_id === user.id && b.expires_at > nowIso && canViewerSeeBlink(b, currentUser.id, user)
-  );
+  const visibleUserBlinks = canViewPrivate
+    ? blinks.filter(
+        (b) =>
+          b.author_id === user.id &&
+          b.expires_at > nowIso &&
+          canViewerSeeBlink(b, currentUser.id, user, followingIds, usersById)
+      )
+    : [];
   const hasActiveBlink = visibleUserBlinks.length > 0;
   const hasCloseFriendsBlink = visibleUserBlinks.some((b) => isCloseFriendsBlink(b));
-  const activeUserNote = getActiveNote(user);
+  const activeUserNote = canViewPrivate ? getActiveNote(user) : null;
 
   const handleCopyProfileLink = () => {
     const shareUrl = `${window.location.origin}/?u=${encodeURIComponent(user.handle)}`;
@@ -508,17 +523,19 @@ export function UserProfileModal({
                 {/* Flagship Portrait + Editorial Identity Lockup */}
                 <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5">
                   <div className="relative shrink-0 w-fit">
-                    <FloatingProfileNote
-                      note={activeUserNote}
-                      isOwnProfile={isMe}
-                      onClick={() => {
-                        if (activeUserNote) {
-                          setShowNoteViewer(true);
-                        } else if (isMe) {
-                          setShowNoteComposer(true);
-                        }
-                      }}
-                    />
+                    {canViewPrivate && (
+                      <FloatingProfileNote
+                        note={activeUserNote}
+                        isOwnProfile={isMe}
+                        onClick={() => {
+                          if (activeUserNote) {
+                            setShowNoteViewer(true);
+                          } else if (isMe) {
+                            setShowNoteComposer(true);
+                          }
+                        }}
+                      />
+                    )}
                     <button
                       type="button"
                       disabled={!hasActiveBlink || !onOpenBlink}
@@ -684,17 +701,19 @@ export function UserProfileModal({
                 {/* Avatar + Floating Note + Stats Row */}
                 <div className="flex items-center gap-4 sm:gap-6">
                   <div className="relative shrink-0">
-                    <FloatingProfileNote
-                      note={activeUserNote}
-                      isOwnProfile={isMe}
-                      onClick={() => {
-                        if (activeUserNote) {
-                          setShowNoteViewer(true);
-                        } else if (isMe) {
-                          setShowNoteComposer(true);
-                        }
-                      }}
-                    />
+                    {canViewPrivate && (
+                      <FloatingProfileNote
+                        note={activeUserNote}
+                        isOwnProfile={isMe}
+                        onClick={() => {
+                          if (activeUserNote) {
+                            setShowNoteViewer(true);
+                          } else if (isMe) {
+                            setShowNoteComposer(true);
+                          }
+                        }}
+                      />
+                    )}
                     <button
                       type="button"
                       disabled={!hasActiveBlink || !onOpenBlink}
@@ -863,7 +882,7 @@ export function UserProfileModal({
               )}
 
               {/* Profile Anthem */}
-              {user.profile_song && (
+              {canViewPrivate && user.profile_song && (
                 <div className="pt-3 border-t border-white/10 space-y-2">
                   <div className="text-xs font-bold text-zinc-400 flex items-center gap-1.5">
                     <Music2 className="w-3.5 h-3.5 text-fuchsia-400" />
@@ -919,7 +938,7 @@ export function UserProfileModal({
                     <MessageCircle className="w-4 h-4 text-fuchsia-400" />
                     <span>Message</span>
                   </button>
-                  {!isBlocked && (
+                  {!isBlocked && canViewPrivate && (
                     <button
                       type="button"
                       onClick={() => {
@@ -939,7 +958,7 @@ export function UserProfileModal({
               )}
 
               {/* Anonymous Q&A Box (True Anonymity) */}
-              {!isMe && !isBlocked && user.vault_settings?.amaEnabled !== false && (
+              {!isMe && !isBlocked && canViewPrivate && user.vault_settings?.amaEnabled !== false && (
                 <div className="pt-3 border-t border-white/10">
                   <form
                     onSubmit={async (e) => {
@@ -1086,7 +1105,7 @@ export function UserProfileModal({
                 <Lock className="w-6 h-6 text-zinc-500 mx-auto" />
                 <div className="text-xs font-bold text-zinc-200">This account is private</div>
                 <div className="text-[11px] text-zinc-400">
-                  Follow @{user.handle} to see their Sparks, followers, and following.
+                  Follow @{user.handle} to see their Blinks, Notes, Sparks, followers, and following.
                 </div>
               </div>
             ) : (profileTab === 'sparks' ? userSparks : taggedSparks).length === 0 ? (
@@ -1308,14 +1327,16 @@ export function UserProfileModal({
                     <MessageCircle className="w-5 h-5" />
                     <span className="font-mono-num">{activeSelectedSpark.comments_count}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setRepostTarget(activeSelectedSpark)}
-                    className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300 transition-colors"
-                    aria-label="Repost Spark"
-                  >
-                    <Repeat2 className="w-5 h-5" />
-                  </button>
+                  {(!origAuthor?.is_private || origAuthor.id === currentUser.id) && (
+                    <button
+                      type="button"
+                      onClick={() => setRepostTarget(activeSelectedSpark)}
+                      className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300 transition-colors"
+                      aria-label="Repost Spark"
+                    >
+                      <Repeat2 className="w-5 h-5" />
+                    </button>
+                  )}
                 </div>
 
                 {activeSelectedSpark.caption && (
@@ -1425,7 +1446,7 @@ export function UserProfileModal({
       )}
 
       <NoteViewerModal
-        user={showNoteViewer ? user : null}
+        user={showNoteViewer && canViewPrivate ? user : null}
         onEditOwnNote={() => setShowNoteComposer(true)}
         onClose={() => setShowNoteViewer(false)}
         onViewProfile={(uid) => setProfileStack((prev) => [...prev, uid])}

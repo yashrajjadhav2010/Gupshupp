@@ -5,7 +5,7 @@ import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
 import { StoryViewerModal } from './components/blinks/StoryViewerModal';
-import { BlinkAddYoursChainSeed } from './lib/blinkExtras';
+import { BlinkAddYoursChainSeed, canViewerSeeBlink } from './lib/blinkExtras';
 import { CallHistoryModal } from './components/calls/CallHistoryModal';
 import { CallOverlayModal } from './components/calls/CallOverlayModal';
 import { ChatArea } from './components/chat/ChatArea';
@@ -29,7 +29,9 @@ import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsMod
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
 import { NoteViewerModal } from './components/notes/NoteViewerModal';
-import { getActiveNote } from './lib/notes';
+import { canViewerSeeNote } from './lib/notes';
+import { getFollowingIdSet } from './lib/privacy';
+import { canViewerSeeSpark } from './lib/sparkContent';
 import { AdminPanel } from './components/profile/AdminPanel';
 import { EditProfileModal } from './components/profile/EditProfileModal';
 import { Profile } from './components/profile/Profile';
@@ -59,6 +61,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     currentUser,
     users,
     usersById,
+    follows,
+    sparks,
     blinks,
     chats,
     activeChatId,
@@ -425,14 +429,37 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                   onOpenSettings={() => setShowChatSettings(true)}
                   onViewProfile={(uid) => setViewProfileUserId(uid)}
                   onOpenSpark={(sparkId) => {
+                    const followingIds = getFollowingIdSet(follows, currentUser?.id);
+                    const targetSpark = sparks.find((s) => s.id === sparkId);
+                    if (
+                      targetSpark &&
+                      !canViewerSeeSpark(
+                        targetSpark,
+                        currentUser?.id,
+                        usersById[targetSpark.author_id],
+                        followingIds,
+                        usersById
+                      )
+                    ) {
+                      setViewProfileUserId(targetSpark.author_id);
+                      return;
+                    }
                     setFocusSparkId(sparkId);
                     setActiveTab('sparks');
                   }}
                   onOpenBlink={(authorId, blinkId) => {
+                    const followingIds = getFollowingIdSet(follows, currentUser?.id);
                     const hasActiveBlink = blinks.some(
                       (b) =>
                         b.author_id === authorId &&
-                        new Date(b.expires_at).getTime() > Date.now()
+                        new Date(b.expires_at).getTime() > Date.now() &&
+                        canViewerSeeBlink(
+                          b,
+                          currentUser?.id,
+                          usersById[authorId],
+                          followingIds,
+                          usersById
+                        )
                     );
                     if (hasActiveBlink) {
                       setBlinkViewerAuthorId(authorId);
@@ -442,8 +469,9 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                     }
                   }}
                   onOpenNote={(authorId) => {
+                    const followingIds = getFollowingIdSet(follows, currentUser?.id);
                     const target = usersById[authorId];
-                    if (target && getActiveNote(target)) {
+                    if (canViewerSeeNote(target, currentUser?.id, followingIds)) {
                       setNoteViewerUserId(authorId);
                     } else {
                       setViewProfileUserId(authorId);

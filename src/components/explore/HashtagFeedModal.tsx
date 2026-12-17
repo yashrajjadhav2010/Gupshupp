@@ -23,6 +23,8 @@ import {
   isSparkLikeCountHidden,
   parseSparkContent,
 } from '../../lib/sparkContent';
+import { canViewerSeeNote } from '../../lib/notes';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { SparkPost } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
@@ -50,6 +52,7 @@ export function HashtagFeedModal({
     currentUser,
     users,
     usersById,
+    follows,
     blockedUsers,
     sparks,
     toggleSparkLike,
@@ -61,6 +64,11 @@ export function HashtagFeedModal({
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
 
   const normalizedTag = tag ? normalizeHashtag(tag) : '';
+
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
 
   const matchingSparks = useMemo(() => {
     if (!normalizedTag) return [];
@@ -79,7 +87,7 @@ export function HashtagFeedModal({
       const author = usersById[s.author_id];
       const authorArchived = author?.vault_settings?.archivedSparkIds || [];
       if (authorArchived.includes(s.id)) return false;
-      return canViewerSeeSpark(s, viewerId, author);
+      return canViewerSeeSpark(s, viewerId, author, followingIds, usersById);
     });
     if (sortMode === 'recent') {
       return [...list].sort(
@@ -92,16 +100,22 @@ export function HashtagFeedModal({
       if (scoreA !== scoreB) return scoreB - scoreA;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
-  }, [blockedUsers, currentUser?.id, currentUser?.vault_settings?.archivedSparkIds, currentUser?.vault_settings?.mutedUserIds, normalizedTag, sortMode, sparks, usersById]);
+  }, [blockedUsers, currentUser?.id, currentUser?.vault_settings?.archivedSparkIds, currentUser?.vault_settings?.mutedUserIds, followingIds, normalizedTag, sortMode, sparks, usersById]);
 
   const matchingNotes = useMemo(() => {
     if (!normalizedTag) return [];
-    const nowIso = new Date().toISOString();
+    const mutedSet = new Set(currentUser?.vault_settings?.mutedUserIds || []);
+    const blockedSet = new Set(
+      blockedUsers
+        .filter((b) => b.blocker_id === currentUser?.id)
+        .map((b) => b.blocked_id)
+    );
     return users.filter((u) => {
-      if (!u.active_note || u.active_note.expiresAt <= nowIso) return false;
-      return extractHashtags(u.active_note.text).some((t) => t.normalized === normalizedTag);
+      if (mutedSet.has(u.id) || blockedSet.has(u.id)) return false;
+      if (!canViewerSeeNote(u, currentUser?.id, followingIds)) return false;
+      return extractHashtags(u.active_note?.text).some((t) => t.normalized === normalizedTag);
     });
-  }, [normalizedTag, users]);
+  }, [blockedUsers, currentUser?.id, currentUser?.vault_settings?.mutedUserIds, followingIds, normalizedTag, users]);
 
   const repostCountById = useMemo(() => {
     const counts = new Map<string, number>();
@@ -429,14 +443,16 @@ export function HashtagFeedModal({
                             <span className="font-mono-num">{spark.comments_count}</span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setRepostTarget(spark)}
-                            className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300 transition-colors"
-                          >
-                            <Repeat2 className="w-4 h-4 text-zinc-400" />
-                            <span className="font-mono-num">{repostCount}</span>
-                          </button>
+                          {(!author?.is_private || author.id === currentUser.id) && (
+                            <button
+                              type="button"
+                              onClick={() => setRepostTarget(spark)}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300 transition-colors"
+                            >
+                              <Repeat2 className="w-4 h-4 text-zinc-400" />
+                              <span className="font-mono-num">{repostCount}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>

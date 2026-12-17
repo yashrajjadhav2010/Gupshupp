@@ -68,6 +68,7 @@ import {
   isSparkAuthorOrCollab,
   isSparkLikeCountHidden,
 } from '../../lib/sparkContent';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { DEFAULT_AMA_PROMPT, parseAmaNotification } from '../../lib/ama';
 import {
   getAvatarFrameRingClass,
@@ -163,14 +164,20 @@ export function Profile({
     ? sparks.find((s) => s.id === commentSpark.id) || commentSpark
     : null;
 
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
   const savedSparks = useMemo(
     () =>
       sparks.filter(
         (s) =>
           savedSparkIds.includes(s.id) &&
-          (!currentUser || canViewerSeeSpark(s, currentUser.id, usersById[s.author_id]))
+          (!currentUser ||
+            canViewerSeeSpark(s, currentUser.id, usersById[s.author_id], followingIds, usersById))
       ),
-    [currentUser, savedSparkIds, sparks, usersById]
+    [currentUser, followingIds, savedSparkIds, sparks, usersById]
   );
 
   const activeCollection = useMemo(
@@ -183,8 +190,8 @@ export function Profile({
 
   const filteredSavedSparks = useMemo(() => {
     if (!activeCollection) return savedSparks;
-    return sparks.filter((s) => activeCollection.sparkIds.includes(s.id));
-  }, [activeCollection, savedSparks, sparks]);
+    return savedSparks.filter((s) => activeCollection.sparkIds.includes(s.id));
+  }, [activeCollection, savedSparks]);
 
   const unansweredAmaCount = useMemo(
     () =>
@@ -230,10 +237,10 @@ export function Profile({
       const author = usersById[s.author_id];
       const authorArchived = author?.vault_settings?.archivedSparkIds || [];
       if (authorArchived.includes(s.id)) return false;
-      if (!canViewerSeeSpark(s, currentUser.id, author)) return false;
+      if (!canViewerSeeSpark(s, currentUser.id, author, followingIds, usersById)) return false;
       return getSparkPhotoTags(s).some((t) => t.userId === currentUser.id);
     });
-  }, [archivedSet, currentUser, sparks, usersById]);
+  }, [archivedSet, currentUser, followingIds, sparks, usersById]);
 
   if (!currentUser) return null;
 

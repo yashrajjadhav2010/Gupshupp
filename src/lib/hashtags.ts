@@ -1,4 +1,6 @@
 import { SparkPost, UserProfile } from '../types';
+import { canViewerSeeNote } from './notes';
+import { FollowingLookup } from './privacy';
 import { parseSparkContent } from './sparkContent';
 
 const HASHTAG_REGEX = /(^|[\s([{"'])#([A-Za-z0-9_]{1,40})/g;
@@ -70,7 +72,9 @@ export function filterSparksByHashtag(sparks: SparkPost[], rawTag: string): Spar
 export function computeTrendingHashtags(
   sparks: SparkPost[],
   users: UserProfile[],
-  limit = 12
+  limit = 12,
+  viewerId?: string | null,
+  followingLookup?: FollowingLookup
 ): TrendingHashtag[] {
   const map = new Map<string, TrendingHashtag>();
   const nowIso = new Date().toISOString();
@@ -110,6 +114,11 @@ export function computeTrendingHashtags(
 
   for (const u of users) {
     if (!u.active_note || u.active_note.expiresAt <= nowIso) continue;
+    if (viewerId !== undefined) {
+      if (!canViewerSeeNote(u, viewerId, followingLookup)) continue;
+    } else if (u.is_private) {
+      continue;
+    }
     const tags = extractHashtags(u.active_note.text);
     for (const { normalized, raw } of tags) {
       const existing = map.get(normalized);

@@ -1,5 +1,6 @@
 import { BlinkHighlightItem, BlinkStory, BlinkYouTubeClip, SparkPost, UserProfile } from '../types';
 import { extractMentionHandles } from './mentions';
+import { canViewerSeePrivateAccount, FollowingLookup } from './privacy';
 import { parseSparkContent } from './sparkContent';
 
 export const CLOSE_FRIENDS_MOOD_PREFIX = '__cf__|';
@@ -320,7 +321,8 @@ export function getBlinkAddYoursEntries(
   chainId: string,
   viewerId: string | null | undefined,
   usersById?: Record<string, UserProfile>,
-  mutedUserIds: string[] = []
+  mutedUserIds: string[] = [],
+  followingLookup?: FollowingLookup
 ): { blink: BlinkStory; sticker: Extract<BlinkSticker, { stickerType: 'add_yours' }> }[] {
   if (!chainId) return [];
   const muted = new Set(mutedUserIds);
@@ -333,7 +335,9 @@ export function getBlinkAddYoursEntries(
   for (const blink of blinks) {
     if (muted.has(blink.author_id)) continue;
     if (new Date(blink.expires_at) <= now) continue;
-    if (!canViewerSeeBlink(blink, viewerId, usersById?.[blink.author_id])) continue;
+    if (!canViewerSeeBlink(blink, viewerId, usersById?.[blink.author_id], followingLookup, usersById)) {
+      continue;
+    }
     const match = getBlinkStickers(blink.mentions).find(
       (s): s is Extract<BlinkSticker, { stickerType: 'add_yours' }> =>
         s.stickerType === 'add_yours' && s.chainId === chainId
@@ -685,8 +689,26 @@ export function buildSparkResharePayload(
 export function canViewerSeeBlink(
   blink: BlinkStory,
   viewerId: string | null | undefined,
-  author?: UserProfile | null
+  author?: UserProfile | null,
+  followingLookup?: FollowingLookup,
+  usersById?: Record<string, UserProfile>
 ): boolean {
+  if (author && !canViewerSeePrivateAccount(author, viewerId, followingLookup)) {
+    return false;
+  }
+  const reshare = parseBlinkResharePayload(blink.image_url);
+  if (reshare && usersById) {
+    const origId =
+      reshare.kind === 'blink_repost'
+        ? reshare.originalAuthorId
+        : reshare.kind === 'spark_reshare'
+        ? reshare.authorId
+        : null;
+    const origAuthor = origId ? usersById[origId] : undefined;
+    if (origAuthor && !canViewerSeePrivateAccount(origAuthor, viewerId, followingLookup)) {
+      return false;
+    }
+  }
   if (!isCloseFriendsBlink(blink)) return true;
   if (!viewerId) return false;
   if (blink.author_id === viewerId) return true;

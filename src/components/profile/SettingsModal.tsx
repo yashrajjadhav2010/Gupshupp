@@ -345,8 +345,8 @@ export function SettingsModal({
                     <div className="text-sm font-semibold text-white">Account Privacy</div>
                     <div className="text-xs text-zinc-400">
                       {currentUser.is_private
-                        ? 'Private — only approved followers see your Sparks'
-                        : 'Public — anyone can view your Sparks & follow you'}
+                        ? 'Private — only approved followers see your Blinks, Notes, Sparks & profile'
+                        : 'Public — anyone can view your Blinks, Notes, Sparks & follow you'}
                     </div>
                   </div>
                 </div>

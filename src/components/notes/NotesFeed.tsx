@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Edit3, Music2, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { NOTE_THEMES } from '../../lib/constants';
-import { formatNoteTimeLeft, getActiveNote } from '../../lib/notes';
+import { canViewerSeeNote, formatNoteTimeLeft, getActiveNote } from '../../lib/notes';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
@@ -37,7 +37,7 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
     const others = users.filter((u) => {
       if (u.id === currentUser.id) return false;
       if (blockedIds.has(u.id) || mutedIds.has(u.id)) return false;
-      return Boolean(getActiveNote(u));
+      return canViewerSeeNote(u, currentUser.id, followingIds);
     });
 
     others.sort((a, b) => {

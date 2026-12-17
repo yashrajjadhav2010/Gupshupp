@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AtSign, BarChart3, Loader2, Repeat2, Sparkles, X } from 'lucide-react';
+import { AtSign, BarChart3, Loader2, Lock, Repeat2, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { parseSparkContent } from '../../lib/sparkContent';
@@ -47,6 +47,9 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
           media: parsed,
           caption: spark.caption,
         };
+  const isPrivateSource = Boolean(
+    displaySource.authorObj?.is_private && displaySource.authorObj.id !== currentUser.id
+  );
 
   const activeMention = getActiveMentionQuery(quoteText, cursorPos);
 
@@ -86,7 +89,7 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
   };
 
   const handlePublish = async (asQuote: boolean) => {
-    if (submitting) return;
+    if (submitting || isPrivateSource) return;
     setSubmitting(true);
     try {
       await repostSpark(spark, asQuote ? quoteText : '');
@@ -124,31 +127,40 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
           </button>
         </div>
 
-        {/* Quick 1-Tap Actions: Instant Repost & Reshare to Blink */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => void handlePublish(false)}
-            className="min-h-[46px] px-3 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all"
-          >
-            {submitting && !quoteText.trim() ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Repeat2 className="w-4 h-4 shrink-0" />
-            )}
-            <span className="truncate">Repost to Feed</span>
-          </button>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setShowShareToBlink(true)}
-            className="min-h-[46px] px-3 py-2.5 rounded-2xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all"
-          >
-            <Sparkles className="w-4 h-4 text-fuchsia-400 shrink-0" />
-            <span className="truncate">Add to Blink</span>
-          </button>
-        </div>
+        {isPrivateSource ? (
+          <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-amber-200">
+            <Lock className="w-4 h-4 shrink-0 text-amber-300" />
+            <span>
+              @{displaySource.authorHandle} has a private account — their Sparks cannot be reposted or shared to Blinks.
+            </span>
+          </div>
+        ) : (
+          /* Quick 1-Tap Actions: Instant Repost & Reshare to Blink */
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handlePublish(false)}
+              className="min-h-[46px] px-3 py-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all"
+            >
+              {submitting && !quoteText.trim() ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Repeat2 className="w-4 h-4 shrink-0" />
+              )}
+              <span className="truncate">Repost to Feed</span>
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setShowShareToBlink(true)}
+              className="min-h-[46px] px-3 py-2.5 rounded-2xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all"
+            >
+              <Sparkles className="w-4 h-4 text-fuchsia-400 shrink-0" />
+              <span className="truncate">Add to Blink</span>
+            </button>
+          </div>
+        )}
 
         {/* Quote Commentary Composer */}
         <div className="space-y-1.5">
@@ -272,7 +284,7 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
 
         <button
           type="button"
-          disabled={submitting || !quoteText.trim()}
+          disabled={submitting || !quoteText.trim() || isPrivateSource}
           onClick={() => void handlePublish(true)}
           className="w-full min-h-[46px] py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
         >

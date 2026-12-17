@@ -13,6 +13,7 @@ import {
   Repeat2,
   Send,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -31,6 +32,7 @@ import {
   parseBlinkResharePayload,
 } from '../../lib/blinkExtras';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
+import { canViewerSeePrivateAccount, getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { BlinkStory } from '../../types';
@@ -66,10 +68,12 @@ export function StoryViewerModal({
   const {
     currentUser,
     usersById,
+    follows,
     blinks,
     blinkCommentsByBlink,
     markBlinkViewed,
     toggleBlinkLike,
+    deleteBlink,
     interactWithBlinkSticker,
     loadBlinkComments,
     loadAuthorBlinks,
@@ -107,17 +111,20 @@ export function StoryViewerModal({
   const [savedNotice, setSavedNotice] = useState('');
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [reportNotice, setReportNotice] = useState('');
+  const [confirmDeleteBlink, setConfirmDeleteBlink] = useState(false);
+  const [deletingBlink, setDeletingBlink] = useState(false);
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const handledEndedSignalRef = useRef<number>(endedSignal);
   const slideProgressRef = useRef<number>(0);
   const wasPausedRef = useRef<boolean>(false);
 
   const author = authorId ? usersById[authorId] : null;
+  const followingIds = getFollowingIdSet(follows, currentUser?.id);
   const authorStories = blinks.filter(
     (b) =>
       b.author_id === authorId &&
       new Date(b.expires_at) > new Date() &&
-      canViewerSeeBlink(b, currentUser?.id, author)
+      canViewerSeeBlink(b, currentUser?.id, author, followingIds, usersById)
   );
   const currentStory = authorStories[index] || authorStories[0];
   const slideContextId = currentStory ? `blink_${currentStory.id}` : null;
@@ -130,6 +137,8 @@ export function StoryViewerModal({
     showViewers ||
     showComments ||
     showHighlightPicker ||
+    confirmDeleteBlink ||
+    deletingBlink ||
     Boolean(inspectChain) ||
     Boolean(repostBlinkTarget) ||
     Boolean(reportTarget);
@@ -163,7 +172,9 @@ export function StoryViewerModal({
     setInspectChain(null);
     setRepostBlinkTarget(null);
     setReportTarget(null);
-    if (authorId) {
+    setConfirmDeleteBlink(false);
+    setDeletingBlink(false);
+    if (authorId && canViewerSeePrivateAccount(usersById[authorId], currentUser?.id, followingIds)) {
       loadAuthorBlinks(authorId);
     }
   }, [authorId, initialBlinkId, loadAuthorBlinks]);
@@ -177,6 +188,7 @@ export function StoryViewerModal({
     setYtFallbackActive(false);
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
+    setConfirmDeleteBlink(false);
     handledEndedSignalRef.current = endedSignal;
     markBlinkViewed(currentStory);
     loadBlinkComments(currentStory.id);
@@ -410,7 +422,21 @@ export function StoryViewerModal({
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {!isOwner && (
+              {isOwner ? (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDeleteBlink(true);
+                  }}
+                  title="Delete Blink"
+                  aria-label="Delete Blink"
+                  className="p-2 rounded-full bg-black/40 text-zinc-200 hover:text-rose-300 hover:bg-black/60"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              ) : (
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
@@ -436,7 +462,11 @@ export function StoryViewerModal({
               )}
               <button
                 type="button"
-                onClick={onClose}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                }}
                 aria-label="Close Blink viewer"
                 className="p-2 rounded-full bg-black/40 text-white hover:bg-black/60"
               >
@@ -625,6 +655,7 @@ export function StoryViewerModal({
           allBlinks={blinks}
           usersById={usersById}
           mutedUserIds={currentUser.vault_settings?.mutedUserIds || []}
+          followingIds={followingIds}
           onPauseChange={(shouldPause) => setPaused(shouldPause)}
           onInteract={(stickerId, action) =>
             interactWithBlinkSticker(currentStory, stickerId, action)
@@ -796,7 +827,7 @@ export function StoryViewerModal({
             );
           })()}
 
-          {isMentionedInBlink && (
+          {isMentionedInBlink && (!author?.is_private || isOwner) && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
               className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-gradient-to-r from-violet-600/85 via-fuchsia-600/85 to-pink-600/85 backdrop-blur-md border border-white/25 shadow-lg"
@@ -908,7 +939,8 @@ export function StoryViewerModal({
           inspectChain.chainId,
           currentUser.id,
           usersById,
-          currentUser.vault_settings?.mutedUserIds || []
+          currentUser.vault_settings?.mutedUserIds || [],
+          followingIds
         );
         return (
           <div
@@ -1051,6 +1083,71 @@ export function StoryViewerModal({
           window.setTimeout(() => setReportNotice(''), 2600);
         }}
       />
+
+      {confirmDeleteBlink && isOwner && (
+        <div
+          onClick={() => !deletingBlink && setConfirmDeleteBlink(false)}
+          className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl"
+          >
+            <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1" />
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-400" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-extrabold text-white">Delete this Blink?</h3>
+                <p className="text-xs text-zinc-400 mt-1">
+                  This permanently deletes your Blink and its comments. This action cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingBlink}
+                onClick={() => setConfirmDeleteBlink(false)}
+                className="flex-1 min-h-[42px] rounded-2xl bg-white/10 hover:bg-white/15 disabled:opacity-50 text-xs font-bold text-zinc-200 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingBlink}
+                onClick={async () => {
+                  if (deletingBlink) return;
+                  const deletingId = currentStory.id;
+                  const remainingCount = authorStories.length - 1;
+                  setDeletingBlink(true);
+                  try {
+                    pause();
+                    await deleteBlink(deletingId);
+                    setConfirmDeleteBlink(false);
+                    if (remainingCount <= 0) {
+                      onClose();
+                    } else {
+                      setIndex((i) => Math.min(i, remainingCount - 1));
+                    }
+                  } finally {
+                    setDeletingBlink(false);
+                  }
+                }}
+                className="flex-1 min-h-[42px] rounded-2xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                {deletingBlink ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>{deletingBlink ? 'Deleting...' : 'Delete Blink'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {reportNotice && (
         <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-2xl bg-[#11121A] border border-emerald-500/40 text-xs font-semibold text-emerald-200 shadow-2xl">

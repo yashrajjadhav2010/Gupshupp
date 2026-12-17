@@ -32,6 +32,7 @@ import {
   getSparkCollab,
   isSparkLikeCountHidden,
 } from '../../lib/sparkContent';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { MusicTrack, SparkPost, UserProfile } from '../../types';
@@ -102,6 +103,11 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
     [currentUser?.vault_settings?.archivedSparkIds]
   );
 
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
   const visibleSparks = useMemo(() => {
     const viewerId = currentUser?.id || '';
     return sparks.filter((s) => {
@@ -109,13 +115,13 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
       if (blockedIds.has(s.author_id) || mutedIds.has(s.author_id)) return false;
       const author = usersById[s.author_id];
       if (author?.vault_settings?.archivedSparkIds?.includes(s.id)) return false;
-      return canViewerSeeSpark(s, viewerId, author);
+      return canViewerSeeSpark(s, viewerId, author, followingIds, usersById);
     });
-  }, [blockedIds, currentUser?.id, mutedIds, myArchivedIds, sparks, usersById]);
+  }, [blockedIds, currentUser?.id, followingIds, mutedIds, myArchivedIds, sparks, usersById]);
 
   const trendingHashtags = useMemo(
-    () => computeTrendingHashtags(visibleSparks, users, 16),
-    [visibleSparks, users]
+    () => computeTrendingHashtags(visibleSparks, users, 16, currentUser?.id, followingIds),
+    [currentUser?.id, followingIds, users, visibleSparks]
   );
 
   const filteredTrending = useMemo(() => {
@@ -919,14 +925,17 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
                               {activeSelectedSpark.comments_count}
                             </span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setRepostTarget(activeSelectedSpark)}
-                            aria-label="Repost Spark"
-                            className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300"
-                          >
-                            <Repeat2 className="w-5 h-5" />
-                          </button>
+                          {(!usersById[activeSelectedSpark.author_id]?.is_private ||
+                            activeSelectedSpark.author_id === currentUser.id) && (
+                            <button
+                              type="button"
+                              onClick={() => setRepostTarget(activeSelectedSpark)}
+                              aria-label="Repost Spark"
+                              className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-emerald-300"
+                            >
+                              <Repeat2 className="w-5 h-5" />
+                            </button>
+                          )}
                         </div>
                         <button
                           type="button"

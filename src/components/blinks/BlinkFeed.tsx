@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Loader2, Plus, Star } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { BlinkStory } from '../../types';
@@ -16,6 +17,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
   const {
     currentUser,
     usersById,
+    follows,
     blinks,
     onlineUserIds,
     hasMoreBlinks,
@@ -54,11 +56,12 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
 
   const now = new Date();
   const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
+  const followingIds = getFollowingIdSet(follows, currentUser.id);
   const activeBlinks = blinks.filter(
     (b) =>
       !mutedSet.has(b.author_id) &&
       new Date(b.expires_at) > now &&
-      canViewerSeeBlink(b, currentUser.id, usersById[b.author_id])
+      canViewerSeeBlink(b, currentUser.id, usersById[b.author_id], followingIds, usersById)
   );
 
   // Group blinks by author_id

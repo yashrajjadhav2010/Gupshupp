@@ -349,6 +349,7 @@ interface AppContextValue {
     youtubeClip?: Omit<BlinkYouTubeClip, 'userId' | 'blinkId'> | null;
     reshareNotify?: { recipientId: string; message: string } | null;
   }) => Promise<BlinkStory | null>;
+  deleteBlink: (blinkId: string) => Promise<void>;
   markBlinkViewed: (blink: BlinkStory) => Promise<void>;
   toggleBlinkLike: (blink: BlinkStory) => Promise<void>;
   interactWithBlinkSticker: (
@@ -4307,6 +4308,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [authUserId, deliverMentionToChat, isPreviewMode, users]
   );
 
+  const deleteBlink = useCallback(
+    async (blinkId: string) => {
+      if (!authUserId || !blinkId) return;
+      const target = blinks.find((b) => b.id === blinkId);
+      if (target && target.author_id !== authUserId) return;
+
+      setBlinks((prev) => prev.filter((b) => b.id !== blinkId));
+      setBlinkCommentsByBlink((prev) => {
+        if (!prev[blinkId]) return prev;
+        const copy = { ...prev };
+        delete copy[blinkId];
+        return copy;
+      });
+
+      if (!isPreviewMode) {
+        await supabase.from('blink_comments').delete().eq('blink_id', blinkId);
+        await supabase.from('blinks').delete().eq('id', blinkId).eq('author_id', authUserId);
+      }
+    },
+    [authUserId, blinks, isPreviewMode]
+  );
+
   const markBlinkViewed = useCallback(
     async (blink: BlinkStory) => {
       if (!authUserId) return;
@@ -6366,6 +6389,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleSparkCommentLike,
         togglePinSparkComment,
         createBlink,
+        deleteBlink,
         markBlinkViewed,
         toggleBlinkLike,
         interactWithBlinkSticker,

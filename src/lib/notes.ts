@@ -1,4 +1,5 @@
 import { UserNote, UserProfile } from '../types';
+import { canViewerSeePrivateAccount, FollowingLookup } from './privacy';
 
 export const MAX_NOTE_CHARS = 100;
 
@@ -31,6 +32,16 @@ export function getActiveNote(
 ): UserNote | null {
   if (!user?.active_note) return null;
   return isNoteActive(user.active_note, nowMs) ? user.active_note : null;
+}
+
+export function canViewerSeeNote(
+  author: UserProfile | null | undefined,
+  viewerId: string | null | undefined,
+  followingLookup?: FollowingLookup,
+  nowMs: number = Date.now()
+): boolean {
+  if (!author || !getActiveNote(author, nowMs)) return false;
+  return canViewerSeePrivateAccount(author, viewerId, followingLookup);
 }
 
 export function formatNoteTimeLeft(expiresAt: string, nowMs: number = Date.now()): string {

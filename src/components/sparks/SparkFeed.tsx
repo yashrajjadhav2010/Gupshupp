@@ -42,6 +42,7 @@ import {
   isSparkLikeCountHidden,
   parseSparkContent,
 } from '../../lib/sparkContent';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkCommentPolicy, SparkPost } from '../../types';
@@ -72,6 +73,7 @@ export function SparkFeed({
   const {
     currentUser,
     usersById,
+    follows,
     sparks,
     toggleSparkLike,
     voteSparkPoll,
@@ -146,12 +148,17 @@ export function SparkFeed({
     return () => window.clearTimeout(t);
   }, [actionToast]);
 
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
   const visibleSparks = useMemo(() => {
     const viewerId = currentUser?.id || '';
     const allowed = sparks.filter(
       (s) =>
         !archivedIds.includes(s.id) &&
-        canViewerSeeSpark(s, viewerId, usersById[s.author_id])
+        canViewerSeeSpark(s, viewerId, usersById[s.author_id], followingIds, usersById)
     );
     if (feedFilter === 'favorites') {
       return allowed.filter(
@@ -180,6 +187,7 @@ export function SparkFeed({
     favoriteUserIds,
     feedFilter,
     focusSparkId,
+    followingIds,
     mutedUserIds,
     savedCollections,
     savedSparkIds,
@@ -734,23 +742,25 @@ export function SparkFeed({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setRepostTargetSpark(spark);
-                      }}
-                      className="flex flex-col items-center gap-1 text-white"
-                    >
-                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
-                        <Repeat2
-                          className={`w-5 h-5 ${hasReposted ? 'text-emerald-400' : 'text-white'}`}
-                        />
-                      </span>
-                      <span className="text-xs font-bold font-mono-num">
-                        {repostCount > 0 ? repostCount : 'Repost'}
-                      </span>
-                    </button>
+                    {(!author?.is_private || author.id === currentUser.id) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRepostTargetSpark(spark);
+                        }}
+                        className="flex flex-col items-center gap-1 text-white"
+                      >
+                        <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                          <Repeat2
+                            className={`w-5 h-5 ${hasReposted ? 'text-emerald-400' : 'text-white'}`}
+                          />
+                        </span>
+                        <span className="text-xs font-bold font-mono-num">
+                          {repostCount > 0 ? repostCount : 'Repost'}
+                        </span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

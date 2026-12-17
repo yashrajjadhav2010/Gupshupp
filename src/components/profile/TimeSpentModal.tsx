@@ -17,7 +17,8 @@ import {
   formatDurationSeconds,
   getWeeklyScreenTime,
 } from '../../lib/safetyFilters';
-import { getSparkSummaryText } from '../../lib/sparkContent';
+import { canViewerSeeSpark, getSparkSummaryText } from '../../lib/sparkContent';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { SparkVisualCard } from '../sparks/SparkVisualCard';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -41,6 +42,7 @@ export function TimeSpentModal({ isOpen, onClose, onViewProfile }: TimeSpentModa
     isPreviewMode,
     currentUser,
     usersById,
+    follows,
     sparks,
     sparkCommentsBySpark,
     toggleFavoriteUser,
@@ -61,10 +63,19 @@ export function TimeSpentModal({ isOpen, onClose, onViewProfile }: TimeSpentModa
     return ids.map((id) => usersById[id]).filter(Boolean);
   }, [currentUser?.vault_settings?.favoriteUserIds, usersById]);
 
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
   const likedSparks = useMemo(() => {
     if (!currentUser) return [];
-    return sparks.filter((s) => s.likes.includes(currentUser.id));
-  }, [currentUser, sparks]);
+    return sparks.filter(
+      (s) =>
+        s.likes.includes(currentUser.id) &&
+        canViewerSeeSpark(s, currentUser.id, usersById[s.author_id], followingIds, usersById)
+    );
+  }, [currentUser, followingIds, sparks, usersById]);
 
   const myComments = useMemo(() => {
     if (!currentUser) return [];
@@ -77,6 +88,12 @@ export function TimeSpentModal({ isOpen, onClose, onViewProfile }: TimeSpentModa
     }[] = [];
     for (const [sparkId, list] of Object.entries(sparkCommentsBySpark)) {
       const spark = sparks.find((s) => s.id === sparkId);
+      if (
+        spark &&
+        !canViewerSeeSpark(spark, currentUser.id, usersById[spark.author_id], followingIds, usersById)
+      ) {
+        continue;
+      }
       const authorHandle = spark ? usersById[spark.author_id]?.handle || 'creator' : 'creator';
       for (const c of list) {
         if (c.author_id === currentUser.id) {
@@ -94,7 +111,7 @@ export function TimeSpentModal({ isOpen, onClose, onViewProfile }: TimeSpentModa
     return items.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [currentUser, sparkCommentsBySpark, sparks, usersById]);
+  }, [currentUser, followingIds, sparkCommentsBySpark, sparks, usersById]);
 
   if (!isOpen || !currentUser || !weeklyStats) return null;
 

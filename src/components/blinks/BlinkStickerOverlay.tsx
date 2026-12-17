@@ -25,6 +25,7 @@ import {
   getUrlDisplayHost,
   normalizeStickerHttpUrl,
 } from '../../lib/blinkExtras';
+import { FollowingLookup } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { BlinkStory, UserProfile } from '../../types';
 import { formatCountdownParts } from '../chat/EventMessageBubble';
@@ -37,6 +38,7 @@ interface BlinkStickerOverlayProps {
   allBlinks?: BlinkStory[];
   usersById?: Record<string, UserProfile>;
   mutedUserIds?: string[];
+  followingIds?: FollowingLookup;
   onPauseChange: (paused: boolean) => void;
   onInteract: (
     stickerId: string,
@@ -61,6 +63,7 @@ export function BlinkStickerOverlay({
   allBlinks = [],
   usersById = {},
   mutedUserIds = [],
+  followingIds,
   onPauseChange,
   onInteract,
   onReplyToResponder,
@@ -323,7 +326,8 @@ export function BlinkStickerOverlay({
             sticker.chainId,
             currentUserId,
             usersById,
-            mutedUserIds
+            mutedUserIds,
+            followingIds
           );
           const participantCount = Math.max(1, chainEntries.length);
 

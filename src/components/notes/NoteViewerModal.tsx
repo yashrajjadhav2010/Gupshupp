@@ -15,11 +15,13 @@ import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { NOTE_THEMES } from '../../lib/constants';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import {
+  canViewerSeeNote,
   formatNoteAge,
   formatNoteTimeLeft,
   getActiveNote,
   NOTE_QUICK_REACTIONS,
 } from '../../lib/notes';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { UserProfile } from '../../types';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
@@ -48,6 +50,7 @@ export function NoteViewerModal({
   const {
     currentUser,
     usersById,
+    follows,
     openOrCreateDirectChat,
     sendMessage,
     clearNote,
@@ -66,9 +69,13 @@ export function NoteViewerModal({
       ? currentUser
       : usersById[user.id] || user
     : null;
-  const note = getActiveNote(freshUser);
+  const followingIds = getFollowingIdSet(follows, currentUser?.id);
+  const canViewThisNote = canViewerSeeNote(freshUser, currentUser?.id, followingIds);
+  const note = canViewThisNote ? getActiveNote(freshUser) : null;
 
-  const navList = orderedUsers.filter((u) => Boolean(getActiveNote(u)));
+  const navList = orderedUsers.filter((u) =>
+    canViewerSeeNote(usersById[u.id] || u, currentUser?.id, followingIds)
+  );
   const currentIdx = freshUser ? navList.findIndex((u) => u.id === freshUser.id) : -1;
   const hasPrev = currentIdx > 0;
   const hasNext = currentIdx !== -1 && currentIdx < navList.length - 1;

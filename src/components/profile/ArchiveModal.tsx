@@ -31,6 +31,7 @@ export function ArchiveModal({ isOpen, onClose }: ArchiveModalProps) {
     sparks,
     toggleArchiveSpark,
     deleteSpark,
+    deleteBlink,
     loadArchivedBlinks,
     saveBlinkToHighlight,
   } = useApp();
@@ -39,6 +40,7 @@ export function ArchiveModal({ isOpen, onClose }: ArchiveModalProps) {
   const [archivedBlinks, setArchivedBlinks] = useState<BlinkStory[]>([]);
   const [loadingBlinks, setLoadingBlinks] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingBlinkId, setDeletingBlinkId] = useState<string | null>(null);
   const [highlightPickerBlink, setHighlightPickerBlink] = useState<BlinkStory | null>(null);
   const [newHighlightTitle, setNewHighlightTitle] = useState('');
   const [savingHighlight, setSavingHighlight] = useState(false);
@@ -137,7 +139,10 @@ export function ArchiveModal({ isOpen, onClose }: ArchiveModalProps) {
         <div className="grid grid-cols-2 border-b border-white/10">
           <button
             type="button"
-            onClick={() => setTab('sparks')}
+            onClick={() => {
+              setTab('sparks');
+              setConfirmDeleteId(null);
+            }}
             className={`min-h-[44px] text-xs font-bold border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
               tab === 'sparks'
                 ? 'border-fuchsia-400 text-white'
@@ -149,7 +154,10 @@ export function ArchiveModal({ isOpen, onClose }: ArchiveModalProps) {
           </button>
           <button
             type="button"
-            onClick={() => setTab('blinks')}
+            onClick={() => {
+              setTab('blinks');
+              setConfirmDeleteId(null);
+            }}
             className={`min-h-[44px] text-xs font-bold border-b-2 transition-colors flex items-center justify-center gap-1.5 ${
               tab === 'blinks'
                 ? 'border-fuchsia-400 text-white'
@@ -311,17 +319,61 @@ export function ArchiveModal({ isOpen, onClose }: ArchiveModalProps) {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHighlightPickerBlink(blink);
-                        setNewHighlightTitle('');
-                      }}
-                      className="min-h-[38px] px-2.5 py-2 bg-white/[0.04] hover:bg-fuchsia-500/15 border-t border-white/10 text-[11px] font-bold text-fuchsia-300 flex items-center justify-center gap-1 transition-colors"
-                    >
-                      <BookmarkPlus className="w-3.5 h-3.5" />
-                      <span>Add to Highlight</span>
-                    </button>
+                    {confirmDeleteId === blink.id ? (
+                      <div className="min-h-[38px] px-2 py-1.5 bg-white/[0.04] border-t border-white/10 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={deletingBlinkId === blink.id}
+                          onClick={async () => {
+                            if (deletingBlinkId === blink.id) return;
+                            setDeletingBlinkId(blink.id);
+                            try {
+                              await deleteBlink(blink.id);
+                              setArchivedBlinks((prev) => prev.filter((b) => b.id !== blink.id));
+                              setConfirmDeleteId(null);
+                              setSavedToast('Blink deleted');
+                              window.setTimeout(() => setSavedToast(null), 2200);
+                            } finally {
+                              setDeletingBlinkId(null);
+                            }
+                          }}
+                          className="flex-1 min-h-[28px] rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-bold"
+                        >
+                          {deletingBlinkId === blink.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingBlinkId === blink.id}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="flex-1 min-h-[28px] rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-zinc-300 text-[11px] font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-stretch border-t border-white/10 bg-white/[0.04]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHighlightPickerBlink(blink);
+                            setNewHighlightTitle('');
+                          }}
+                          className="flex-1 min-h-[38px] px-2 py-2 hover:bg-fuchsia-500/15 text-[11px] font-bold text-fuchsia-300 flex items-center justify-center gap-1 transition-colors"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Highlight</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(blink.id)}
+                          aria-label="Delete archived Blink"
+                          title="Delete Blink"
+                          className="min-w-[38px] min-h-[38px] px-2.5 border-l border-white/10 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 flex items-center justify-center transition-colors shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

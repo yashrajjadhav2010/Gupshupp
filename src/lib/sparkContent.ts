@@ -7,6 +7,7 @@ import {
   SparkPost,
   UserProfile,
 } from '../types';
+import { canViewerSeePrivateAccount, FollowingLookup, isFollowingAuthor } from './privacy';
 
 export const SPARK_PAYLOAD_PREFIX = 'gupshup:spark:v1:';
 
@@ -555,9 +556,27 @@ export function getSparkAudience(spark: Pick<SparkPost, 'image_url'>): SparkAudi
 export function canViewerSeeSpark(
   spark: Pick<SparkPost, 'author_id' | 'image_url'>,
   viewerId?: string | null,
-  author?: UserProfile | null
+  author?: UserProfile | null,
+  followingLookup?: FollowingLookup,
+  usersById?: Record<string, UserProfile>
 ): boolean {
-  const audience = getSparkAudience(spark);
+  if (author?.is_private) {
+    if (!viewerId) return false;
+    const isAuthorOrAcceptedCollab = isSparkAuthorOrCollab(spark, viewerId);
+    if (!isAuthorOrAcceptedCollab && !isFollowingAuthor(followingLookup, viewerId, spark.author_id)) {
+      return false;
+    }
+  }
+
+  const parsed = parseSparkContent(spark.image_url);
+  if (parsed.kind === 'repost' && usersById) {
+    const origAuthor = usersById[parsed.repost.originalAuthorId];
+    if (origAuthor && !canViewerSeePrivateAccount(origAuthor, viewerId, followingLookup)) {
+      return false;
+    }
+  }
+
+  const audience = parsed.audience || 'everyone';
   if (audience !== 'close_friends') return true;
   if (!viewerId) return false;
   if (isSparkAuthorOrCollab(spark, viewerId)) return true;
