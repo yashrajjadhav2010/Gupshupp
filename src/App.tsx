@@ -28,6 +28,8 @@ import { SplashScreen } from './components/layout/SplashScreen';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
+import { NoteViewerModal } from './components/notes/NoteViewerModal';
+import { getActiveNote } from './lib/notes';
 import { AdminPanel } from './components/profile/AdminPanel';
 import { EditProfileModal } from './components/profile/EditProfileModal';
 import { Profile } from './components/profile/Profile';
@@ -56,6 +58,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     isPreviewMode,
     currentUser,
     users,
+    usersById,
+    blinks,
     chats,
     activeChatId,
     setActiveChatId,
@@ -91,6 +95,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [addYoursSeed, setAddYoursSeed] = useState<BlinkAddYoursChainSeed | null>(null);
   const [blinkViewerAuthorId, setBlinkViewerAuthorId] = useState<string | null>(null);
   const [blinkViewerInitialId, setBlinkViewerInitialId] = useState<string | null>(null);
+  const [noteViewerUserId, setNoteViewerUserId] = useState<string | null>(null);
   const [focusSparkId, setFocusSparkId] = useState<string | null>(null);
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [chatSearchTrigger, setChatSearchTrigger] = useState(0);
@@ -419,7 +424,31 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                   authenticatedEmail={authenticatedEmail}
                   onOpenSettings={() => setShowChatSettings(true)}
                   onViewProfile={(uid) => setViewProfileUserId(uid)}
-                  onOpenSpark={() => setActiveTab('sparks')}
+                  onOpenSpark={(sparkId) => {
+                    setFocusSparkId(sparkId);
+                    setActiveTab('sparks');
+                  }}
+                  onOpenBlink={(authorId, blinkId) => {
+                    const hasActiveBlink = blinks.some(
+                      (b) =>
+                        b.author_id === authorId &&
+                        new Date(b.expires_at).getTime() > Date.now()
+                    );
+                    if (hasActiveBlink) {
+                      setBlinkViewerAuthorId(authorId);
+                      setBlinkViewerInitialId(blinkId || null);
+                    } else {
+                      setViewProfileUserId(authorId);
+                    }
+                  }}
+                  onOpenNote={(authorId) => {
+                    const target = usersById[authorId];
+                    if (target && getActiveNote(target)) {
+                      setNoteViewerUserId(authorId);
+                    } else {
+                      setViewProfileUserId(authorId);
+                    }
+                  }}
                   onNavigateTab={(tab) => {
                     setViewProfileUserId(null);
                     setActiveTab(tab);
@@ -578,6 +607,18 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         onSwitchBlink={(targetAuthorId, targetBlinkId) => {
           setBlinkViewerAuthorId(targetAuthorId);
           setBlinkViewerInitialId(targetBlinkId);
+        }}
+      />
+      <NoteViewerModal
+        user={noteViewerUserId ? usersById[noteViewerUserId] || null : null}
+        onClose={() => setNoteViewerUserId(null)}
+        onViewProfile={(uid) => {
+          setNoteViewerUserId(null);
+          setViewProfileUserId(uid);
+        }}
+        onHashtagClick={(tag) => {
+          setNoteViewerUserId(null);
+          setActiveHashtag(tag);
         }}
       />
       <ChatSettingsModal

@@ -113,3 +113,66 @@ export function findUserByHandle(
   if (!clean) return null;
   return users.find((u) => u.handle.toLowerCase() === clean) || null;
 }
+
+export type MentionChatSource = 'note' | 'blink' | 'spark' | 'comment' | 'photo_tag';
+
+export interface MentionChatCardData {
+  cardKind: 'mention';
+  mentionSource: MentionChatSource;
+  sourceId: string;
+  authorId: string;
+  quote: string;
+  previewImageUrl?: string | null;
+  gradientStyle?: string;
+  noteThemeId?: string;
+  sparkCaption?: string;
+  musicTitle?: string | null;
+  musicArtist?: string | null;
+  closeFriendsOnly?: boolean;
+  chatPreview?: string;
+}
+
+export function getMentionChatPreviewText(source: MentionChatSource): string {
+  switch (source) {
+    case 'note':
+      return '🏷️ Mentioned you in a 24h Note';
+    case 'blink':
+      return '🏷️ Mentioned you in a Blink';
+    case 'spark':
+      return '🏷️ Mentioned you in a Spark';
+    case 'photo_tag':
+      return '🏷️ Tagged you in a Spark';
+    case 'comment':
+      return '🏷️ Mentioned you in a comment';
+    default:
+      return '🏷️ Mentioned you';
+  }
+}
+
+export function parseMentionChatCard(
+  meta?: Record<string, any> | null
+): MentionChatCardData | null {
+  if (!meta || meta.cardKind !== 'mention' || typeof meta.mentionSource !== 'string') {
+    return null;
+  }
+  const allowed: MentionChatSource[] = ['note', 'blink', 'spark', 'comment', 'photo_tag'];
+  const mentionSource = allowed.includes(meta.mentionSource as MentionChatSource)
+    ? (meta.mentionSource as MentionChatSource)
+    : 'spark';
+  return {
+    cardKind: 'mention',
+    mentionSource,
+    sourceId: typeof meta.sourceId === 'string' ? meta.sourceId : '',
+    authorId: typeof meta.authorId === 'string' ? meta.authorId : '',
+    quote: typeof meta.quote === 'string' ? meta.quote : '',
+    previewImageUrl: typeof meta.previewImageUrl === 'string' ? meta.previewImageUrl : null,
+    gradientStyle: typeof meta.gradientStyle === 'string' ? meta.gradientStyle : undefined,
+    noteThemeId: typeof meta.noteThemeId === 'string' ? meta.noteThemeId : undefined,
+    sparkCaption: typeof meta.sparkCaption === 'string' ? meta.sparkCaption : undefined,
+    musicTitle: typeof meta.musicTitle === 'string' ? meta.musicTitle : null,
+    musicArtist: typeof meta.musicArtist === 'string' ? meta.musicArtist : null,
+    closeFriendsOnly: Boolean(meta.closeFriendsOnly),
+    chatPreview: typeof meta.chatPreview === 'string' ? meta.chatPreview : undefined,
+  };
+}
+

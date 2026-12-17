@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowUpRight,
+  AtSign,
   Check,
   CheckCheck,
   Clock,
@@ -9,6 +10,7 @@ import {
   Flame,
   Heart,
   MessageSquare,
+  Music2,
   Pause,
   Play,
   Reply,
@@ -46,6 +48,9 @@ import { getSparkTheme, isStructuredSparkUrl, parseSparkContent } from '../../li
 import { extractFirstHttpUrl, splitTextWithUrls } from '../../services/linkPreviewService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { OFFICIAL_ALERT_CATEGORIES, getOfficialAlertMeta } from '../../lib/officialAlerts';
+import { NOTE_THEMES } from '../../lib/constants';
+import { parseMentionChatCard } from '../../lib/mentions';
+import { MentionText } from '../common/MentionAutocomplete';
 import { LinkPreviewCard } from './LinkPreviewCard';
 
 interface MessageBubbleProps {
@@ -76,6 +81,8 @@ interface MessageBubbleProps {
   onRespondEvent?: (msg: Message, status: EventRsvpStatus) => void;
   onOpenGameArena: (msg: Message) => void;
   onOpenSpark?: (sparkId: string) => void;
+  onOpenBlink?: (authorId: string, blinkId?: string) => void;
+  onOpenNote?: (authorId: string) => void;
   onNavigateTab?: (tab: AppTab) => void;
   onViewProfile?: (userId: string) => void;
   activeJamTrackVideoId?: string | null;
@@ -264,6 +271,8 @@ export function MessageBubble({
   onRespondEvent,
   onOpenGameArena,
   onOpenSpark,
+  onOpenBlink,
+  onOpenNote,
   onNavigateTab,
   onViewProfile,
   activeJamTrackVideoId,
@@ -441,6 +450,10 @@ export function MessageBubble({
   const officialAlert =
     !message.is_deleted && !message.is_view_once && isRevealed
       ? getOfficialAlertMeta(message.media_meta)
+      : null;
+  const mentionCard =
+    !message.is_deleted && !message.is_view_once && isRevealed
+      ? parseMentionChatCard(message.media_meta)
       : null;
   const isStandaloneRichCard =
     Boolean(jamInvite || amaBox) && !message.reply_to_preview && !isPendingScheduled;
@@ -806,6 +819,183 @@ export function MessageBubble({
                 }
                 onAnswerToBlink={(q) => onAnswerChatAmaToBlink?.(message, q)}
               />
+            ) : mentionCard ? (
+              (() => {
+                const authorId = mentionCard.authorId || message.sender_id;
+                const actionLabel =
+                  mentionCard.mentionSource === 'blink'
+                    ? 'View Blink'
+                    : mentionCard.mentionSource === 'note'
+                    ? 'View 24h Note'
+                    : mentionCard.mentionSource === 'comment'
+                    ? 'View Comment'
+                    : 'View Spark';
+                const headerText = isMine
+                  ? mentionCard.mentionSource === 'blink'
+                    ? 'You mentioned them in your Blink'
+                    : mentionCard.mentionSource === 'note'
+                    ? 'You mentioned them in your 24h Note'
+                    : mentionCard.mentionSource === 'photo_tag'
+                    ? 'You tagged them in a Spark'
+                    : mentionCard.mentionSource === 'comment'
+                    ? 'You mentioned them in a comment'
+                    : 'You mentioned them in a Spark'
+                  : mentionCard.mentionSource === 'blink'
+                  ? mentionCard.closeFriendsOnly
+                    ? 'Mentioned you in a Close Friends Blink'
+                    : 'Mentioned you in their Blink'
+                  : mentionCard.mentionSource === 'note'
+                  ? 'Mentioned you in their 24h Note'
+                  : mentionCard.mentionSource === 'photo_tag'
+                  ? 'Tagged you in a Spark'
+                  : mentionCard.mentionSource === 'comment'
+                  ? 'Mentioned you in a comment'
+                  : 'Mentioned you in a Spark';
+                const noteTheme =
+                  mentionCard.mentionSource === 'note'
+                    ? NOTE_THEMES.find((t) => t.id === mentionCard.noteThemeId) || NOTE_THEMES[0]
+                    : null;
+
+                const handleOpenMentionSource = () => {
+                  if (mentionCard.mentionSource === 'blink') {
+                    if (onOpenBlink) {
+                      onOpenBlink(authorId, mentionCard.sourceId || undefined);
+                    } else {
+                      onViewProfile?.(authorId);
+                    }
+                    return;
+                  }
+                  if (mentionCard.mentionSource === 'note') {
+                    if (onOpenNote) {
+                      onOpenNote(authorId);
+                    } else {
+                      onViewProfile?.(authorId);
+                    }
+                    return;
+                  }
+                  if (mentionCard.sourceId && onOpenSpark) {
+                    onOpenSpark(mentionCard.sourceId);
+                  } else {
+                    onViewProfile?.(authorId);
+                  }
+                };
+
+                return (
+                  <button
+                    type="button"
+                    onClick={handleOpenMentionSource}
+                    className="w-full min-w-[215px] max-w-[285px] text-left space-y-2 group/mention"
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-90">
+                      <AtSign className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                      <span className="truncate">{headerText}</span>
+                    </div>
+
+                    {mentionCard.mentionSource === 'blink' ? (
+                      <div
+                        className={`relative overflow-hidden rounded-2xl border border-white/15 ${
+                          mentionCard.previewImageUrl
+                            ? 'bg-black/40'
+                            : `bg-gradient-to-br ${
+                                mentionCard.gradientStyle ||
+                                'from-violet-600 via-fuchsia-600 to-pink-500'
+                              }`
+                        }`}
+                      >
+                        {mentionCard.previewImageUrl && (
+                          <img
+                            src={mentionCard.previewImageUrl}
+                            alt="Blink mention preview"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-36 object-cover opacity-90 group-hover/mention:scale-[1.02] transition-transform"
+                          />
+                        )}
+                        <div
+                          className={`${
+                            mentionCard.previewImageUrl
+                              ? 'p-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent'
+                              : 'p-3.5 min-h-[96px] flex flex-col justify-center'
+                          } space-y-1`}
+                        >
+                          {mentionCard.quote ? (
+                            <p className="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-3 break-words">
+                              <MentionText
+                                text={mentionCard.quote}
+                                mentionClassName="font-extrabold underline decoration-white/60"
+                              />
+                            </p>
+                          ) : (
+                            <p className="text-xs font-semibold text-white/90">
+                              Tap to view Blink story
+                            </p>
+                          )}
+                          {mentionCard.musicTitle && (
+                            <div className="flex items-center gap-1 text-[10px] font-semibold text-white/85 truncate">
+                              <Music2 className="w-3 h-3 shrink-0" />
+                              <span className="truncate">
+                                {mentionCard.musicTitle}
+                                {mentionCard.musicArtist ? ` · ${mentionCard.musicArtist}` : ''}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : mentionCard.mentionSource === 'note' && noteTheme ? (
+                      <div className={`rounded-2xl p-3 space-y-1.5 ${noteTheme.cardClass}`}>
+                        <p
+                          className={`text-xs sm:text-sm font-bold leading-snug line-clamp-3 break-words ${noteTheme.textClass}`}
+                        >
+                          <MentionText
+                            text={mentionCard.quote}
+                            mentionClassName="font-extrabold underline decoration-current/60"
+                          />
+                        </p>
+                        {mentionCard.musicTitle && (
+                          <div
+                            className={`flex items-center gap-1 text-[10px] font-semibold truncate ${noteTheme.accentClass}`}
+                          >
+                            <Music2 className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              {mentionCard.musicTitle}
+                              {mentionCard.musicArtist ? ` · ${mentionCard.musicArtist}` : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl bg-black/30 border border-white/15 overflow-hidden">
+                        {mentionCard.previewImageUrl && (
+                          <img
+                            src={mentionCard.previewImageUrl}
+                            alt="Mention preview"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-32 object-cover group-hover/mention:scale-[1.02] transition-transform"
+                          />
+                        )}
+                        <div className="p-2.5 space-y-1">
+                          {mentionCard.quote && (
+                            <p className="text-xs font-medium text-white leading-snug line-clamp-3 break-words">
+                              {mentionCard.mentionSource === 'comment'
+                                ? `“${mentionCard.quote}”`
+                                : mentionCard.quote}
+                            </p>
+                          )}
+                          {mentionCard.mentionSource === 'comment' && mentionCard.sparkCaption && (
+                            <p className="text-[10px] text-white/65 truncate">
+                              On Spark: {mentionCard.sparkCaption}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/25 group-hover/mention:bg-black/40 border border-white/10 text-[11px] font-bold text-white transition-colors">
+                      <span>{actionLabel}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                    </div>
+                  </button>
+                );
+              })()
             ) : officialAlert ? (
               (() => {
                 const cat = OFFICIAL_ALERT_CATEGORIES[officialAlert.category];

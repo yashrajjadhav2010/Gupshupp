@@ -25,6 +25,7 @@ import {
   Play,
   QrCode,
   Repeat2,
+  Search,
   Share2,
   Sparkles,
   Star,
@@ -116,6 +117,7 @@ export function Profile({
     toggleSparkLike,
     voteSparkPoll,
     unfollowUser,
+    removeFollower,
     savedSparkIds,
     savedCollections,
     createSparkCollection,
@@ -130,6 +132,8 @@ export function Profile({
 
   const [followModalType, setFollowModalType] = useState<'followers' | 'following' | null>(null);
   const [confirmUnfollowId, setConfirmUnfollowId] = useState<string | null>(null);
+  const [confirmRemoveFollowerId, setConfirmRemoveFollowerId] = useState<string | null>(null);
+  const [followListQuery, setFollowListQuery] = useState('');
   const [showQrModal, setShowQrModal] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -1374,107 +1378,197 @@ export function Profile({
       )}
 
       {/* Followers / Following Modal */}
-      {followModalType && (
-        <div
-          onClick={() => setFollowModalType(null)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
+      {followModalType && (() => {
+        const rawList = followModalType === 'followers' ? followers : following;
+        const normalizedFollowQuery = followListQuery.trim().toLowerCase();
+        const closeFollowModal = () => {
+          setFollowModalType(null);
+          setConfirmUnfollowId(null);
+          setConfirmRemoveFollowerId(null);
+          setFollowListQuery('');
+        };
+        const visibleFollowRows = rawList.filter((rel) => {
+          const uid = followModalType === 'followers' ? rel.follower_id : rel.following_id;
+          const u = usersById[uid];
+          if (!u) return false;
+          if (!normalizedFollowQuery) return true;
+          return (
+            u.display_name.toLowerCase().includes(normalizedFollowQuery) ||
+            u.handle.toLowerCase().includes(normalizedFollowQuery)
+          );
+        });
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col max-h-[82dvh] shadow-2xl"
+            onClick={closeFollowModal}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
-            <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <span className="text-sm font-bold text-white capitalize">{followModalType}</span>
-              <button
-                type="button"
-                onClick={() => setFollowModalType(null)}
-                aria-label="Close list"
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-md bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col max-h-[82dvh] shadow-2xl"
+            >
+              <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-3" />
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-white capitalize">{followModalType}</span>
+                  <span className="text-xs font-mono-num text-zinc-400">
+                    {rawList.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeFollowModal}
+                  aria-label="Close list"
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="flex-1 overflow-y-auto py-3 space-y-2">
-              {(followModalType === 'followers' ? followers : following).map((rel) => {
-                const uid =
-                  followModalType === 'followers' ? rel.follower_id : rel.following_id;
-                const u = usersById[uid];
-                if (!u) return null;
-
-                return (
-                  <div
-                    key={rel.id}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#0c0e14] border border-white/5"
-                  >
+              {rawList.length > 0 && (
+                <div className="pt-3 relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3.5 top-1/2 translate-y-[1px] pointer-events-none" />
+                  <input
+                    type="text"
+                    value={followListQuery}
+                    onChange={(e) => setFollowListQuery(e.target.value)}
+                    placeholder={`Search ${followModalType}...`}
+                    className="w-full min-h-[38px] pl-9 pr-8 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
+                  />
+                  {followListQuery && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setFollowModalType(null);
-                        onViewProfile?.(u.id);
-                      }}
-                      className="flex items-center gap-3 min-w-0 text-left flex-1"
+                      onClick={() => setFollowListQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 translate-y-[1px] p-1 text-zinc-400 hover:text-white"
                     >
-                      <img
-                        src={u.avatar_url || getUserAvatarFallback(u.handle)}
-                        alt={u.display_name}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-full object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate flex items-center gap-1">
-                          <span className="truncate">{u.display_name}</span>
-                          <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
-                        </div>
-                        <div className="text-[11px] text-zinc-400 truncate">@{u.handle}</div>
-                      </div>
+                      <X className="w-3.5 h-3.5" />
                     </button>
-
-                    {followModalType === 'following' && (
-                      confirmUnfollowId === u.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await unfollowUser(u.id);
-                              setConfirmUnfollowId(null);
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmUnfollowId(null)}
-                            className="px-2 py-1.5 rounded-lg bg-white/10 text-zinc-300 text-[11px]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmUnfollowId(u.id)}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 shrink-0"
-                        >
-                          <UserMinus className="w-3.5 h-3.5" />
-                          <span>Unfollow</span>
-                        </button>
-                      )
-                    )}
-                  </div>
-                );
-              })}
-              {(followModalType === 'followers' ? followers : following).length === 0 && (
-                <div className="py-10 text-center text-xs text-zinc-500">
-                  No {followModalType} yet.
+                  )}
                 </div>
               )}
+
+              <div className="flex-1 overflow-y-auto py-3 space-y-2">
+                {visibleFollowRows.map((rel) => {
+                  const uid =
+                    followModalType === 'followers' ? rel.follower_id : rel.following_id;
+                  const u = usersById[uid];
+                  if (!u) return null;
+
+                  return (
+                    <div
+                      key={rel.id}
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#0c0e14] border border-white/5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeFollowModal();
+                          onViewProfile?.(u.id);
+                        }}
+                        className="flex items-center gap-3 min-w-0 text-left flex-1"
+                      >
+                        <img
+                          src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                          alt={u.display_name}
+                          referrerPolicy="no-referrer"
+                          className="w-10 h-10 rounded-full object-cover shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                            <span className="truncate">{u.display_name}</span>
+                            <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate">@{u.handle}</div>
+                        </div>
+                      </button>
+
+                      {followModalType === 'followers' && (
+                        confirmRemoveFollowerId === u.id ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await removeFollower(u.id);
+                                setConfirmRemoveFollowerId(null);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                            >
+                              Remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveFollowerId(null)}
+                              className="min-h-[34px] px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-zinc-300 text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmUnfollowId(null);
+                              setConfirmRemoveFollowerId(u.id);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        )
+                      )}
+
+                      {followModalType === 'following' && (
+                        confirmUnfollowId === u.id ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await unfollowUser(u.id);
+                                setConfirmUnfollowId(null);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmUnfollowId(null)}
+                              className="min-h-[34px] px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-zinc-300 text-[11px]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmRemoveFollowerId(null);
+                              setConfirmUnfollowId(u.id);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/15 text-zinc-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                            <span>Unfollow</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+                {visibleFollowRows.length === 0 && (
+                  <div className="py-10 text-center text-xs text-zinc-500">
+                    {rawList.length === 0
+                      ? `No ${followModalType} yet.`
+                      : `No ${followModalType} match "${followListQuery.trim()}".`}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <QRCodeCardModal
         isOpen={showQrModal}

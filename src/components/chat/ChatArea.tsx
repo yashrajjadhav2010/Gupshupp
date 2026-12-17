@@ -90,6 +90,8 @@ interface ChatAreaProps {
   onOpenSettings: () => void;
   onViewProfile: (userId: string) => void;
   onOpenSpark?: (sparkId: string) => void;
+  onOpenBlink?: (authorId: string, blinkId?: string) => void;
+  onOpenNote?: (authorId: string) => void;
   onNavigateTab?: (tab: AppTab) => void;
   searchOpenTrigger?: number;
 }
@@ -120,6 +122,8 @@ export function ChatArea({
   onOpenSettings,
   onViewProfile,
   onOpenSpark,
+  onOpenBlink,
+  onOpenNote,
   onNavigateTab,
   searchOpenTrigger,
 }: ChatAreaProps) {
@@ -1165,6 +1169,8 @@ export function ChatArea({
                     onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
                     onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
                     onOpenSpark={onOpenSpark}
+                    onOpenBlink={onOpenBlink}
+                    onOpenNote={onOpenNote}
                     onNavigateTab={onNavigateTab}
                     onViewProfile={onViewProfile}
                     activeJamTrackVideoId={musicJam.jamSession?.currentTrack?.videoId}

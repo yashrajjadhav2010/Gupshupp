@@ -552,6 +552,12 @@ export function Sidebar({
                       >
                         {typingUsers.length > 0 && !isRestrictedSender
                           ? 'typing...'
+                          : chat.last_message_text?.startsWith('🏷️ Mentioned you ') &&
+                            chat.last_message_sender_id === currentUser?.id
+                          ? chat.last_message_text.replace(
+                              '🏷️ Mentioned you ',
+                              '🏷️ You mentioned them '
+                            )
                           : chat.last_message_text || 'Start chatting'}
                       </span>
 

@@ -112,7 +112,11 @@ import {
   updateSparkControlsInImageUrl,
 } from '../lib/sparkContent';
 import { BOT_PLAYER_ID, createInitialGameData, GAME_CATALOG } from '../lib/gameEngine';
-import { resolveMentionedUsers } from '../lib/mentions';
+import {
+  getMentionChatPreviewText,
+  MentionChatCardData,
+  resolveMentionedUsers,
+} from '../lib/mentions';
 import {
   BlinkSticker,
   buildBlinkYouTubeClipEntry,
@@ -165,6 +169,8 @@ interface SendMessageInput {
   hiddenEmoji?: string;
   isViewOnce?: boolean;
   scheduledFor?: string | null;
+  silent?: boolean;
+  preserveDeletedBy?: boolean;
 }
 
 interface AppContextValue {
@@ -276,6 +282,7 @@ interface AppContextValue {
   ) => Promise<void>;
   followUser: (targetUserId: string) => Promise<void>;
   unfollowUser: (targetUserId: string) => Promise<void>;
+  removeFollower: (followerUserId: string) => Promise<void>;
   respondFollowRequest: (
     req: FollowRequest,
     action: 'accepted' | 'declined'
@@ -1976,7 +1983,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!authUserId || targetUserId === authUserId) return {};
       const shouldNavigate = !options?.stayOnCurrentScreen;
 
-      const existing = chats.find(
+      const existing = chatsRef.current.find(
         (c) =>
           !c.is_group &&
           c.participants.includes(authUserId) &&
@@ -1985,6 +1992,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (existing) {
         if (existing.deleted_by?.includes(authUserId)) {
           const nextDel = existing.deleted_by.filter((id) => id !== authUserId);
+          chatsRef.current = chatsRef.current.map((c) =>
+            c.id === existing.id ? { ...c, deleted_by: nextDel } : c
+          );
           setChats((prev) =>
             prev.map((c) => (c.id === existing.id ? { ...c, deleted_by: nextDel } : c))
           );
@@ -2002,7 +2012,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isPreviewMode) {
         const nowIso = new Date().toISOString();
         const created: Chat = {
-          id: `chat_${Date.now()}`,
+          id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           is_group: false,
           restrict_group_info: false,
           participants: [authUserId, targetUserId],
@@ -2018,6 +2028,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           created_at: nowIso,
           updated_at: nowIso,
         };
+        chatsRef.current = [created, ...chatsRef.current];
         setChats((prev) => [created, ...prev]);
         if (shouldNavigate) {
           setActiveChatId(created.id);
@@ -2053,7 +2064,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .single();
 
         if (chatData) {
-          setChats((prev) => [chatData as Chat, ...prev]);
+          const createdChat = chatData as Chat;
+          chatsRef.current = [createdChat, ...chatsRef.current];
+          setChats((prev) => [createdChat, ...prev]);
           await supabase.from('message_requests').upsert({
             sender_id: authUserId,
             recipient_id: targetUserId,
@@ -2099,7 +2112,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .single();
 
       if (created) {
-        setChats((prev) => [created as Chat, ...prev]);
+        const createdChat = created as Chat;
+        chatsRef.current = [createdChat, ...chatsRef.current];
+        setChats((prev) => [createdChat, ...prev]);
         if (shouldNavigate) {
           setActiveChatId(created.id);
           setActiveTab('chats');
@@ -2275,7 +2290,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sendMessage = useCallback(
     async (input: SendMessageInput): Promise<Message | null> => {
       if (!authUserId) return null;
-      const chat = chats.find((c) => c.id === input.chatId);
+      const chat =
+        chats.find((c) => c.id === input.chatId) ||
+        chatsRef.current.find((c) => c.id === input.chatId);
       const isChannelComment = Boolean(input.mediaMeta?.isChannelComment && input.replyTo?.id);
       if (chat && isChatBroadcastMode(chat)) {
         const isGroupAdmin = Boolean(chat.admins?.includes(authUserId));
@@ -2453,7 +2470,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!isScheduled && !isChannelComment) {
-        playSendChime(soundEnabled);
+        if (!input.silent) {
+          playSendChime(soundEnabled);
+        }
         const previewMap: Record<MessageType, string> = {
           text: finalText,
           image: '📷 Photo',
@@ -2469,16 +2488,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           note_reply: '💬 Replied to note',
           story_reply: '⚡ Replied to Blink',
         };
+        const customMentionPreview =
+          typeof input.mediaMeta?.chatPreview === 'string' && input.mediaMeta.chatPreview.trim()
+            ? input.mediaMeta.chatPreview.trim()
+            : null;
         const lastText = input.isHidden
           ? `${input.hiddenEmoji || '👀'} Hidden message`
           : input.isViewOnce
           ? '💣 View-once media'
-          : previewMap[finalType] || finalText;
+          : customMentionPreview || previewMap[finalType] || finalText;
 
         const nextUnreads = { ...(chat?.unread_counts || {}) };
         for (const pid of chat?.participants || []) {
           if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
         }
+        const nextDeletedBy = input.preserveDeletedBy ? chat?.deleted_by || [] : [];
         const streakRes = chat ? computeUpdatedChatStreak(chat, authUserId, new Date()) : null;
         const nextNicknames = streakRes
           ? {
@@ -2495,6 +2519,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }
 
+        chatsRef.current = chatsRef.current
+          .map((c) =>
+            c.id === input.chatId
+              ? {
+                  ...c,
+                  nicknames: nextNicknames,
+                  last_message_text: lastText,
+                  last_message_type: finalType,
+                  last_message_sender_id: authUserId,
+                  last_message_at: msg.created_at,
+                  unread_counts: nextUnreads,
+                  deleted_by: nextDeletedBy,
+                }
+              : c
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+          );
+
         setChats((prev) =>
           prev
             .map((c) =>
@@ -2507,7 +2551,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     last_message_sender_id: authUserId,
                     last_message_at: msg.created_at,
                     unread_counts: nextUnreads,
-                    deleted_by: [],
+                    deleted_by: nextDeletedBy,
                   }
                 : c
             )
@@ -2526,7 +2570,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               last_message_sender_id: authUserId,
               last_message_at: msg.created_at,
               unread_counts: nextUnreads,
-              deleted_by: [],
+              deleted_by: nextDeletedBy,
             })
             .eq('id', input.chatId);
         }
@@ -2606,6 +2650,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return msg;
     },
     [authUserId, chats, isPreviewMode, soundEnabled]
+  );
+
+  const deliverMentionToChat = useCallback(
+    async (
+      targetUserId: string,
+      card: Omit<MentionChatCardData, 'cardKind' | 'chatPreview'>,
+      fallbackText: string
+    ) => {
+      if (!authUserId || !targetUserId || targetUserId === authUserId) return;
+      const isBlockedPair = blockedUsers.some(
+        (b) =>
+          (b.blocker_id === authUserId && b.blocked_id === targetUserId) ||
+          (b.blocker_id === targetUserId && b.blocked_id === authUserId)
+      );
+      if (isBlockedPair) return;
+
+      const chatPreview = getMentionChatPreviewText(card.mentionSource);
+      const res = await openOrCreateDirectChat(targetUserId, chatPreview, {
+        stayOnCurrentScreen: true,
+      });
+      if (!res.chatId) return;
+
+      await sendMessage({
+        chatId: res.chatId,
+        text: fallbackText || chatPreview,
+        type: 'text',
+        mediaMeta: {
+          cardKind: 'mention',
+          ...card,
+          chatPreview,
+        },
+        silent: true,
+        preserveDeletedBy: Boolean(res.requested),
+      });
+    },
+    [authUserId, blockedUsers, openOrCreateDirectChat, sendMessage]
   );
 
   const editMessage = useCallback(
@@ -3234,15 +3314,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const unfollowUser = useCallback(
     async (targetUserId: string) => {
       if (!authUserId) return;
-      if (isPreviewMode) {
-        setFollows((prev) =>
-          prev.filter((f) => !(f.follower_id === authUserId && f.following_id === targetUserId))
-        );
-        setFollowRequests((prev) =>
-          prev.filter((r) => !(r.requester_id === authUserId && r.target_id === targetUserId))
-        );
-        return;
-      }
+      setFollows((prev) =>
+        prev.filter((f) => !(f.follower_id === authUserId && f.following_id === targetUserId))
+      );
+      setFollowRequests((prev) =>
+        prev.filter((r) => !(r.requester_id === authUserId && r.target_id === targetUserId))
+      );
+      if (isPreviewMode) return;
       await supabase
         .from('follows')
         .delete()
@@ -3253,6 +3331,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .delete()
         .eq('requester_id', authUserId)
         .eq('target_id', targetUserId);
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const removeFollower = useCallback(
+    async (followerUserId: string) => {
+      if (!authUserId || !followerUserId || followerUserId === authUserId) return;
+      setFollows((prev) =>
+        prev.filter((f) => !(f.follower_id === followerUserId && f.following_id === authUserId))
+      );
+      setFollowRequests((prev) =>
+        prev.filter((r) => !(r.requester_id === followerUserId && r.target_id === authUserId))
+      );
+      if (isPreviewMode) return;
+      await supabase
+        .from('follows')
+        .delete()
+        .eq('follower_id', followerUserId)
+        .eq('following_id', authUserId);
+      await supabase
+        .from('follow_requests')
+        .delete()
+        .eq('requester_id', followerUserId)
+        .eq('target_id', authUserId);
     },
     [authUserId, isPreviewMode]
   );
@@ -3313,6 +3415,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             },
           ]);
           await unfollowUser(targetUserId);
+          await removeFollower(targetUserId);
         }
         return;
       }
@@ -3324,9 +3427,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           blocked_id: targetUserId,
         });
         await unfollowUser(targetUserId);
+        await removeFollower(targetUserId);
       }
     },
-    [authUserId, blockedUsers, isPreviewMode, unfollowUser]
+    [authUserId, blockedUsers, isPreviewMode, removeFollower, unfollowUser]
   );
 
   const createSpark = useCallback(
@@ -3352,8 +3456,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         finalImageUrl = updateSparkCollabInImageUrl(finalImageUrl, null);
       }
 
+      let spark: SparkPost;
       if (isPreviewMode) {
-        const spark: SparkPost = {
+        spark = {
           id: `spark_${Date.now()}`,
           author_id: authUserId,
           image_url: finalImageUrl,
@@ -3365,32 +3470,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           created_at: new Date().toISOString(),
         };
         setSparks((prev) => [spark, ...prev]);
-        return spark;
+      } else {
+        const { data } = await supabase
+          .from('sparks')
+          .insert({
+            author_id: authUserId,
+            image_url: finalImageUrl,
+            caption: payload.caption.trim(),
+            location: payload.location?.trim() || '',
+            music_track: payload.musicTrack || null,
+          })
+          .select()
+          .single();
+        if (!data) return null;
+        spark = data as SparkPost;
+        setSparks((prev) => [spark, ...prev.filter((s) => s.id !== spark.id)]);
+        if (validCollab && validCollab.userId !== authUserId) {
+          await supabase.from('notifications').insert({
+            recipient_id: validCollab.userId,
+            actor_id: authUserId,
+            type: 'spark_comment',
+            entity_id: spark.id,
+            message: 'invited you to co-author a Spark',
+          });
+        }
       }
-      const { data } = await supabase
-        .from('sparks')
-        .insert({
-          author_id: authUserId,
-          image_url: finalImageUrl,
-          caption: payload.caption.trim(),
-          location: payload.location?.trim() || '',
-          music_track: payload.musicTrack || null,
-        })
-        .select()
-        .single();
-      if (!data) return null;
-      const spark = data as SparkPost;
-      setSparks((prev) => [spark, ...prev.filter((s) => s.id !== spark.id)]);
-      if (validCollab && validCollab.userId !== authUserId) {
-        await supabase.from('notifications').insert({
-          recipient_id: validCollab.userId,
-          actor_id: authUserId,
-          type: 'spark_comment',
-          entity_id: spark.id,
-          message: 'invited you to co-author a Spark',
-        });
-      }
+
       const parsedSpark = parseSparkContent(spark.image_url);
+      const sparkThumbUrl =
+        parsedSpark.kind === 'photo'
+          ? parsedSpark.imageUrl
+          : parsedSpark.kind === 'carousel'
+          ? parsedSpark.slides[0]?.imageUrl || null
+          : parsedSpark.kind === 'thread'
+          ? parsedSpark.items.find((i) => i.imageUrl)?.imageUrl || null
+          : null;
       const mentionSourceText =
         parsedSpark.kind === 'text'
           ? `${parsedSpark.text} ${spark.caption}`
@@ -3401,6 +3515,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : parsedSpark.kind === 'repost'
           ? `${parsedSpark.quoteText} ${spark.caption}`
           : spark.caption;
+      const cleanQuote = (spark.caption.trim() || mentionSourceText.trim()).slice(0, 180);
       const mentioned = resolveMentionedUsers(mentionSourceText, users, authUserId);
       const notifiedInCreate = new Set<string>();
       if (validCollab && validCollab.userId !== authUserId) {
@@ -3409,13 +3524,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       for (const target of mentioned) {
         if (notifiedInCreate.has(target.id)) continue;
         notifiedInCreate.add(target.id);
-        await supabase.from('notifications').insert({
-          recipient_id: target.id,
-          actor_id: authUserId,
-          type: 'spark_comment',
-          entity_id: spark.id,
-          message: 'mentioned you in a Spark',
-        });
+        if (!isPreviewMode) {
+          await supabase.from('notifications').insert({
+            recipient_id: target.id,
+            actor_id: authUserId,
+            type: 'spark_comment',
+            entity_id: spark.id,
+            message: 'mentioned you in a Spark',
+          });
+        }
+        await deliverMentionToChat(
+          target.id,
+          {
+            mentionSource: 'spark',
+            sourceId: spark.id,
+            authorId: authUserId,
+            quote: cleanQuote,
+            previewImageUrl: sparkThumbUrl,
+          },
+          cleanQuote || 'Mentioned you in a Spark'
+        );
       }
       const photoTags = getSparkPhotoTags(spark);
       for (const tag of photoTags) {
@@ -3427,17 +3555,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
         if (isTagBlocked) continue;
         notifiedInCreate.add(tag.userId);
-        await supabase.from('notifications').insert({
-          recipient_id: tag.userId,
-          actor_id: authUserId,
-          type: 'spark_comment',
-          entity_id: spark.id,
-          message: 'tagged you in a Spark photo',
-        });
+        if (!isPreviewMode) {
+          await supabase.from('notifications').insert({
+            recipient_id: tag.userId,
+            actor_id: authUserId,
+            type: 'spark_comment',
+            entity_id: spark.id,
+            message: 'tagged you in a Spark photo',
+          });
+        }
+        await deliverMentionToChat(
+          tag.userId,
+          {
+            mentionSource: 'photo_tag',
+            sourceId: spark.id,
+            authorId: authUserId,
+            quote: cleanQuote,
+            previewImageUrl: sparkThumbUrl,
+          },
+          cleanQuote || 'Tagged you in a Spark photo'
+        );
       }
       return spark;
     },
-    [authUserId, blockedUsers, isPreviewMode, users]
+    [authUserId, blockedUsers, deliverMentionToChat, isPreviewMode, users]
   );
 
   const updateSparkControls = useCallback(
@@ -3734,6 +3875,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               s.id === sparkId ? { ...s, comments_count: (s.comments_count || 0) + 1 } : s
             )
           );
+          const mentioned = resolveMentionedUsers(cleanText, users, authUserId);
+          const parsedCommentSpark = spark ? parseSparkContent(spark.image_url) : null;
+          const commentThumbUrl =
+            parsedCommentSpark?.kind === 'photo'
+              ? parsedCommentSpark.imageUrl
+              : parsedCommentSpark?.kind === 'carousel'
+              ? parsedCommentSpark.slides[0]?.imageUrl || null
+              : null;
+          for (const target of mentioned) {
+            await deliverMentionToChat(
+              target.id,
+              {
+                mentionSource: 'comment',
+                sourceId: sparkId,
+                authorId: authUserId,
+                quote: cleanText.slice(0, 180),
+                sparkCaption: (spark?.caption || '').slice(0, 90),
+                previewImageUrl: commentThumbUrl,
+              },
+              cleanText.slice(0, 180)
+            );
+          }
         }
         return;
       }
@@ -3787,22 +3950,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           if (!isWhisper) {
             const mentioned = resolveMentionedUsers(cleanText, users, authUserId);
+            const parsedCommentSpark = spark ? parseSparkContent(spark.image_url) : null;
+            const commentThumbUrl =
+              parsedCommentSpark?.kind === 'photo'
+                ? parsedCommentSpark.imageUrl
+                : parsedCommentSpark?.kind === 'carousel'
+                ? parsedCommentSpark.slides[0]?.imageUrl || null
+                : null;
             for (const target of mentioned) {
-              if (notifiedIds.has(target.id)) continue;
-              notifiedIds.add(target.id);
-              await supabase.from('notifications').insert({
-                recipient_id: target.id,
-                actor_id: authUserId,
-                type: 'spark_comment',
-                entity_id: sparkId,
-                message: `mentioned you in a comment: "${cleanText.slice(0, 36)}"`,
-              });
+              if (!notifiedIds.has(target.id)) {
+                notifiedIds.add(target.id);
+                await supabase.from('notifications').insert({
+                  recipient_id: target.id,
+                  actor_id: authUserId,
+                  type: 'spark_comment',
+                  entity_id: sparkId,
+                  message: `mentioned you in a comment: "${cleanText.slice(0, 36)}"`,
+                });
+              }
+              await deliverMentionToChat(
+                target.id,
+                {
+                  mentionSource: 'comment',
+                  sourceId: sparkId,
+                  authorId: authUserId,
+                  quote: cleanText.slice(0, 180),
+                  sparkCaption: (spark?.caption || '').slice(0, 90),
+                  previewImageUrl: commentThumbUrl,
+                },
+                cleanText.slice(0, 180)
+              );
             }
           }
         }
       }
     },
-    [authUserId, blockedUsers, follows, isPreviewMode, sparks, users, usersById]
+    [authUserId, blockedUsers, deliverMentionToChat, follows, isPreviewMode, sparks, users, usersById]
   );
 
   const approveRestrictedComment = useCallback(
@@ -3994,6 +4177,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const encodedMood = encodeBlinkMoodTag(payload.moodTag, Boolean(payload.closeFriendsOnly));
       const baseMentions = Array.isArray(payload.mentions) ? payload.mentions : [];
 
+      let blink: BlinkStory;
       if (isPreviewMode) {
         const previewBlinkId = `blink_${Date.now()}`;
         const normalizedClip = payload.youtubeClip
@@ -4002,7 +4186,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const nextMentions = normalizedClip
           ? [...baseMentions, buildBlinkYouTubeClipEntry(normalizedClip) as any]
           : baseMentions;
-        const blink: BlinkStory = {
+        blink = {
           id: previewBlinkId,
           author_id: authUserId,
           media_type: payload.mediaType,
@@ -4020,52 +4204,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           created_at: new Date().toISOString(),
         };
         setBlinks((prev) => [...prev, blink]);
-        return blink;
-      }
+      } else {
+        const pendingClip = payload.youtubeClip
+          ? normalizeBlinkYouTubeClip(payload.youtubeClip, authUserId, '')
+          : null;
+        const initialMentions = pendingClip
+          ? [...baseMentions, buildBlinkYouTubeClipEntry(pendingClip) as any]
+          : baseMentions;
 
-      const pendingClip = payload.youtubeClip
-        ? normalizeBlinkYouTubeClip(payload.youtubeClip, authUserId, '')
-        : null;
-      const initialMentions = pendingClip
-        ? [...baseMentions, buildBlinkYouTubeClipEntry(pendingClip) as any]
-        : baseMentions;
-
-      const { data } = await supabase
-        .from('blinks')
-        .insert({
-          author_id: authUserId,
-          media_type: payload.mediaType,
-          image_url: payload.imageUrl || null,
-          text_content: payload.textContent || '',
-          gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
-          font_style: payload.fontStyle || 'sans',
-          mood_tag: encodedMood,
-          mentions: initialMentions,
-          music_track: payload.musicTrack || null,
-          expires_at: expiresAt,
-        })
-        .select()
-        .single();
-
-      if (!data) return null;
-      let blink = data as BlinkStory;
-      if (pendingClip) {
-        const finalizedClip = normalizeBlinkYouTubeClip(pendingClip, authUserId, blink.id);
-        const finalizedMentions = [
-          ...baseMentions,
-          buildBlinkYouTubeClipEntry(finalizedClip) as any,
-        ];
-        blink = {
-          ...blink,
-          mentions: finalizedMentions,
-          youtube_clip: finalizedClip,
-        };
-        void supabase
+        const { data } = await supabase
           .from('blinks')
-          .update({ mentions: finalizedMentions })
-          .eq('id', blink.id);
+          .insert({
+            author_id: authUserId,
+            media_type: payload.mediaType,
+            image_url: payload.imageUrl || null,
+            text_content: payload.textContent || '',
+            gradient_style: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
+            font_style: payload.fontStyle || 'sans',
+            mood_tag: encodedMood,
+            mentions: initialMentions,
+            music_track: payload.musicTrack || null,
+            expires_at: expiresAt,
+          })
+          .select()
+          .single();
+
+        if (!data) return null;
+        blink = data as BlinkStory;
+        if (pendingClip) {
+          const finalizedClip = normalizeBlinkYouTubeClip(pendingClip, authUserId, blink.id);
+          const finalizedMentions = [
+            ...baseMentions,
+            buildBlinkYouTubeClipEntry(finalizedClip) as any,
+          ];
+          blink = {
+            ...blink,
+            mentions: finalizedMentions,
+            youtube_clip: finalizedClip,
+          };
+          void supabase
+            .from('blinks')
+            .update({ mentions: finalizedMentions })
+            .eq('id', blink.id);
+        }
+        setBlinks((prev) => [...prev, blink]);
       }
-      setBlinks((prev) => [...prev, blink]);
+
       const notifiedBlinkIds = new Set<string>();
       for (const m of getBlinkMentionChips(payload.mentions)) {
         if (m.userId && m.userId !== authUserId) {
@@ -4076,6 +4260,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notifiedBlinkIds.add(u.id);
       }
       if (
+        !isPreviewMode &&
         payload.reshareNotify?.recipientId &&
         payload.reshareNotify.recipientId !== authUserId
       ) {
@@ -4088,20 +4273,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         notifiedBlinkIds.delete(payload.reshareNotify.recipientId);
       }
+      const blinkQuote = (payload.textContent || '').trim().slice(0, 180);
       for (const recipientId of notifiedBlinkIds) {
-        await supabase.from('notifications').insert({
-          recipient_id: recipientId,
-          actor_id: authUserId,
-          type: 'blink_mention',
-          entity_id: blink.id,
-          message: payload.closeFriendsOnly
-            ? 'mentioned you in a Close Friends Blink'
-            : 'mentioned you in a Blink',
-        });
+        if (!isPreviewMode) {
+          await supabase.from('notifications').insert({
+            recipient_id: recipientId,
+            actor_id: authUserId,
+            type: 'blink_mention',
+            entity_id: blink.id,
+            message: payload.closeFriendsOnly
+              ? 'mentioned you in a Close Friends Blink'
+              : 'mentioned you in a Blink',
+          });
+        }
+        await deliverMentionToChat(
+          recipientId,
+          {
+            mentionSource: 'blink',
+            sourceId: blink.id,
+            authorId: authUserId,
+            quote: blinkQuote,
+            previewImageUrl: payload.imageUrl || null,
+            gradientStyle: payload.gradientStyle || 'from-violet-600 via-fuchsia-600 to-pink-500',
+            closeFriendsOnly: Boolean(payload.closeFriendsOnly),
+            musicTitle: payload.musicTrack?.title || null,
+            musicArtist: payload.musicTrack?.artist || null,
+          },
+          blinkQuote || 'Mentioned you in a Blink'
+        );
       }
       return blink;
     },
-    [authUserId, isPreviewMode, users]
+    [authUserId, deliverMentionToChat, isPreviewMode, users]
   );
 
   const markBlinkViewed = useCallback(
@@ -4318,30 +4521,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
       };
       await updateCurrentUser({ active_note: note });
-      if (!isPreviewMode && cleanText) {
+      if (cleanText) {
         const mentioned = resolveMentionedUsers(note.text, users, authUserId);
         if (mentioned.length > 0) {
           for (const target of mentioned) {
-            await supabase.from('notifications').insert({
-              recipient_id: target.id,
-              actor_id: authUserId,
-              type: 'blink_mention',
-              entity_id: note.id,
-              message: 'mentioned you in a 24h Note',
+            if (!isPreviewMode) {
+              await supabase.from('notifications').insert({
+                recipient_id: target.id,
+                actor_id: authUserId,
+                type: 'blink_mention',
+                entity_id: note.id,
+                message: 'mentioned you in a 24h Note',
+              });
+            }
+            await deliverMentionToChat(
+              target.id,
+              {
+                mentionSource: 'note',
+                sourceId: note.id,
+                authorId: authUserId,
+                quote: cleanText,
+                noteThemeId: note.themeId,
+                musicTitle: note.musicTrack?.title || null,
+                musicArtist: note.musicTrack?.artist || null,
+              },
+              cleanText
+            );
+          }
+          if (!isPreviewMode) {
+            triggerRemoteWebPush({
+              recipientIds: mentioned.map((m) => m.id),
+              category: 'social',
+              title: `${currentUserRef.current?.display_name || 'Someone'} mentioned you in a Note`,
+              body: cleanText,
+              tab: 'explore',
+              tag: `note-mention-${note.id}`,
             });
           }
-          triggerRemoteWebPush({
-            recipientIds: mentioned.map((m) => m.id),
-            category: 'social',
-            title: `${currentUserRef.current?.display_name || 'Someone'} mentioned you in a Note`,
-            body: cleanText,
-            tab: 'explore',
-            tag: `note-mention-${note.id}`,
-          });
         }
       }
     },
-    [authUserId, isPreviewMode, updateCurrentUser, users]
+    [authUserId, deliverMentionToChat, isPreviewMode, updateCurrentUser, users]
   );
 
   const clearNote = useCallback(async () => {
@@ -6115,6 +6335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         respondMessageRequest,
         followUser,
         unfollowUser,
+        removeFollower,
         respondFollowRequest,
         toggleBlockUser,
         toggleMuteUser,
