@@ -28,11 +28,18 @@ import {
   Smile,
   Sparkles,
   Star,
+  Timer,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { CHAT_THEMES } from '../../lib/constants';
+import {
+  formatDisappearingDuration,
+  getChatDisappearingSeconds,
+  isDisappearingSystemMessage,
+  isMessageDisappeared,
+} from '../../lib/disappearingMessages';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import {
   getAvatarReactionMood,
@@ -259,10 +266,18 @@ export function ChatArea({
   const typingTimeoutRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNowTick(Date.now()), 30000);
+    return () => window.clearInterval(interval);
+  }, []);
+
   const messages = messagesByChat[chat.id] || [];
   const hasMore = Boolean(hasMoreMessagesByChat[chat.id]);
   const isOfficialUpdates = isOfficialUpdatesThread(chat);
   const isBroadcastMode = isChatBroadcastMode(chat) || isOfficialUpdates;
+  const disappearingSec = getChatDisappearingSeconds(chat);
   const isChannelAdmin = isOfficialUpdates
     ? canUserPostInOfficialThread(chat, currentUser, authenticatedEmail)
     : !chat.is_group || isChatAdmin(chat, currentUser?.id);
@@ -278,6 +293,7 @@ export function ChatArea({
     const commentMap: Record<string, Message[]> = {};
     const primary: Message[] = [];
     for (const msg of messages) {
+      if (isMessageDisappeared(msg, nowTick)) continue;
       if (isBroadcastMode && isChannelCommentMessage(msg)) {
         if (!msg.is_deleted && msg.reply_to_id) {
           if (!commentMap[msg.reply_to_id]) commentMap[msg.reply_to_id] = [];
@@ -288,7 +304,7 @@ export function ChatArea({
       }
     }
     return { mainMessages: primary, commentsByPostId: commentMap };
-  }, [isBroadcastMode, messages]);
+  }, [isBroadcastMode, messages, nowTick]);
 
   useEffect(() => {
     setPunchBoardMode(chat.theme_id === 'punch-board');
@@ -416,7 +432,7 @@ export function ChatArea({
   const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
   const typingIds = typingByChat[chat.id] || [];
   const pinnedMsg = chat.pinned_message_id
-    ? messages.find((m) => m.id === chat.pinned_message_id)
+    ? messages.find((m) => m.id === chat.pinned_message_id && !isMessageDisappeared(m, nowTick))
     : null;
   const activeGameMsg = activeGameMsgId
     ? messages.find((m) => m.id === activeGameMsgId) || null
@@ -753,6 +769,18 @@ export function ChatArea({
         </div>
 
         <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {!isOfficialUpdates && disappearingSec > 0 && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title={`Disappearing messages on (${formatDisappearingDuration(disappearingSec)})`}
+              aria-label={`Disappearing messages: ${formatDisappearingDuration(disappearingSec)}`}
+              className="min-w-[36px] min-h-[36px] px-2 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/25 text-[11px] font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all"
+            >
+              <Timer className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>{formatDisappearingDuration(disappearingSec, true)}</span>
+            </button>
+          )}
           {!isOfficialUpdates && (
             <button
               type="button"
@@ -1116,10 +1144,37 @@ export function ChatArea({
               </div>
 
               {group.items.map((msg, idx) => {
+                if (isDisappearingSystemMessage(msg)) {
+                  const actorId = msg.media_meta?.actorId || msg.sender_id;
+                  const actorName =
+                    actorId === currentUser.id
+                      ? 'You'
+                      : chat.nicknames?.[actorId] || usersById[actorId]?.display_name || 'Someone';
+                  const sec = Number(msg.media_meta?.disappearingSeconds || 0);
+                  const sysText =
+                    sec > 0
+                      ? `${actorName} turned on disappearing messages. New messages will disappear after ${formatDisappearingDuration(sec)}.`
+                      : `${actorName} turned off disappearing messages.`;
+
+                  return (
+                    <div key={msg.id} id={`msg-${msg.id}`} className="flex justify-center my-2.5 px-2">
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="max-w-md px-3.5 py-2 rounded-xl bg-black/45 hover:bg-black/60 backdrop-blur-md border border-cyan-400/25 text-[11px] text-zinc-200 flex items-center gap-2 text-left transition-colors"
+                      >
+                        <Timer className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <span className="leading-snug">{sysText}</span>
+                      </button>
+                    </div>
+                  );
+                }
+
                 const isMine = msg.sender_id === currentUser.id;
                 const prevMsg = idx > 0 ? group.items[idx - 1] : null;
                 const isGroupedWithPrev =
                   Boolean(prevMsg) &&
+                  !isDisappearingSystemMessage(prevMsg) &&
                   prevMsg!.sender_id === msg.sender_id &&
                   new Date(msg.created_at).getTime() - new Date(prevMsg!.created_at).getTime() <
                     3 * 60 * 1000;

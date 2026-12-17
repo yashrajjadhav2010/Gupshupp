@@ -17,6 +17,7 @@ import {
   SmilePlus,
   Sparkles,
   Star,
+  Timer,
 } from 'lucide-react';
 import { AppTab, ChatAmaQuestion, ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -53,6 +54,10 @@ import { NOTE_THEMES } from '../../lib/constants';
 import { parseMentionChatCard } from '../../lib/mentions';
 import { MentionText } from '../common/MentionAutocomplete';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import {
+  formatDisappearingRemaining,
+  getMessageDisappearingExpiresAt,
+} from '../../lib/disappearingMessages';
 
 interface MessageBubbleProps {
   message: Message;
@@ -1303,6 +1308,20 @@ export function MessageBubble({
 
         {/* Timestamp & Read Receipts */}
         <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-500 font-mono-num">
+          {(() => {
+            const expAt = !message.is_deleted ? getMessageDisappearingExpiresAt(message) : null;
+            if (!expAt) return null;
+            const rem = formatDisappearingRemaining(expAt);
+            return (
+              <span
+                title={`Disappears in ${rem}`}
+                className="inline-flex items-center gap-0.5 text-cyan-400/90 shrink-0"
+              >
+                <Timer className="w-2.5 h-2.5" />
+                <span>{rem}</span>
+              </span>
+            );
+          })()}
           {isStarred && !message.is_deleted && (
             <Star
               className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0"

@@ -13,6 +13,7 @@ import {
   Search,
   Shield,
   Tag,
+  Timer,
   Unlock,
   UserPlus,
   X,
@@ -20,6 +21,12 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { CHAT_THEMES } from '../../lib/constants';
+import {
+  DISAPPEARING_TIMER_OPTIONS,
+  formatDisappearingDuration,
+  getChatDisappearingSeconds,
+  isMessageDisappeared,
+} from '../../lib/disappearingMessages';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { formatStreakPromptText, getChatStreakStatus } from '../../services/streakService';
 import { Chat } from '../../types';
@@ -58,6 +65,7 @@ export function DesktopChatDetails({
     togglePinChat,
     toggleLockChat,
     toggleChatBroadcastMode,
+    setChatDisappearingTimer,
     updateChatSettings,
     toggleBlockUser,
     blockedUsers,
@@ -67,6 +75,7 @@ export function DesktopChatDetails({
   const [addingMember, setAddingMember] = useState(false);
   const [editingNicknameFor, setEditingNicknameFor] = useState<string | null>(null);
   const [nicknameDraft, setNicknameDraft] = useState('');
+  const [savingTimer, setSavingTimer] = useState(false);
 
   if (!currentUser) return null;
 
@@ -74,6 +83,9 @@ export function DesktopChatDetails({
   const isLocked = chat.locked_by?.includes(currentUser.id);
   const isAdmin = chat.admins?.includes(currentUser.id);
   const isBroadcastMode = isChatBroadcastMode(chat);
+  const disappearingSec = getChatDisappearingSeconds(chat);
+  const canEditDisappearing =
+    !chat.is_group || ((!chat.restrict_group_info && !isBroadcastMode) || isAdmin);
   const theme =
     CHAT_THEMES.find((t) => t.id === chat.theme_id) ||
     CHAT_THEMES.find((t) => t.id === 'y-signature') ||
@@ -98,7 +110,11 @@ export function DesktopChatDetails({
     : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
 
   const mediaMessages = (messagesByChat[chat.id] || []).filter(
-    (m) => !m.is_deleted && (m.type === 'image' || m.type === 'doodle') && m.media_url
+    (m) =>
+      !m.is_deleted &&
+      !isMessageDisappeared(m) &&
+      (m.type === 'image' || m.type === 'doodle') &&
+      m.media_url
   );
 
   const nonMembers = users.filter(
@@ -273,6 +289,62 @@ export function DesktopChatDetails({
               <Hourglass className="w-3 h-3 text-amber-300 shrink-0" />
             )}
             <span>{streakPrompt}</span>
+          </p>
+        </div>
+
+        {/* Disappearing Messages Timer Card */}
+        <div className="rounded-2xl bg-[#151721] border border-white/10 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Timer
+                className={`w-4 h-4 shrink-0 ${
+                  disappearingSec > 0 ? 'text-cyan-400' : 'text-zinc-400'
+                }`}
+              />
+              <span>Disappearing Messages</span>
+            </span>
+            <span
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border whitespace-nowrap shrink-0 ${
+                disappearingSec > 0
+                  ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200'
+                  : 'bg-white/5 border-white/10 text-zinc-400'
+              }`}
+            >
+              {formatDisappearingDuration(disappearingSec)}
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {DISAPPEARING_TIMER_OPTIONS.map((opt) => {
+              const active = disappearingSec === opt.seconds;
+              return (
+                <button
+                  key={opt.seconds}
+                  type="button"
+                  disabled={!canEditDisappearing || savingTimer}
+                  onClick={async () => {
+                    if (!canEditDisappearing || active || savingTimer) return;
+                    setSavingTimer(true);
+                    try {
+                      await setChatDisappearingTimer(chat.id, opt.seconds);
+                    } finally {
+                      setSavingTimer(false);
+                    }
+                  }}
+                  className={`min-h-[32px] px-1.5 rounded-lg text-[11px] font-bold border transition-colors disabled:opacity-50 ${
+                    active
+                      ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-100'
+                      : 'bg-[#0c0e14] border-white/10 text-zinc-300 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-zinc-400 leading-relaxed">
+            {disappearingSec > 0
+              ? `New messages automatically vanish after ${formatDisappearingDuration(disappearingSec)}.`
+              : 'Set a timer so new messages automatically expire.'}
           </p>
         </div>
 

@@ -42,6 +42,14 @@ import { isClerkConfigured, isSupabaseConfigured, supabase } from '../lib/supaba
 import { isOwnerAdminEmail } from '../lib/admin';
 import { setLocallyLikedNoteId } from '../lib/notes';
 import {
+  DISAPPEARING_SET_AT_KEY,
+  DISAPPEARING_SET_BY_KEY,
+  DISAPPEARING_TIMER_KEY,
+  formatDisappearingDuration,
+  getChatDisappearingSeconds,
+  isMessageDisappeared,
+} from '../lib/disappearingMessages';
+import {
   PREVIEW_BLINKS,
   PREVIEW_CHATS,
   PREVIEW_FOLLOWS,
@@ -408,6 +416,7 @@ interface AppContextValue {
     broadcast: boolean,
     currentNicknames?: Record<string, string>
   ) => Promise<void>;
+  setChatDisappearingTimer: (chatId: string, seconds: number) => Promise<void>;
   sendAnonymousQuestion: (
     targetUserId: string,
     questionText: string,
@@ -702,6 +711,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [authUserId, isPreviewMode, messagesByChat]);
+
+  // Periodic sweep to automatically purge expired disappearing messages
+  useEffect(() => {
+    if (!authUserId) return;
+    const sweepExpiredMessages = () => {
+      const nowMs = Date.now();
+      const currentMap = messagesByChatRef.current;
+      const expiredByChat: Record<string, Message[]> = {};
+      let hasAnyExpired = false;
+
+      for (const [chatId, list] of Object.entries(currentMap) as [string, Message[]][]) {
+        const expired = list.filter((m) => isMessageDisappeared(m, nowMs));
+        if (expired.length > 0) {
+          hasAnyExpired = true;
+          expiredByChat[chatId] = expired;
+        }
+      }
+
+      if (!hasAnyExpired) return;
+
+      setMessagesByChat((prev) => {
+        let changed = false;
+        const next: Record<string, Message[]> = { ...prev };
+        for (const [chatId, expired] of Object.entries(expiredByChat)) {
+          const expiredIds = new Set(expired.map((m) => m.id));
+          const list = prev[chatId] || [];
+          const filtered = list.filter((m) => !expiredIds.has(m.id));
+          if (filtered.length !== list.length) {
+            next[chatId] = filtered;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+
+      const ownServerIds: string[] = [];
+      for (const expired of Object.values(expiredByChat)) {
+        for (const m of expired) {
+          if (!isPreviewMode) {
+            void deleteCachedMessage(authUserId, m.id);
+            if (m.sender_id === authUserId && !m.media_meta?.__offlinePending) {
+              ownServerIds.push(m.id);
+            }
+          }
+        }
+      }
+
+      if (!isPreviewMode && isSupabaseConfigured && ownServerIds.length > 0) {
+        void supabase.from('messages').delete().in('id', ownServerIds);
+      }
+    };
+
+    sweepExpiredMessages();
+    const interval = window.setInterval(sweepExpiredMessages, 30000);
+    return () => window.clearInterval(interval);
+  }, [authUserId, isPreviewMode]);
 
   // Debounced workspace snapshot cache in IndexedDB for instant offline startup
   useEffect(() => {
@@ -1130,7 +1195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const msg = payload.new as Message;
           const isDeliveredNow =
             msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for) <= new Date());
-          if (isDeliveredNow || msg.sender_id === authUserId) {
+          if ((isDeliveredNow || msg.sender_id === authUserId) && !isMessageDisappeared(msg)) {
             setMessagesByChat((prev) => {
               const existing = prev[msg.chat_id] || [];
               if (existing.some((m) => m.id === msg.id)) return prev;
@@ -1767,7 +1832,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (deltaErr) return;
 
           const incoming = ((deltaData || []) as Message[]).filter(
-            (m) => m.is_delivered || m.sender_id === authUserId
+            (m) => (m.is_delivered || m.sender_id === authUserId) && !isMessageDisappeared(m)
           );
 
           syncedChatIdsRef.current.add(chatId);
@@ -1826,7 +1891,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!data) return;
 
       const sorted = ([...data] as Message[])
-        .filter((m) => m.is_delivered || m.sender_id === authUserId)
+        .filter((m) => (m.is_delivered || m.sender_id === authUserId) && !isMessageDisappeared(m))
         .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
       const moreAvailable = data.length === MESSAGES_PAGE_SIZE;
@@ -2344,6 +2409,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         input.scheduledFor && new Date(input.scheduledFor).getTime() > Date.now() + 500
       );
       const nowIso = new Date().toISOString();
+      const isDisappearingSystem = input.mediaMeta?.systemEvent === 'disappearing_timer';
+      const disappearingSeconds = chat ? getChatDisappearingSeconds(chat) : 0;
+      let finalMediaMeta: Record<string, any> | null = input.mediaMeta
+        ? { ...input.mediaMeta }
+        : null;
+      if (
+        disappearingSeconds > 0 &&
+        !isDisappearingSystem &&
+        !finalMediaMeta?.disappearingExpiresAt
+      ) {
+        const baseMs =
+          isScheduled && input.scheduledFor
+            ? new Date(input.scheduledFor).getTime()
+            : Date.now();
+        finalMediaMeta = {
+          ...(finalMediaMeta || {}),
+          disappearingSeconds,
+          disappearingExpiresAt: new Date(baseMs + disappearingSeconds * 1000).toISOString(),
+        };
+      }
 
       let msg: Message;
       let queuedOffline = false;
@@ -2355,7 +2440,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           text: finalText,
           type: finalType,
           media_url: finalMediaUrl,
-          media_meta: input.mediaMeta || null,
+          media_meta: finalMediaMeta,
           music_track: input.musicTrack || null,
           poll_data: input.pollData || null,
           game_data: input.gameData || null,
@@ -2383,7 +2468,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           text: finalText,
           type: finalType,
           media_url: finalMediaUrl,
-          media_meta: input.mediaMeta || null,
+          media_meta: finalMediaMeta,
           music_track: input.musicTrack || null,
           poll_data: input.pollData || null,
           game_data: input.gameData || null,
@@ -2406,7 +2491,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             text: finalText,
             type: finalType,
             media_url: finalMediaUrl,
-            media_meta: { ...(input.mediaMeta || {}), __offlinePending: true },
+            media_meta: { ...(finalMediaMeta || {}), __offlinePending: true },
             music_track: input.musicTrack || null,
             poll_data: input.pollData || null,
             game_data: input.gameData || null,
@@ -2525,11 +2610,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : customMentionPreview || previewMap[finalType] || finalText;
 
         const nextUnreads = { ...(chat?.unread_counts || {}) };
-        for (const pid of chat?.participants || []) {
-          if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
+        if (!isDisappearingSystem) {
+          for (const pid of chat?.participants || []) {
+            if (pid !== authUserId) nextUnreads[pid] = (nextUnreads[pid] || 0) + 1;
+          }
         }
         const nextDeletedBy = input.preserveDeletedBy ? chat?.deleted_by || [] : [];
-        const streakRes = chat ? computeUpdatedChatStreak(chat, authUserId, new Date()) : null;
+        const streakRes =
+          chat && !isDisappearingSystem
+            ? computeUpdatedChatStreak(chat, authUserId, new Date())
+            : null;
         const nextNicknames = streakRes
           ? {
               ...(chat?.nicknames || {}),
@@ -2607,7 +2697,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? `${senderProfile?.display_name || 'Friend'} in ${chat.group_name || 'Group'}`
           : senderProfile?.display_name || 'GupShup';
 
-        if (recipientIds.length > 0 && !queuedOffline) {
+        if (recipientIds.length > 0 && !queuedOffline && !isDisappearingSystem) {
           triggerRemoteWebPush({
             recipientIds,
             category: 'messages',
@@ -5480,6 +5570,76 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [authUserId, chats, isPreviewMode]
   );
 
+  const setChatDisappearingTimer = useCallback(
+    async (chatId: string, seconds: number) => {
+      if (!authUserId) return;
+      const existingChat =
+        chats.find((c) => c.id === chatId) ||
+        chatsRef.current.find((c) => c.id === chatId);
+      if (!existingChat || !existingChat.participants?.includes(authUserId)) return;
+      if (
+        existingChat.is_group &&
+        (existingChat.restrict_group_info || isChatBroadcastMode(existingChat)) &&
+        !existingChat.admins?.includes(authUserId)
+      ) {
+        return;
+      }
+
+      const normalizedSec = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+      const prevSec = getChatDisappearingSeconds(existingChat);
+      if (prevSec === normalizedSec) return;
+
+      const nextNicknames: Record<string, string> = { ...(existingChat.nicknames || {}) };
+      if (normalizedSec > 0) {
+        nextNicknames[DISAPPEARING_TIMER_KEY] = String(normalizedSec);
+        nextNicknames[DISAPPEARING_SET_BY_KEY] = authUserId;
+        nextNicknames[DISAPPEARING_SET_AT_KEY] = new Date().toISOString();
+      } else {
+        delete nextNicknames[DISAPPEARING_TIMER_KEY];
+        delete nextNicknames[DISAPPEARING_SET_BY_KEY];
+        delete nextNicknames[DISAPPEARING_SET_AT_KEY];
+      }
+
+      chatsRef.current = chatsRef.current.map((c) =>
+        c.id === chatId ? { ...c, nicknames: nextNicknames } : c
+      );
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, nicknames: nextNicknames } : c))
+      );
+
+      if (!isPreviewMode && isSupabaseConfigured) {
+        await supabase
+          .from('chats')
+          .update({ nicknames: nextNicknames, updated_at: new Date().toISOString() })
+          .eq('id', chatId);
+      }
+
+      const durationLabel = formatDisappearingDuration(normalizedSec);
+      const noticeText =
+        normalizedSec > 0
+          ? `Turned on disappearing messages (${durationLabel})`
+          : 'Turned off disappearing messages';
+
+      await sendMessage({
+        chatId,
+        type: 'text',
+        text: noticeText,
+        silent: true,
+        preserveDeletedBy: true,
+        mediaMeta: {
+          systemEvent: 'disappearing_timer',
+          disappearingSeconds: normalizedSec,
+          actorId: authUserId,
+          chatPreview:
+            normalizedSec > 0
+              ? `⏳ Disappearing messages: ${durationLabel}`
+              : '⏳ Disappearing messages turned off',
+        },
+      });
+    },
+    [authUserId, chats, isPreviewMode, sendMessage]
+  );
+
   const syncInviteConfigToServer = useCallback(
     async (chat: Chat, config: GroupInviteConfig, pendingRequests: GroupJoinRequest[]) => {
       if (!authUserId) return;
@@ -6544,6 +6704,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUserVerificationTier,
         toggleChatOfficialChannel,
         toggleChatBroadcastMode,
+        setChatDisappearingTimer,
         sendAnonymousQuestion,
         markAmaQuestionAnswered,
         deleteAmaQuestion,

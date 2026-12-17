@@ -11,6 +11,7 @@ import {
   Pin,
   Search,
   ShieldCheck,
+  Timer,
   Trash2,
   Undo2,
   Users,
@@ -31,6 +32,10 @@ import {
   VerificationBadge,
 } from '../common/VerificationBadge';
 import { formatOfficialInboxDate } from '../../lib/officialAlerts';
+import {
+  formatDisappearingDuration,
+  getChatDisappearingSeconds,
+} from '../../lib/disappearingMessages';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SidebarProps {
@@ -510,6 +515,16 @@ export function Sidebar({
                         )}
                         {isLocked && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
                         {isPinned && <Pin className="w-3 h-3 text-fuchsia-400 shrink-0" />}
+                        {!isOfficialUpdates && getChatDisappearingSeconds(chat) > 0 && (
+                          <span
+                            title={`Disappearing messages: ${formatDisappearingDuration(
+                              getChatDisappearingSeconds(chat)
+                            )}`}
+                            className="inline-flex shrink-0"
+                          >
+                            <Timer className="w-3 h-3 text-cyan-400 shrink-0" />
+                          </span>
+                        )}
                         {streakStatus && streakStatus.count > 0 && !isOfficialUpdates && (
                           <span
                             title={
