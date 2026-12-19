@@ -6,7 +6,6 @@ import {
   Keyboard,
   Lock,
   MessageSquarePlus,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -87,9 +86,11 @@ export function DesktopEmptyDashboard({
       <div className="relative z-10 w-full max-w-2xl space-y-8">
         {/* Hero */}
         <div className="text-center space-y-2.5">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-xl shadow-fuchsia-900/25 ring-1 ring-inset ring-white/20 mb-1">
-            <Sparkles className="w-7 h-7" />
-          </div>
+          <img
+            src="/assets/aistudio/tashan_icon_transparent_47183a69.png"
+            alt="Tashaan"
+            className="w-16 h-16 mx-auto object-contain drop-shadow-[0_6px_18px_rgba(217,70,239,0.3)] mb-1"
+          />
           <h2 className="text-2xl font-extrabold text-white tracking-tight">
             Welcome back, {currentUser?.display_name || 'Friend'}
           </h2>

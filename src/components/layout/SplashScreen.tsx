@@ -114,6 +114,24 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 
           {/* Center Monumental Kinetic Wordmark */}
           <div className="relative z-10 flex flex-col items-center justify-center px-6">
+            {/* Animated Tashaan Mascot Emblem */}
+            <motion.img
+              src="/assets/aistudio/tashan_icon_transparent_47183a69.png"
+              alt="Tashaan"
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 1, scale: 1 }
+                  : { opacity: 0, scale: 0.6, y: 18 }
+              }
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{
+                delay: prefersReducedMotion ? 0 : 0.05,
+                duration: 0.65,
+                ease: EASE_OUT_EXPO,
+              }}
+              className="mb-4 sm:mb-5 w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_6px_22px_rgba(217,70,239,0.35)]"
+            />
+
             {/* Opening Prismatic Horizon Flare (expands then dissolves as letters rise) */}
             {!prefersReducedMotion && (
               <motion.div

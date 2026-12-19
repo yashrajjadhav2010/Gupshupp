@@ -90,9 +90,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/pwa-192x192.png"
+                  src="/assets/aistudio/tashan_icon_transparent_47183a69.png"
                   alt="Tashaan"
-                  className="w-9 h-9 rounded-xl object-cover shadow-md shadow-fuchsia-900/30"
+                  className="w-9 h-9 object-contain drop-shadow-[0_2px_8px_rgba(217,70,239,0.28)] shrink-0"
                 />
                 <div>
                   <h3 className="text-sm font-extrabold text-white">Install on iPhone / iPad</h3>

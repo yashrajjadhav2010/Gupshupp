@@ -102,9 +102,9 @@ export function DesktopNav({
         {/* Brand Header */}
         <div className="flex items-center gap-3 px-1.5 pt-1">
           <img
-            src="/pwa-192x192.png"
+            src="/assets/aistudio/tashan_icon_transparent_47183a69.png"
             alt="Tashaan"
-            className="w-11 h-11 rounded-2xl object-cover shadow-lg shadow-fuchsia-700/25 ring-1 ring-inset ring-white/20 shrink-0"
+            className="w-11 h-11 object-contain drop-shadow-[0_4px_12px_rgba(217,70,239,0.28)] shrink-0"
           />
           <div className="hidden lg:block min-w-0">
             <div className="text-lg font-extrabold tracking-tight text-white leading-tight truncate">

@@ -51,9 +51,9 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
         {/* Centered Tashaan emblem */}
         <div className="flex flex-col items-center text-center mb-5 sm:mb-7">
           <img
-            src="/pwa-192x192.png"
+            src="/assets/aistudio/tashan_icon_transparent_47183a69.png"
             alt="Tashaan"
-            className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl shadow-lg shadow-fuchsia-600/30 mb-3.5 sm:mb-4 object-cover"
+            className="w-16 h-16 sm:w-[74px] sm:h-[74px] object-contain drop-shadow-[0_6px_18px_rgba(217,70,239,0.3)] mb-3.5 sm:mb-4"
           />
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
             Tashaan<span className="text-fuchsia-400">.</span>
