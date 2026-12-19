@@ -11,6 +11,7 @@ import { attachMusicJamSync } from './server/musicJamSync.ts';
 import { attachOfficialAlertRoutes } from './server/officialAlertRoutes.ts';
 import { attachPushRoutes } from './server/pushRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
+import { attachSeoRoutes } from './server/seoRoutes.ts';
 import { attachYouTubeRoutes } from './server/youtubeRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -30,6 +31,7 @@ async function startServer(): Promise<void> {
   attachInviteRoutes(app, io);
   attachOfficialAlertRoutes(app, io);
   attachLinkPreviewRoutes(app);
+  attachSeoRoutes(app);
 
   const isProduction = process.env.NODE_ENV === 'production';
 

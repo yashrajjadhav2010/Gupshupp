@@ -4,20 +4,55 @@
     <meta charset="UTF-8" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Tashaan — Social Messenger & Moments</title>
-    <meta name="description" content="Tashaan — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience." />
-    <meta property="og:title" content="Tashaan — Social Messenger & Moments" />
-    <meta property="og:description" content="Tashaan — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience." />
+
+    <!-- Primary SEO Meta Tags -->
+    <title>Tashaan — Real-Time Chat, Blinks & Social Messenger</title>
+    <meta name="title" content="Tashaan — Real-Time Chat, Blinks & Social Messenger" />
+    <meta
+      name="description"
+      content="Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms."
+    />
+    <meta
+      name="keywords"
+      content="Tashaan, Tashan, Tashaan app, Tashaan chat, Tashaan messenger, Tashaan web, real-time chat app, social messenger, group chat, disappearing messages, 24h blinks, sparks feed, music jam chat, voice notes, anonymous Q&A, secret chat vault, Gen-Z messenger"
+    />
+    <meta name="application-name" content="Tashaan" />
+    <meta name="author" content="Yashraj Jadhav" />
+    <meta name="creator" content="Yashraj Jadhav" />
+    <meta name="publisher" content="Tashaan" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="google-site-verification" content="l8fU1T7sX17XmqYsAmaaovyefnLoqz9TRaa9b2tU7b0" />
+    <meta name="rating" content="general" />
+
+    <!-- OpenGraph Social Share Card -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tashaan" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Tashaan — Real-Time Chat, Blinks & Social Messenger" />
+    <meta
+      property="og:description"
+      content="Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms."
+    />
     <meta property="og:image" content="/og-share.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Tashaan — Real-time social messenger, Blinks, Sparks, and Music Jams" />
+    <meta property="og:image:alt" content="Tashaan — Real-Time Chat, Blinks, Sparks & Synced Music Jams" />
+
+    <!-- Twitter / X Social Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Tashaan — Social Messenger & Moments" />
-    <meta name="twitter:description" content="Real-time social messenger, 24h Blinks with music, Sparks, and expressive group chats." />
+    <meta name="twitter:title" content="Tashaan — Real-Time Chat, Blinks & Social Messenger" />
+    <meta
+      name="twitter:description"
+      content="Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms."
+    />
     <meta name="twitter:image" content="/og-share.png" />
+    <meta name="twitter:image:alt" content="Tashaan — Real-Time Chat, Blinks, Sparks & Synced Music Jams" />
+
+    <!-- PWA & Browser Icons -->
     <meta name="theme-color" content="#05030A" />
+    <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -26,6 +61,80 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=3" />
     <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png?v=3" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg?v=3" />
+
+    <!-- Structured Data (Schema.org JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Tashaan",
+            "alternateName": ["Tashan", "Tashaan Messenger", "Tashaan Web"],
+            "description": "Real-time social messenger, 24h Blinks with music, Sparks feed, and expressive group chat rooms."
+          },
+          {
+            "@type": ["WebApplication", "SoftwareApplication"],
+            "name": "Tashaan",
+            "alternateName": ["Tashan", "Tashaan Messenger"],
+            "applicationCategory": "SocialNetworkingApplication",
+            "operatingSystem": "All",
+            "browserRequirements": "Requires JavaScript. Works on Chrome, Safari, Edge, Firefox, iOS, and Android.",
+            "description": "Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, mini-games, and private group rooms.",
+            "image": "/og-share.png",
+            "screenshot": "/og-share.png",
+            "featureList": [
+              "Real-time direct and group chat with custom live themes",
+              "Disappearing messages timer and View-Once media",
+              "24h Blinks stories with music and interactive stickers",
+              "Sparks social feed for photos, threads, and polls",
+              "Synced Music Jam listening rooms and in-chat mini-games",
+              "Voice notes with speed control and interactive waveform",
+              "PIN-protected Secret Chat Vault and anonymous Q&A boxes"
+            ],
+            "author": {
+              "@type": "Person",
+              "name": "Yashraj Jadhav"
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is Tashaan?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Tashaan is a modern real-time social messenger featuring disappearing messages, 24-hour Blinks stories with music, a Sparks social feed, synced Music Jams, voice notes, and expressive group chat rooms."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Tashaan free to use on mobile and desktop?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes, Tashaan is completely free and works directly in your mobile or desktop browser as an installable Progressive Web App (PWA)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What makes Tashaan different from regular messaging apps?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Tashaan combines real-time chat, disappearing timers, 24h Notes, Blinks stories, Sparks posts, live synced Music Jam rooms, interactive chat mini-games, and a PIN-locked Secret Vault in one fast app."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Playfair+Display:ital,wght@0,600;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -33,6 +142,21 @@
   <body class="bg-[#05030A] text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-violet-100 overflow-hidden">
     <div id="root">
       <div class="fixed inset-0 bg-[#05030A]"></div>
+      <noscript>
+        <main style="max-width:720px;margin:48px auto;padding:24px;font-family:sans-serif;color:#f4f4f5;background:#05030A;">
+          <h1>Tashaan — Real-Time Chat, Blinks &amp; Social Messenger</h1>
+          <p>
+            Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed,
+            synced Music Jams, voice notes, mini-games, and private group rooms.
+          </p>
+          <ul>
+            <li>Real-time 1-on-1 &amp; group messaging with live chat themes</li>
+            <li>Disappearing messages timer &amp; View-Once privacy</li>
+            <li>24h Blinks, 24h Notes, and Sparks feed</li>
+            <li>Synced Music Jams &amp; in-chat mini-games</li>
+          </ul>
+        </main>
+      </noscript>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -18,6 +18,7 @@ import { extractInviteCodeFromInput } from './lib/groupInvites';
 import { Explore } from './components/explore/Explore';
 import { HashtagFeedModal } from './components/explore/HashtagFeedModal';
 import { UserProfileModal } from './components/explore/UserProfileModal';
+import { SeoHeadSync } from './components/common/SeoHeadSync';
 import { BottomNav } from './components/layout/BottomNav';
 import { DesktopChatDetails } from './components/layout/DesktopChatDetails';
 import { DesktopEmptyDashboard } from './components/layout/DesktopEmptyDashboard';
@@ -1009,6 +1010,7 @@ export default function App() {
     return (
       <MusicPlayerProvider>
         <AppProvider>
+          <SeoHeadSync />
           <PreviewGate />
         </AppProvider>
       </MusicPlayerProvider>
@@ -1019,6 +1021,7 @@ export default function App() {
     <ClerkProvider publishableKey={clerkKey}>
       <MusicPlayerProvider>
         <AppProvider>
+          <SeoHeadSync />
           <ClerkAuthenticatedGate />
         </AppProvider>
       </MusicPlayerProvider>

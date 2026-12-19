@@ -101,13 +101,15 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           'og-share.png',
           'push-sw.js',
+          'robots.txt',
+          'sitemap.xml',
         ],
         manifest: pwaManifest,
         workbox: {
           importScripts: ['/push-sw.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io/, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
