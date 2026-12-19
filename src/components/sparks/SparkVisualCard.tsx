@@ -591,7 +591,7 @@ export function SparkVisualCard({
                   }}
                   className="text-sm font-bold text-white hover:underline truncate"
                 >
-                  {author?.display_name || 'GupShup User'}
+                  {author?.display_name || 'Tashaan User'}
                 </button>
                 <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
                 {acceptedCollab && (
@@ -756,7 +756,7 @@ export function SparkVisualCard({
                   }}
                   className="text-sm font-bold text-white hover:underline truncate"
                 >
-                  {author?.display_name || 'GupShup User'}
+                  {author?.display_name || 'Tashaan User'}
                 </button>
                 <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
                 {acceptedCollab && (
@@ -976,7 +976,7 @@ export function SparkVisualCard({
                     }}
                     className="text-sm font-bold text-white hover:underline truncate"
                   >
-                    {author?.display_name || 'GupShup User'}
+                    {author?.display_name || 'Tashaan User'}
                   </button>
                   <VerificationBadge tier={getUserVerificationTier(author)} size="sm" />
                   {acceptedCollab && (

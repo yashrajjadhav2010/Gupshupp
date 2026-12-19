@@ -68,7 +68,7 @@ export function GroupInvitePreviewModal({
     e.preventDefault();
     const extracted = extractInviteCodeFromInput(codeInput);
     if (!extracted) {
-      setError('Paste a valid GupShup invite link or 6–24 character group code.');
+      setError('Paste a valid Tashaan invite link or 6–24 character group code.');
       return;
     }
     setLoading(true);

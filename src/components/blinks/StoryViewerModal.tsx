@@ -1363,7 +1363,7 @@ export function StoryViewerModal({
                             className="w-5 h-5 rounded-full object-cover shrink-0"
                           />
                           <span className="text-xs font-bold text-white truncate">
-                            {participant?.display_name || 'GupShup User'}
+                            {participant?.display_name || 'Tashaan User'}
                           </span>
                           <VerificationBadge
                             tier={getUserVerificationTier(participant)}

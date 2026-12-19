@@ -274,7 +274,7 @@ export function GameArenaModal({
     const timer = window.setTimeout(() => {
       const choice = chooseBotMove(game);
       if (!choice) return;
-      const botName = 'GupShup Bot';
+      const botName = 'Tashaan Bot';
       let nextGame: GameData | null = null;
 
       if (choice.type === 'xo') {
@@ -531,7 +531,7 @@ export function GameArenaModal({
                 : isMyTurn
                 ? 'Your Turn'
                 : game.turnUserId === BOT_PLAYER_ID
-                ? 'GupShup Bot is thinking...'
+                ? 'Tashaan Bot is thinking...'
                 : `Waiting for ${getPlayerDisplayName(game.turnUserId, usersById)}...`}
             </span>
           )}

@@ -332,7 +332,7 @@ export function OfficialAlertComposer({
         <Megaphone className="w-7 h-7 text-zinc-500 mx-auto" />
         <div className="text-sm font-bold text-white">Official Broadcast Access Required</div>
         <p className="text-xs text-zinc-400">
-          Only verified GupShup Official accounts or the platform owner admin can send platform-wide alerts.
+          Only verified Tashaan Official accounts or the platform owner admin can send platform-wide alerts.
         </p>
       </div>
     );
@@ -762,7 +762,7 @@ export function OfficialAlertComposer({
             <div className="min-w-0">
               <div className="text-xs font-bold text-white">Also Send Web Push Notification</div>
               <div className="text-[11px] text-zinc-400 truncate">
-                Notifies subscribed users even when GupShup is in the background
+                Notifies subscribed users even when Tashaan is in the background
               </div>
             </div>
           </div>
@@ -823,16 +823,16 @@ export function OfficialAlertComposer({
             <img
               src={
                 activeSender?.avatar_url ||
-                getUserAvatarFallback(activeSender?.handle || 'gupshup_official')
+                getUserAvatarFallback(activeSender?.handle || 'tashaan_official')
               }
-              alt={activeSender?.display_name || 'GupShup'}
+              alt={activeSender?.display_name || 'Tashaan'}
               referrerPolicy="no-referrer"
               className="w-11 h-11 rounded-full object-cover border border-emerald-400/35 shrink-0"
             />
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-white truncate flex items-center gap-1.5">
-                  <span className="truncate">{activeSender?.display_name || 'GupShup'}</span>
+                  <span className="truncate">{activeSender?.display_name || 'Tashaan'}</span>
                   <VerificationBadge tier="gupshup" size="xs" />
                 </span>
                 <span className="text-[11px] font-mono tabular-nums text-emerald-400 font-semibold shrink-0">

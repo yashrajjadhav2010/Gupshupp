@@ -15,13 +15,13 @@ const EASE_OUT_EXPO: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const EASE_IN_OUT_CUBIC: [number, number, number, number] = [0.65, 0, 0.35, 1];
 
 const WORDMARK_CHARS = [
-  { char: 'G', offsetX: -18 },
-  { char: 'u', offsetX: -12 },
-  { char: 'p', offsetX: -6 },
-  { char: 'S', offsetX: 0 },
-  { char: 'h', offsetX: 6 },
-  { char: 'u', offsetX: 12 },
-  { char: 'p', offsetX: 18 },
+  { char: 'T', offsetX: -16 },
+  { char: 'a', offsetX: -11 },
+  { char: 's', offsetX: -5 },
+  { char: 'h', offsetX: 0 },
+  { char: 'a', offsetX: 5 },
+  { char: 'a', offsetX: 11 },
+  { char: 'n', offsetX: 16 },
 ] as const;
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({
@@ -74,7 +74,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
           key="gupshup-splash"
           role="status"
           aria-live="polite"
-          aria-label="Loading GupShup"
+          aria-label="Loading Tashaan"
           onClick={handleEarlyDismiss}
           initial={{ opacity: 1 }}
           animate={{ opacity: 1 }}
@@ -153,7 +153,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
               {/* Masked Kinetic Typography Row */}
               <div className="relative overflow-hidden px-3 py-3">
                 <h1
-                  aria-label="GupShup."
+                  aria-label="Tashaan."
                   className="relative flex items-baseline justify-center whitespace-nowrap text-[50px] sm:text-[68px] md:text-[78px] font-extrabold tracking-[-0.045em] leading-none"
                 >
                   {WORDMARK_CHARS.map(({ char, offsetX }, idx) => {
@@ -256,7 +256,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
                   </span>
                 </h1>
 
-                {/* Specular Gloss Light Sweep gliding across GupShup. */}
+                {/* Specular Gloss Light Sweep gliding across Tashaan. */}
                 {!prefersReducedMotion && (
                   <motion.div
                     aria-hidden="true"

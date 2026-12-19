@@ -49,7 +49,7 @@ export async function registerPasskeyBiometric(
     publicKey: {
       challenge: randomChallenge() as BufferSource,
       rp: {
-        name: 'GupShup Vault',
+        name: 'Tashaan Vault',
         id: rpId,
       },
       user: {

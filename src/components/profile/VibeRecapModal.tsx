@@ -610,7 +610,7 @@ export function VibeRecapModal({ isOpen, onClose }: VibeRecapModalProps) {
       await createBlink({
         mediaType: 'image',
         imageUrl: encodeBlinkResharePayload(payload),
-        textContent: `My ${recap.periodLabel} GupShup Vibe Recap ✨`,
+        textContent: `My ${recap.periodLabel} Tashaan Vibe Recap ✨`,
         gradientStyle: gradientForTheme,
         fontStyle: 'bold',
         moodTag: '✨ Vibe Recap',
@@ -676,7 +676,7 @@ export function VibeRecapModal({ isOpen, onClose }: VibeRecapModalProps) {
       // Header kicker
       ctx.fillStyle = activeTheme.accentHex;
       ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(`GUPSHUP VIBE RECAP · ${recap.periodLabel.toUpperCase()}`, 88, 134);
+      ctx.fillText(`TASHAAN VIBE RECAP · ${recap.periodLabel.toUpperCase()}`, 88, 134);
 
       // Attempt safe avatar draw
       const loadAvatar = (): Promise<HTMLImageElement | null> =>
@@ -841,14 +841,14 @@ export function VibeRecapModal({ isOpen, onClose }: VibeRecapModalProps) {
       // Wordmark footer
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 54px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText('GupShup.', 88, 1812);
+      ctx.fillText('Tashaan.', 88, 1812);
 
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
       ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
       ctx.fillText('Real moments · Zero noise', 690, 1808);
 
       const link = document.createElement('a');
-      link.download = `gupshup-vibe-recap-${currentUser.handle}.png`;
+      link.download = `tashaan-vibe-recap-${currentUser.handle}.png`;
       link.href = canvas.toDataURL('image/png');
       link.click();
     } finally {
@@ -874,7 +874,7 @@ export function VibeRecapModal({ isOpen, onClose }: VibeRecapModalProps) {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Your GupShup Vibe Recap"
+        aria-label="Your Tashaan Vibe Recap"
         onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-lg bg-[#0d0f17] border border-white/15 rounded-t-3xl sm:rounded-3xl p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 max-h-[95dvh] overflow-y-auto shadow-2xl"
       >
@@ -884,7 +884,7 @@ export function VibeRecapModal({ isOpen, onClose }: VibeRecapModalProps) {
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-fuchsia-400 shrink-0" />
-            <h2 className="text-sm font-extrabold text-white truncate">GupShup Vibe Recap</h2>
+            <h2 className="text-sm font-extrabold text-white truncate">Tashaan Vibe Recap</h2>
             <span className="text-xs text-zinc-400 hidden sm:inline">· {recap.periodLabel}</span>
           </div>
 
@@ -1456,7 +1456,7 @@ export function VibeRecapModal({ isOpen, onClose }: VibeRecapModalProps) {
                   )}
 
                   <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-white/65">
-                    <span className="font-extrabold text-white tracking-tight">GupShup.</span>
+                    <span className="font-extrabold text-white tracking-tight">Tashaan.</span>
                     <span>
                       Top emoji {recap.topEmoji} · {recap.sparksCount} Sparks
                     </span>

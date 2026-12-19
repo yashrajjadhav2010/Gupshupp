@@ -761,7 +761,7 @@ export function AdminPanel({
         u.last_seen,
         u.created_at,
         tier === 'gupshup'
-          ? 'GupShup Official'
+          ? 'Tashaan Official'
           : tier === 'official'
           ? 'Official'
           : tier === 'verified'
@@ -785,7 +785,7 @@ export function AdminPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `gupshup-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `tashaan-users-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -799,7 +799,7 @@ export function AdminPanel({
     { id: 'all', label: 'All', count: overview.totalUsers },
     { id: 'online', label: 'Online', count: overview.onlineCount },
     { id: 'active24h', label: '24h Active', count: overview.active24hCount },
-    { id: 'gupshup', label: 'GupShup Official', count: overview.gupshupCount },
+    { id: 'gupshup', label: 'Tashaan Official', count: overview.gupshupCount },
     { id: 'official', label: 'Official', count: overview.officialCount },
     { id: 'verified', label: 'Verified', count: overview.verifiedCount },
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
@@ -887,7 +887,7 @@ export function AdminPanel({
               ? 'Verified'
               : option === 'official'
               ? 'Official'
-              : 'GupShup';
+              : 'Tashaan';
           return (
             <button
               key={option}
@@ -895,7 +895,7 @@ export function AdminPanel({
               onClick={() => handleSetVerificationTier(user.id, option)}
               title={
                 option === 'gupshup'
-                  ? 'GupShup Official — exclusive to first-party GupShup accounts'
+                  ? 'Tashaan Official — exclusive to first-party Tashaan accounts'
                   : undefined
               }
               className={`${
@@ -923,7 +923,7 @@ export function AdminPanel({
   return (
     <div
       role="region"
-      aria-label="GupShup Owner Admin Workspace"
+      aria-label="Tashaan Owner Admin Workspace"
       className="fixed inset-0 z-50 w-full h-[100dvh] bg-[#06070c] text-zinc-100 flex flex-col md:flex-row overflow-hidden"
     >
       {/* Desktop Left Navigation Rail */}
@@ -934,7 +934,7 @@ export function AdminPanel({
           </div>
           <div className="min-w-0">
             <div className="text-sm font-bold text-white tracking-tight truncate">
-              GupShup Admin
+              Tashaan Admin
             </div>
             <div className="text-[11px] text-zinc-400 truncate">Owner Workspace</div>
           </div>
@@ -947,7 +947,7 @@ export function AdminPanel({
             className="w-full min-h-[40px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-2 whitespace-nowrap transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            <span>Back to GupShup</span>
+            <span>Back to Tashaan</span>
           </button>
         </div>
 
@@ -1000,7 +1000,7 @@ export function AdminPanel({
               { id: 'online' as UserFilter, label: 'Online Now', count: overview.onlineCount },
               {
                 id: 'gupshup' as UserFilter,
-                label: 'GupShup Official',
+                label: 'Tashaan Official',
                 count: overview.gupshupCount,
               },
               { id: 'official' as UserFilter, label: 'Official Tier', count: overview.officialCount },
@@ -1056,14 +1056,14 @@ export function AdminPanel({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Back to GupShup"
+                aria-label="Back to Tashaan"
                 className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>App</span>
               </button>
               <div className="min-w-0">
-                <div className="text-sm font-bold text-white truncate">GupShup Admin</div>
+                <div className="text-sm font-bold text-white truncate">Tashaan Admin</div>
                 <div className="text-[11px] font-mono-num text-zinc-400 truncate">
                   {overview.totalUsers} accounts · {overview.onlineCount} online
                 </div>
@@ -1264,7 +1264,7 @@ export function AdminPanel({
                           barClass: 'bg-emerald-500',
                         },
                         {
-                          label: 'GupShup Official Accounts',
+                          label: 'Tashaan Official Accounts',
                           valueText: `${overview.gupshupCount} allotted`,
                           pct:
                             overview.totalUsers > 0
@@ -1424,7 +1424,7 @@ export function AdminPanel({
                     <div className="py-10 px-5 text-center space-y-1.5">
                       <div className="text-sm font-semibold text-white">No group channels yet</div>
                       <p className="text-xs text-zinc-400">
-                        Group chats created on Gupshup Circle appear here for Official Channel
+                        Group chats created on Tashaan appear here for Official Channel
                         allotment.
                       </p>
                     </div>
@@ -1508,7 +1508,7 @@ export function AdminPanel({
                                         ? 'None'
                                         : opt === 'official'
                                         ? 'Official'
-                                        : 'GupShup'}
+                                        : 'Tashaan'}
                                     </button>
                                   );
                                 })}
@@ -1620,7 +1620,7 @@ export function AdminPanel({
                         No matching group channels
                       </div>
                       <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                        Group chats created on Gupshup Circle appear here so you can grant Official
+                        Group chats created on Tashaan appear here so you can grant Official
                         Channel badges.
                       </p>
                       {query && (
@@ -1718,7 +1718,7 @@ export function AdminPanel({
                                         ? 'None'
                                         : opt === 'official'
                                         ? 'Official'
-                                        : 'GupShup'}
+                                        : 'Tashaan'}
                                     </button>
                                   );
                                 })}
@@ -1822,7 +1822,7 @@ export function AdminPanel({
                                         ? 'Verified'
                                         : option === 'official'
                                         ? 'Official'
-                                        : 'GupShup'}
+                                        : 'Tashaan'}
                                     </button>
                                   );
                                 }
@@ -2110,7 +2110,7 @@ export function AdminPanel({
                       {reportFilter === 'open' ? 'No open reports' : 'No matching reports'}
                     </div>
                     <p className="text-xs text-zinc-400">
-                      User, Spark, Blink, and message safety reports submitted across GupShup will appear here.
+                      User, Spark, Blink, and message safety reports submitted across Tashaan will appear here.
                     </p>
                   </div>
                 ) : (
@@ -2337,7 +2337,7 @@ export function AdminPanel({
                                 ? 'Verified'
                                 : t === 'official'
                                 ? 'Official Main'
-                                : 'GupShup Official'}
+                                : 'Tashaan Official'}
                             </span>
                           </button>
                         );
@@ -2345,7 +2345,7 @@ export function AdminPanel({
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    GupShup Official is reserved exclusively for accounts operated by the GupShup
+                    Tashaan Official is reserved exclusively for accounts operated by the Tashaan
                     team.
                   </p>
                 </div>

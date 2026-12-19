@@ -196,7 +196,7 @@ export function getTagReactionText(key: string): string {
   return key.startsWith('tag:') ? key.slice('tag:'.length) : key;
 }
 
-export function getDefaultAvatarConfig(seed = 'gupshup'): CustomAvatarConfig {
+export function getDefaultAvatarConfig(seed = 'tashaan'): CustomAvatarConfig {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;

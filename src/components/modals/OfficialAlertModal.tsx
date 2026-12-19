@@ -28,7 +28,7 @@ export function OfficialAlertModal({
         <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Megaphone className="w-4 h-4 text-emerald-400" />
-            <span>Official GupShup Alert Broadcast</span>
+            <span>Official Tashaan Alert Broadcast</span>
           </div>
           <button
             type="button"

@@ -1,4 +1,4 @@
-/* GupShup Web Push Service Worker Handler */
+/* Tashaan Web Push Service Worker Handler */
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -16,11 +16,11 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'GupShup',
+    title: 'Tashaan',
     body: 'You have a new update',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
-    tag: 'gupshup-notification',
+    tag: 'tashaan-notification',
     url: '/',
     chatId: '',
     tab: 'chats',
@@ -46,11 +46,11 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'GupShup', {
+    self.registration.showNotification(payload.title || 'Tashaan', {
       body: payload.body || '',
       icon: payload.icon || '/pwa-192x192.png',
       badge: payload.badge || '/pwa-192x192.png',
-      tag: payload.tag || 'gupshup-notification',
+      tag: payload.tag || 'tashaan-notification',
       renotify: true,
       requireInteraction: Boolean(payload.requireInteraction),
       data: {

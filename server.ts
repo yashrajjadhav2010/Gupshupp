@@ -59,11 +59,11 @@ async function startServer(): Promise<void> {
 
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`GupShup server listening on http://0.0.0.0:${port}`);
+    console.log(`Tashaan server listening on http://0.0.0.0:${port}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start GupShup server:', err);
+  console.error('Failed to start Tashaan server:', err);
   process.exit(1);
 });

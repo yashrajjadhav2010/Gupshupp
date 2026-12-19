@@ -48,15 +48,15 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
             <span>Back to Preview</span>
           </button>
         )}
-        {/* Centered GupShup emblem */}
+        {/* Centered Tashaan emblem */}
         <div className="flex flex-col items-center text-center mb-5 sm:mb-7">
           <img
             src="/pwa-192x192.png"
-            alt="GupShup"
+            alt="Tashaan"
             className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl shadow-lg shadow-fuchsia-600/30 mb-3.5 sm:mb-4 object-cover"
           />
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-            GupShup<span className="text-fuchsia-400">.</span>
+            Tashaan<span className="text-fuchsia-400">.</span>
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1.5 max-w-xs">
             Real-time social messenger, 24h Blinks, Sparks, and expressive chat rooms.
@@ -171,7 +171,7 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
             </span>
             <span className="inline-flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
-              GupShup Web
+              Tashaan Web
             </span>
           </div>
           <div className="flex items-center justify-center gap-3 text-[11px] text-zinc-400">

@@ -72,9 +72,9 @@ export function extractInviteCodeFromInput(rawInput: string): string {
   const direct = normalizeInviteCodeClient(trimmed);
   if (direct) return direct;
 
-  // Support full invite URL like https://gupshup.app/?join=abc12345
+  // Support full invite URL like https://tashaan.app/?join=abc12345
   try {
-    const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://gupshup.app/${trimmed.replace(/^\/+/, '')}`);
+    const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://tashaan.app/${trimmed.replace(/^\/+/, '')}`);
     const joinParam = parsed.searchParams.get('join');
     if (joinParam) {
       return normalizeInviteCodeClient(joinParam);

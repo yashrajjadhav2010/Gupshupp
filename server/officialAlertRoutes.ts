@@ -74,7 +74,9 @@ const VALID_CATEGORIES = new Set<ServerOfficialAlertCategory>([
 ]);
 const VALID_TABS = new Set<ServerOfficialAlertTab>(['chats', 'sparks', 'explore', 'profile']);
 
-const GUPSHUP_BADGE_MARKER = 'GupShup Official';
+const TASHAAN_BADGE_MARKER = 'Tashaan Official';
+const LEGACY_TASHAN_BADGE_MARKER = 'Tashan Official';
+const LEGACY_GUPSHUP_BADGE_MARKER = 'GupShup Official';
 const OFFICIAL_CHAT_KEY = '__official_channel__';
 const GUPSHUP_CHAT_VALUE = 'gupshup';
 const BROADCAST_CHAT_KEY = '__broadcast_mode__';
@@ -179,8 +181,8 @@ function normalizeRecord(raw: unknown): ServerOfficialAlertRecord | null {
   return {
     id,
     senderId,
-    senderHandle: typeof r.senderHandle === 'string' ? r.senderHandle.slice(0, 40) : 'gupshup',
-    senderName: typeof r.senderName === 'string' ? r.senderName.slice(0, 80) : 'GupShup',
+    senderHandle: typeof r.senderHandle === 'string' ? r.senderHandle.slice(0, 40) : 'tashaan',
+    senderName: typeof r.senderName === 'string' ? r.senderName.slice(0, 80) : 'Tashaan',
     senderAvatar: typeof r.senderAvatar === 'string' ? r.senderAvatar.slice(0, 400) : '',
     actorUserId: typeof r.actorUserId === 'string' ? r.actorUserId.slice(0, 120) : senderId,
     category,
@@ -404,7 +406,7 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
           PREVIEW_ALLOWED_ACTORS.has(actorUserId) || isOwnerAdminEmailServer(actorEmail);
         if (!previewAuthorized) {
           res.status(403).json({
-            error: 'Only GupShup Official accounts or the platform owner admin can send alerts.',
+            error: 'Only Tashaan Official accounts or the platform owner admin can send alerts.',
           });
           return;
         }
@@ -424,12 +426,12 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         const pushSentCount = sendPush
           ? await dispatchBatchedPush(previewRecipients, {
               category: 'social',
-              title: `${title} · GupShup`,
+              title: `${title} · Tashaan`,
               body: message.slice(0, 160),
-              maskedTitle: 'GupShup',
-              maskedBody: 'New official GupShup update',
+              maskedTitle: 'Tashaan',
+              maskedBody: 'New official Tashaan update',
               tab: 'chats',
-              tag: `gupshup-official-${alertId}`,
+              tag: `tashaan-official-${alertId}`,
             })
           : 0;
 
@@ -437,9 +439,9 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
           id: alertId,
           senderId: effectiveSenderId,
           senderHandle:
-            typeof body.senderHandle === 'string' ? body.senderHandle.slice(0, 40) : 'gupshup',
+            typeof body.senderHandle === 'string' ? body.senderHandle.slice(0, 40) : 'tashaan',
           senderName:
-            typeof body.senderName === 'string' ? body.senderName.slice(0, 80) : 'GupShup',
+            typeof body.senderName === 'string' ? body.senderName.slice(0, 80) : 'Tashaan',
           senderAvatar:
             typeof body.senderAvatar === 'string' ? body.senderAvatar.slice(0, 400) : '',
           actorUserId,
@@ -480,12 +482,15 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
       }
 
       const actorIsOfficial =
-        Array.isArray(actorRow.badges) && actorRow.badges.includes(GUPSHUP_BADGE_MARKER);
+        Array.isArray(actorRow.badges) &&
+        (actorRow.badges.includes(TASHAAN_BADGE_MARKER) ||
+          actorRow.badges.includes(LEGACY_TASHAN_BADGE_MARKER) ||
+          actorRow.badges.includes(LEGACY_GUPSHUP_BADGE_MARKER));
       const actorIsOwner = Boolean(actorRow.is_admin) || isOwnerAdminEmailServer(actorRow.email);
 
       if (!actorIsOfficial && !actorIsOwner) {
         res.status(403).json({
-          error: 'Only GupShup Official accounts or the platform owner admin can send official alerts.',
+          error: 'Only Tashaan Official accounts or the platform owner admin can send official alerts.',
         });
         return;
       }
@@ -702,10 +707,10 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
             category: 'social',
             title: `${title} · ${senderRow.display_name}`,
             body: message.slice(0, 160),
-            maskedTitle: 'GupShup',
-            maskedBody: 'New official GupShup update',
+            maskedTitle: 'Tashaan',
+            maskedBody: 'New official Tashaan update',
             tab: 'chats',
-            tag: `gupshup-official-${alertId}`,
+            tag: `tashaan-official-${alertId}`,
           })
         : 0;
 

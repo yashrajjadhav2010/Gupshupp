@@ -192,7 +192,7 @@ export function Sidebar({
             <img
               src={
                 currentUser?.avatar_url ||
-                getUserAvatarFallback(currentUser?.handle || 'gupshup')
+                getUserAvatarFallback(currentUser?.handle || 'tashaan')
               }
               alt="Profile"
               referrerPolicy="no-referrer"
@@ -331,7 +331,7 @@ export function Sidebar({
                 <Lock className="w-4 h-4 text-amber-300" />
               </div>
               <div>
-                <div className="text-xs font-bold text-amber-200">GupShup Locked Chats</div>
+                <div className="text-xs font-bold text-amber-200">Tashaan Locked Chats</div>
                 <div className="text-[11px] text-zinc-300">
                   {lockedChatsCount} hidden conversation{lockedChatsCount === 1 ? '' : 's'}
                 </div>

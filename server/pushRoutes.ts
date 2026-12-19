@@ -79,11 +79,11 @@ function getVapidConfig(): {
 
   const envPub = (process.env.VAPID_PUBLIC_KEY || '').trim();
   const envPriv = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const rawSubject = (process.env.VAPID_SUBJECT || 'mailto:support@gupshup.app').trim();
+  const rawSubject = (process.env.VAPID_SUBJECT || 'mailto:support@tashaan.app').trim();
   const subject =
     rawSubject.startsWith('mailto:') || rawSubject.startsWith('https://')
       ? rawSubject
-      : 'mailto:support@gupshup.app';
+      : 'mailto:support@tashaan.app';
 
   if (envPub && envPriv) {
     vapidKeysCache = {
@@ -279,7 +279,7 @@ export async function sendPushToUsers(
   await Promise.all(
     targets.map(async (sub) => {
       const masked = sub.prefs.maskNotifications && input.category !== 'test';
-      const title = (masked ? input.maskedTitle || 'GupShup' : input.title).slice(0, 80);
+      const title = (masked ? input.maskedTitle || 'Tashaan' : input.title).slice(0, 80);
       const body = (
         masked ? input.maskedBody || 'You have a new notification' : input.body
       ).slice(0, 180);
@@ -289,7 +289,7 @@ export async function sendPushToUsers(
         body,
         icon: input.icon || '/pwa-192x192.png',
         badge: '/pwa-192x192.png',
-        tag: (input.tag || `gupshup-${input.category}`).slice(0, 64),
+        tag: (input.tag || `tashaan-${input.category}`).slice(0, 64),
         url: buildSafeUrl(input.url, input.chatId, input.tab),
         chatId: input.chatId ? input.chatId.slice(0, 80) : undefined,
         tab: input.tab ? input.tab.slice(0, 32) : undefined,
@@ -465,11 +465,11 @@ export function attachPushRoutes(app: Express): void {
       }
       const result = await sendPushToUsers([userId], {
         category: 'test',
-        title: 'GupShup Push Active 🔔',
+        title: 'Tashaan Push Active 🔔',
         body: 'Background alerts are live for chats, voice calls, game turns & streaks.',
         url: '/?pushTab=chats',
         tab: 'chats',
-        tag: 'gupshup-test',
+        tag: 'tashaan-test',
       });
       res.json({ ok: true, ...result });
     } catch {

@@ -47,7 +47,7 @@ export function LockedChatsView({
         <div className="flex items-center justify-between pb-3.5 border-b border-white/10">
           <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
             <Lock className="w-4 h-4" />
-            <span>GupShup Locked Chats</span>
+            <span>Tashaan Locked Chats</span>
           </div>
           <div className="flex items-center gap-1.5">
             <button

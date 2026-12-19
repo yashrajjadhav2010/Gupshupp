@@ -334,7 +334,7 @@ async function fetchSafePreview(rawUrl: string): Promise<LinkPreviewPayload | nu
       redirect: 'manual',
       headers: {
         'User-Agent':
-          'Mozilla/5.0 (compatible; GupShupLinkPreview/1.0; +https://gupshup.app)',
+          'Mozilla/5.0 (compatible; TashaanLinkPreview/1.0; +https://tashaan.app)',
         Accept: 'text/html,application/xhtml+xml;q=0.9,image/*;q=0.5,*/*;q=0.2',
         'Accept-Language': 'en-US,en;q=0.9',
       },

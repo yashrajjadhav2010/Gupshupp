@@ -43,7 +43,7 @@ export function MessageRequestsInbox({ isOpen, onClose }: MessageRequestsInboxPr
           />
           <div className="min-w-0">
             <div className="text-sm font-bold text-white truncate flex items-center gap-1">
-              <span className="truncate">{sender?.display_name || 'GupShup User'}</span>
+              <span className="truncate">{sender?.display_name || 'Tashaan User'}</span>
               <VerificationBadge tier={getUserVerificationTier(sender)} size="xs" />
             </div>
             <div className="text-xs text-zinc-400 truncate">

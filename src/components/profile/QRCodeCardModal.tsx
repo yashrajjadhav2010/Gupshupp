@@ -71,7 +71,7 @@ export function QRCodeCardModal({ isOpen, user, onClose }: QRCodeCardModalProps)
     if (!qrDataUrl) return;
     const link = document.createElement('a');
     link.href = qrDataUrl;
-    link.download = `gupshup-${user.handle}-qr.png`;
+    link.download = `tashaan-${user.handle}-qr.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -134,7 +134,7 @@ export function QRCodeCardModal({ isOpen, user, onClose }: QRCodeCardModalProps)
           </div>
 
           <p className="text-[11px] text-zinc-400 leading-snug">
-            Scan with any camera to open <span className="text-zinc-200 font-semibold">@{user.handle}</span> on GupShup.
+            Scan with any camera to open <span className="text-zinc-200 font-semibold">@{user.handle}</span> on Tashaan.
           </p>
 
           <div className="flex items-center gap-2">

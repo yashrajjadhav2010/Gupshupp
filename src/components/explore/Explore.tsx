@@ -267,7 +267,7 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
           <div>
             <h1 className="text-2xl font-extrabold text-white tracking-tight">Explore</h1>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Search people, Sparks, #hashtags, locations &amp; trending audio across GupShup.
+              Search people, Sparks, #hashtags, locations &amp; trending audio across Tashaan.
             </p>
           </div>
 

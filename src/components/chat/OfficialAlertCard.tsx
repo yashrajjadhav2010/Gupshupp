@@ -288,7 +288,7 @@ export function OfficialAlertCard({
           <span className={cat.accentText}>{cat.label}</span>
           <span aria-hidden="true" className="text-zinc-500">·</span>
           <span className="inline-flex items-center gap-1 text-zinc-300">
-            <span>Official GupShup</span>
+            <span>Official Tashaan</span>
             <VerificationBadge tier="gupshup" size="xs" />
           </span>
         </div>

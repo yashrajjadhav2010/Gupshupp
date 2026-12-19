@@ -263,7 +263,7 @@ export function CallHistoryModal({
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white truncate flex items-center gap-1">
                         <span className="truncate">
-                          {peer?.display_name || 'GupShup User'}
+                          {peer?.display_name || 'Tashaan User'}
                         </span>
                         <VerificationBadge tier={getUserVerificationTier(peer)} size="xs" />
                       </div>

@@ -927,7 +927,7 @@ function ClerkAuthenticatedGate() {
     gateContent = (
       <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center gap-4">
         <div className="text-3xl font-extrabold tracking-[-0.04em] text-white">
-          GupShup<span className="text-fuchsia-400">.</span>
+          Tashaan<span className="text-fuchsia-400">.</span>
         </div>
         <Loader2 className="w-5 h-5 animate-spin text-fuchsia-400" />
       </div>
@@ -974,7 +974,7 @@ function ClerkAuthenticatedGate() {
     gateContent = (
       <div className="h-[100dvh] w-full bg-[#05030A] flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 animate-spin text-fuchsia-400" />
-        <p className="text-xs text-zinc-400">Syncing your GupShup workspace...</p>
+        <p className="text-xs text-zinc-400">Syncing your Tashaan workspace...</p>
       </div>
     );
   } else if (!currentUser.onboarding_completed) {

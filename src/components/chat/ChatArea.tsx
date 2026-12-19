@@ -58,6 +58,7 @@ import { ChannelThreadModal } from './ChannelThreadModal';
 import { CreateAmaBoxModal } from './CreateAmaBoxModal';
 import { CreateEventModal } from './CreateEventModal';
 import { CreatePollModal } from './CreatePollModal';
+import { ChatMediaLightbox } from './ChatMediaLightbox';
 import { DoodleModal } from './DoodleModal';
 import { EphemeralViewModal } from './EphemeralViewModal';
 import { ExpressiveDrawerTab, ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
@@ -229,6 +230,7 @@ export function ChatArea({
   const [reactionTarget, setReactionTarget] = useState<Message | null>(null);
   const [forwardTarget, setForwardTarget] = useState<Message | null>(null);
   const [ephemeralTarget, setEphemeralTarget] = useState<Message | null>(null);
+  const [mediaLightboxMsg, setMediaLightboxMsg] = useState<Message | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [reportToast, setReportToast] = useState('');
   const [threadPostId, setThreadPostId] = useState<string | null>(null);
@@ -239,11 +241,16 @@ export function ChatArea({
   >({});
   const [punchBoardMode, setPunchBoardMode] = useState(false);
 
-  // Drag & Drop photo upload
+  // Drag & Drop + Staged photo upload
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [stagedPhoto, setStagedPhoto] = useState<{ file: File; previewUrl: string } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+
+  // Scroll-to-latest FAB state
+  const [isScrolledUp, setIsScrolledUp] = useState(false);
+  const [unseenBelowCount, setUnseenBelowCount] = useState(0);
 
   // In-chat message search
   const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
@@ -266,6 +273,7 @@ export function ChatArea({
   const isPrependingRef = useRef<boolean>(false);
   const typingTimeoutRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -332,7 +340,22 @@ export function ChatArea({
     setSearchStarredOnly(false);
     setSearchMatchIndex(0);
     setThreadPostId(null);
+    setIsScrolledUp(false);
+    setUnseenBelowCount(0);
+    setMediaLightboxMsg(null);
+    setStagedPhoto((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
   }, [chat.id]);
+
+  // Auto-resize composer textarea cleanly
+  useEffect(() => {
+    const ta = composerTextareaRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(112, ta.scrollHeight)}px`;
+  }, [text]);
 
   // Jump straight to a starred/target message when opened from Settings → Starred Messages
   useEffect(() => {
@@ -364,6 +387,9 @@ export function ChatArea({
 
     if (isNewChat || (lastId && lastId !== prevLastMessageIdRef.current && (nearBottom || isMyNewMessage))) {
       messagesEndRef.current?.scrollIntoView({ behavior: isNewChat ? 'auto' : 'smooth' });
+      setUnseenBelowCount(0);
+    } else if (!isNewChat && lastId && lastId !== prevLastMessageIdRef.current && !isMyNewMessage) {
+      setUnseenBelowCount((c) => c + 1);
     }
 
     prevChatIdRef.current = chat.id;
@@ -394,10 +420,22 @@ export function ChatArea({
 
   const handleMessagesScroll = () => {
     const el = messagesContainerRef.current;
-    if (!el || !hasMore || loadingOlder) return;
-    if (el.scrollTop <= 72) {
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const scrolledAway = distFromBottom > 240;
+    setIsScrolledUp(scrolledAway);
+    if (!scrolledAway) {
+      setUnseenBelowCount(0);
+    }
+    if (hasMore && !loadingOlder && el.scrollTop <= 72) {
       triggerLoadOlder();
     }
+  };
+
+  const scrollToLatest = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    setUnseenBelowCount(0);
+    setIsScrolledUp(false);
   };
 
   const searchMatches = useMemo(() => {
@@ -580,9 +618,69 @@ export function ChatArea({
     }, 2500);
   };
 
+  const stagePhotoFile = (file: File) => {
+    setUploadError('');
+    setEditingMsg(null);
+    setStagedPhoto((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return {
+        file,
+        previewUrl: URL.createObjectURL(file),
+      };
+    });
+    window.setTimeout(() => composerTextareaRef.current?.focus(), 40);
+  };
+
+  const clearStagedPhoto = () => {
+    setStagedPhoto((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+  };
+
   const handleSendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = text.trim();
+
+    if (stagedPhoto) {
+      const photoToSend = stagedPhoto;
+      setUploadingImage(true);
+      setUploadError('');
+      try {
+        const url = await uploadImageToCloudinary(photoToSend.file);
+        const replyPreview = replyTo
+          ? {
+              id: replyTo.id,
+              senderId: replyTo.sender_id,
+              senderName:
+                usersById[replyTo.sender_id]?.display_name ||
+                (replyTo.sender_id === currentUser.id ? 'You' : 'User'),
+              text: replyTo.text || replyTo.type,
+              type: replyTo.type,
+            }
+          : null;
+        clearStagedPhoto();
+        setText('');
+        setReplyTo(null);
+        await sendMessage({
+          chatId: chat.id,
+          text: trimmed,
+          type: 'image',
+          mediaUrl: url,
+          replyTo: replyPreview,
+          isViewOnce: isViewOnceMode,
+        });
+        setIsViewOnceMode(false);
+      } catch (err) {
+        setUploadError(
+          err instanceof Error ? err.message : 'Photo upload failed. Please try again.'
+        );
+      } finally {
+        setUploadingImage(false);
+      }
+      return;
+    }
+
     if (!trimmed) return;
 
     if (editingMsg) {
@@ -621,28 +719,6 @@ export function ChatArea({
     setIsViewOnceMode(false);
   };
 
-  const handleUploadPhoto = async (file: File) => {
-    setUploadingImage(true);
-    setUploadError('');
-    try {
-      const url = await uploadImageToCloudinary(file);
-      await sendMessage({
-        chatId: chat.id,
-        text: '',
-        type: 'image',
-        mediaUrl: url,
-        isViewOnce: isViewOnceMode,
-      });
-      setIsViewOnceMode(false);
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : 'Photo upload failed. Please try again.'
-      );
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
   const handleJumpToMessage = (messageId: string) => {
     setHighlightedMsgId(messageId);
     const el = document.getElementById(`msg-${messageId}`);
@@ -670,7 +746,7 @@ export function ChatArea({
 
   return (
     <div
-      className={`relative flex-1 h-full flex flex-col overflow-hidden ${theme.bgClass}`}
+      className={`relative flex-1 min-w-0 h-full flex flex-col overflow-hidden ${theme.bgClass}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (canPostInMainFeed) setIsDraggingOver(true);
@@ -682,7 +758,7 @@ export function ChatArea({
         if (!canPostInMainFeed) return;
         const file = e.dataTransfer.files?.[0];
         if (file && file.type.startsWith('image/')) {
-          handleUploadPhoto(file);
+          stagePhotoFile(file);
         }
       }}
     >
@@ -693,13 +769,13 @@ export function ChatArea({
       {isDraggingOver && (
         <div className="absolute inset-0 z-40 bg-violet-950/75 backdrop-blur-md border-2 border-dashed border-fuchsia-400 flex flex-col items-center justify-center gap-2 text-white">
           <ImagePlus className="w-10 h-10 text-fuchsia-300" />
-          <p className="text-sm font-bold">Drop photo to upload to chat</p>
+          <p className="text-sm font-bold">Drop photo to preview &amp; send</p>
         </div>
       )}
 
       {/* Chat Header */}
-      <header className="relative z-10 px-2.5 sm:px-5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/90 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+      <header className="relative z-10 px-2 sm:px-5 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/90 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0">
           <button
             type="button"
             onClick={() => setActiveChatId(null)}
@@ -713,7 +789,8 @@ export function ChatArea({
             type="button"
             onClick={() => setSidebarCollapsed((s) => !s)}
             title="Toggle Sidebar (⌘\)"
-            className="hidden md:flex p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Toggle Sidebar"
+            className="hidden md:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
           >
             <PanelLeft className={`w-4 h-4 ${sidebarCollapsed ? 'text-fuchsia-400' : ''}`} />
           </button>
@@ -724,7 +801,7 @@ export function ChatArea({
               if (!chat.is_group && otherUser) onViewProfile(otherUser.id);
               else setShowChatDetails((s) => !s);
             }}
-            className="flex items-center gap-2.5 min-w-0 text-left py-0.5"
+            className="flex items-center gap-2.5 flex-1 min-w-0 text-left py-0.5"
           >
             <div className="relative shrink-0">
               <img
@@ -734,35 +811,42 @@ export function ChatArea({
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-white/15"
               />
               {isOnline && !isOfficialUpdates && (
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#08090f] animate-pulse" />
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] ring-2 ring-[#08090f]" />
               )}
             </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-white truncate flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <div className="text-[14.5px] sm:text-sm font-bold text-white truncate flex items-center gap-1">
                 <span className="truncate">{title}</span>
                 <VerificationBadge
                   tier={getChatVerificationTier(chat, usersById, currentUser.id)}
                   size="sm"
                 />
               </div>
-              <div className="text-[11px] truncate">
+              <div className="text-[11px] truncate flex items-center gap-1.5">
                 {isOfficialUpdates ? (
-                  <span className="text-emerald-300/90 font-medium">
-                    Official GupShup Updates
+                  <span className="text-emerald-300/90 font-medium truncate">
+                    Official Tashaan Updates
                   </span>
                 ) : typingIds.length > 0 ? (
-                  <span className="text-fuchsia-400 font-semibold">
+                  <span className="text-fuchsia-400 font-semibold truncate">
                     {typingIds.map((id) => usersById[id]?.display_name || 'Someone').join(', ')}{' '}
                     typing...
                   </span>
                 ) : chat.is_group ? (
-                  <span className="text-zinc-400">
+                  <span className="text-zinc-400 truncate">
                     {chat.participants.length} members · {theme.name}
                   </span>
                 ) : isOnline ? (
                   <span className="text-emerald-400 font-medium">Online</span>
                 ) : (
-                  <span className="text-zinc-400">{formatLastSeen(otherUser?.last_seen)}</span>
+                  <span className="text-zinc-400 truncate">{formatLastSeen(otherUser?.last_seen)}</span>
+                )}
+                {!isOfficialUpdates && disappearingSec > 0 && (
+                  <span className="sm:hidden inline-flex items-center gap-0.5 text-cyan-300/90 font-mono-num shrink-0">
+                    <span className="text-zinc-600">·</span>
+                    <Timer className="w-2.5 h-2.5" />
+                    <span>{formatDisappearingDuration(disappearingSec, true)}</span>
+                  </span>
                 )}
               </div>
             </div>
@@ -776,7 +860,7 @@ export function ChatArea({
               onClick={onOpenSettings}
               title={`Disappearing messages on (${formatDisappearingDuration(disappearingSec)})`}
               aria-label={`Disappearing messages: ${formatDisappearingDuration(disappearingSec)}`}
-              className="min-w-[36px] min-h-[36px] px-2 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/25 text-[11px] font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all"
+              className="hidden sm:flex min-w-[38px] min-h-[38px] px-2.5 rounded-xl bg-cyan-500/12 border border-cyan-400/30 text-cyan-200 hover:bg-cyan-500/20 text-[11px] font-bold font-mono-num items-center justify-center gap-1 active:scale-95 transition-all"
             >
               <Timer className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
               <span>{formatDisappearingDuration(disappearingSec, true)}</span>
@@ -792,7 +876,7 @@ export function ChatArea({
                   : 'View Daily Chat Streak'
               }
               aria-label="Daily Chat Streak"
-              className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all ${
+              className={`min-w-[38px] min-h-[38px] px-1.5 sm:px-2 rounded-xl text-xs font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all ${
                 streakStatus.count > 0
                   ? `bg-gradient-to-r ${streakStatus.tier.badgeBg} border ${streakStatus.tier.accentText}`
                   : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/10'
@@ -820,7 +904,7 @@ export function ChatArea({
                 disabled={Boolean(activeCall && activeCall.stage !== 'ended')}
                 title={`Voice call ${title}`}
                 aria-label={`Voice call ${title}`}
-                className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/15 disabled:opacity-40 active:scale-95 transition-all"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/15 disabled:opacity-40 active:scale-95 transition-all"
               >
                 <Phone className="w-4 h-4" />
               </button>
@@ -831,7 +915,8 @@ export function ChatArea({
               type="button"
               onClick={() => setPunchBoardMode((s) => !s)}
               title="Toggle Pinboard Grid"
-              className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
+              aria-label="Toggle Pinboard Grid"
+              className={`min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
                 punchBoardMode
                   ? 'bg-amber-400 text-zinc-950'
                   : 'text-zinc-300 hover:bg-white/10'
@@ -854,7 +939,7 @@ export function ChatArea({
                   : 'Start a Music Jam'
               }
               aria-label="Music Jam"
-              className={`min-w-[38px] min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all ${
+              className={`min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all ${
                 musicJam.hasActiveJam
                   ? 'bg-gradient-to-r from-violet-600/30 to-fuchsia-500/30 border border-fuchsia-400/40 text-fuchsia-200 shadow-sm shadow-fuchsia-600/20'
                   : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -870,17 +955,30 @@ export function ChatArea({
               onClick={() => setShowGamesModal(true)}
               title="Mini-Games"
               aria-label="Mini-Games"
-              className="hidden sm:flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+              className="hidden sm:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
             >
               <Gamepad2 className="w-4 h-4" />
             </button>
           )}
           <button
             type="button"
+            onClick={() => setInChatSearchOpen((s) => !s)}
+            title="Search in chat"
+            aria-label="Search in chat"
+            className={`hidden sm:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl active:scale-95 transition-all ${
+              inChatSearchOpen
+                ? 'bg-white/15 text-white'
+                : 'text-zinc-300 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => setShowChatDetails((s) => !s)}
             title="Chat Details"
             aria-label="Chat Details"
-            className={`flex min-w-[38px] min-h-[38px] items-center justify-center rounded-xl active:scale-95 transition-all ${
+            className={`flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl active:scale-95 transition-all ${
               showChatDetails
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -1089,200 +1187,229 @@ export function ChatArea({
       )}
 
       {/* Messages Viewport */}
-      <div
-        ref={messagesContainerRef}
-        onScroll={handleMessagesScroll}
-        className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-4"
-      >
-        {hasMore && (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              disabled={loadingOlder}
-              onClick={triggerLoadOlder}
-              className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
-            >
-              {loadingOlder && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{loadingOlder ? 'Loading older messages...' : 'Scroll or tap for older messages'}</span>
-            </button>
-          </div>
-        )}
-
-        {mainMessages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center py-16 space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center">
-              {isBroadcastMode ? (
-                <Megaphone className="w-6 h-6 text-emerald-400" />
-              ) : (
-                <Sparkles className="w-6 h-6 text-fuchsia-400" />
-              )}
+      <div className="relative z-10 flex-1 min-h-0 min-w-0 flex flex-col">
+        <div
+          ref={messagesContainerRef}
+          onScroll={handleMessagesScroll}
+          className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 space-y-3"
+        >
+          {hasMore && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                disabled={loadingOlder}
+                onClick={triggerLoadOlder}
+                className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-zinc-200 flex items-center gap-1.5"
+              >
+                {loadingOlder && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{loadingOlder ? 'Loading older messages...' : 'Scroll or tap for older messages'}</span>
+              </button>
             </div>
-            <p className="text-sm font-bold text-white">
-              {isBroadcastMode ? `${title} Broadcast` : `Say hello to ${title}`}
-            </p>
-            <p className="text-xs text-zinc-400 max-w-xs">
-              {isBroadcastMode
-                ? isChannelAdmin
-                  ? 'Post announcements, polls, photos, or music updates for your members.'
-                  : 'Channel updates from admins will appear here. You can react, vote in polls, and comment on posts.'
-                : 'Send a message, drop a GIF or iTunes song, draw a doodle, or challenge them to a mini-game.'}
-            </p>
-          </div>
-        ) : punchBoardMode ? (
-          <PunchBoardThreads
-            messages={mainMessages}
-            currentUserId={currentUser.id}
-            usersById={usersById}
-            onSelectMessage={(m) => setReactionTarget(m)}
-          />
-        ) : (
-          groupedByDate.map((group) => (
-            <div key={group.dateLabel} className="space-y-0.5">
-              <div className="flex justify-center my-3">
-                <span className="px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[11px] font-semibold text-zinc-400">
-                  {group.dateLabel}
-                </span>
-              </div>
+          )}
 
-              {group.items.map((msg, idx) => {
-                if (isDisappearingSystemMessage(msg)) {
-                  const actorId = msg.media_meta?.actorId || msg.sender_id;
-                  const actorName =
-                    actorId === currentUser.id
-                      ? 'You'
-                      : chat.nicknames?.[actorId] || usersById[actorId]?.display_name || 'Someone';
-                  const sec = Number(msg.media_meta?.disappearingSeconds || 0);
-                  const sysText =
-                    sec > 0
-                      ? `${actorName} turned on disappearing messages. New messages will disappear after ${formatDisappearingDuration(sec)}.`
-                      : `${actorName} turned off disappearing messages.`;
+          {mainMessages.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center py-16 px-4 space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-white/[0.07] border border-white/10 flex items-center justify-center">
+                {isBroadcastMode ? (
+                  <Megaphone className="w-6 h-6 text-emerald-400" />
+                ) : (
+                  <Sparkles className="w-6 h-6 text-fuchsia-400" />
+                )}
+              </div>
+              <p className="text-sm font-bold text-white">
+                {isBroadcastMode ? `${title} Broadcast` : `Say hello to ${title}`}
+              </p>
+              <p className="text-xs text-zinc-400 max-w-xs leading-relaxed">
+                {isBroadcastMode
+                  ? isChannelAdmin
+                    ? 'Post announcements, polls, photos, or music updates for your members.'
+                    : 'Channel updates from admins will appear here. You can react, vote in polls, and comment on posts.'
+                  : 'Send a message, drop a GIF or song, draw a doodle, or challenge them to a mini-game.'}
+              </p>
+            </div>
+          ) : punchBoardMode ? (
+            <PunchBoardThreads
+              messages={mainMessages}
+              currentUserId={currentUser.id}
+              usersById={usersById}
+              onSelectMessage={(m) => setReactionTarget(m)}
+            />
+          ) : (
+            groupedByDate.map((group) => (
+              <div key={group.dateLabel} className="space-y-0.5 min-w-0">
+                <div className="flex justify-center my-3">
+                  <span className="px-3 py-1 rounded-full bg-[#0d0f18]/80 backdrop-blur-md border border-white/[0.08] text-[11px] font-medium text-zinc-400">
+                    {group.dateLabel}
+                  </span>
+                </div>
+
+                {group.items.map((msg, idx) => {
+                  if (isDisappearingSystemMessage(msg)) {
+                    const actorId = msg.media_meta?.actorId || msg.sender_id;
+                    const actorName =
+                      actorId === currentUser.id
+                        ? 'You'
+                        : chat.nicknames?.[actorId] || usersById[actorId]?.display_name || 'Someone';
+                    const sec = Number(msg.media_meta?.disappearingSeconds || 0);
+                    const sysText =
+                      sec > 0
+                        ? `${actorName} turned on disappearing messages. New messages will disappear after ${formatDisappearingDuration(sec)}.`
+                        : `${actorName} turned off disappearing messages.`;
+
+                    return (
+                      <div key={msg.id} id={`msg-${msg.id}`} className="flex justify-center my-2.5 px-2">
+                        <button
+                          type="button"
+                          onClick={onOpenSettings}
+                          className="max-w-md px-3.5 py-2 rounded-xl bg-black/45 hover:bg-black/60 backdrop-blur-md border border-cyan-400/25 text-[11px] text-zinc-200 flex items-center gap-2 text-left transition-colors"
+                        >
+                          <Timer className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                          <span className="leading-snug">{sysText}</span>
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  const isMine = msg.sender_id === currentUser.id;
+                  const prevMsg = idx > 0 ? group.items[idx - 1] : null;
+                  const nextMsg = idx < group.items.length - 1 ? group.items[idx + 1] : null;
+                  const isGroupedWithPrev =
+                    Boolean(prevMsg) &&
+                    !isDisappearingSystemMessage(prevMsg) &&
+                    prevMsg!.sender_id === msg.sender_id &&
+                    new Date(msg.created_at).getTime() - new Date(prevMsg!.created_at).getTime() <
+                      3 * 60 * 1000;
+                  const isGroupedWithNext =
+                    Boolean(nextMsg) &&
+                    !isDisappearingSystemMessage(nextMsg) &&
+                    nextMsg!.sender_id === msg.sender_id &&
+                    new Date(nextMsg!.created_at).getTime() - new Date(msg.created_at).getTime() <
+                      3 * 60 * 1000;
+                  const sender = usersById[msg.sender_id];
+                  const senderDisplayName =
+                    chat.nicknames?.[msg.sender_id] || sender?.display_name || 'User';
 
                   return (
-                    <div key={msg.id} id={`msg-${msg.id}`} className="flex justify-center my-2.5 px-2">
-                      <button
-                        type="button"
-                        onClick={onOpenSettings}
-                        className="max-w-md px-3.5 py-2 rounded-xl bg-black/45 hover:bg-black/60 backdrop-blur-md border border-cyan-400/25 text-[11px] text-zinc-200 flex items-center gap-2 text-left transition-colors"
-                      >
-                        <Timer className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span className="leading-snug">{sysText}</span>
-                      </button>
-                    </div>
+                    <MessageBubble
+                      key={msg.id}
+                      message={msg}
+                      isMine={isMine}
+                      isGroup={chat.is_group}
+                      isGroupedWithPrev={isGroupedWithPrev}
+                      isGroupedWithNext={isGroupedWithNext}
+                      sender={sender}
+                      senderDisplayName={senderDisplayName}
+                      currentUserId={currentUser.id}
+                      theme={theme}
+                      usersById={usersById}
+                      isHighlighted={highlightedMsgId === msg.id}
+                      isStarred={isMessageStarred(msg.id)}
+                      searchHighlight={inChatSearchOpen ? inChatQuery : ''}
+                      isBroadcastChannel={isBroadcastMode}
+                      commentCount={(commentsByPostId[msg.id] || []).length}
+                      onReply={(m) => {
+                        if (!canPostInMainFeed) {
+                          setThreadPostId(m.id);
+                          return;
+                        }
+                        setEditingMsg(null);
+                        setReplyTo(m);
+                        window.setTimeout(() => composerTextareaRef.current?.focus(), 30);
+                      }}
+                      onToggleStar={(m) => void toggleStarMessage(m)}
+                      onOpenComments={(m) => setThreadPostId(m.id)}
+                      onOpenMedia={(m) => setMediaLightboxMsg(m)}
+                      onJumpToMessage={handleJumpToMessage}
+                      onOpenReactionWheel={(m) => setReactionTarget(m)}
+                      onQuickHeart={(m) => applyReactionWithFeedback(m, '❤️')}
+                      onToggleReaction={(m, emoji) => applyReactionWithFeedback(m, emoji)}
+                      onRevealHidden={(m) => revealHiddenMessage(m)}
+                      onOpenViewOnce={(m) => {
+                        setEphemeralTarget(m);
+                        if (m.sender_id !== currentUser.id) {
+                          markViewOnceViewed(m);
+                        }
+                      }}
+                      onVotePoll={(m, optId) => votePoll(m, optId)}
+                      onVoteOfficialPoll={(m, optIdx) => void voteOfficialAlertPoll(m, optIdx)}
+                      onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
+                      onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
+                      onOpenSpark={onOpenSpark}
+                      onOpenBlink={onOpenBlink}
+                      onOpenNote={onOpenNote}
+                      onNavigateTab={onNavigateTab}
+                      onViewProfile={onViewProfile}
+                      activeJamTrackVideoId={musicJam.jamSession?.currentTrack?.videoId}
+                      isJamActive={musicJam.hasActiveJam}
+                      isJamListening={musicJam.isListening}
+                      onJoinOrPlayJam={(track) => {
+                        if (
+                          musicJam.hasActiveJam &&
+                          musicJam.jamSession?.currentTrack?.videoId === track.videoId
+                        ) {
+                          void musicJam.joinJam();
+                        } else {
+                          void musicJam.playTrackNow(track);
+                        }
+                      }}
+                      onQueueJam={(track) => void musicJam.enqueueTrack(track)}
+                      onSubmitChatAma={(m, qText) => submitChatAmaQuestion(m, qText)}
+                      onAnswerChatAmaToBlink={(m, q) => {
+                        const box = parseChatAmaBox(m.media_meta);
+                        setAnswerChatAmaTarget({
+                          message: m,
+                          question: q,
+                          prompt: box?.prompt || 'Ask me anything',
+                        });
+                      }}
+                      activeReactionPulse={bubblePulses[msg.id] || null}
+                    />
                   );
-                }
+                })}
+              </div>
+            ))
+          )}
 
-                const isMine = msg.sender_id === currentUser.id;
-                const prevMsg = idx > 0 ? group.items[idx - 1] : null;
-                const isGroupedWithPrev =
-                  Boolean(prevMsg) &&
-                  !isDisappearingSystemMessage(prevMsg) &&
-                  prevMsg!.sender_id === msg.sender_id &&
-                  new Date(msg.created_at).getTime() - new Date(prevMsg!.created_at).getTime() <
-                    3 * 60 * 1000;
-                const sender = usersById[msg.sender_id];
-                const senderDisplayName =
-                  chat.nicknames?.[msg.sender_id] || sender?.display_name || 'User';
-
-                return (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    isMine={isMine}
-                    isGroup={chat.is_group}
-                    isGroupedWithPrev={isGroupedWithPrev}
-                    sender={sender}
-                    senderDisplayName={senderDisplayName}
-                    currentUserId={currentUser.id}
-                    theme={theme}
-                    usersById={usersById}
-                    isHighlighted={highlightedMsgId === msg.id}
-                    isStarred={isMessageStarred(msg.id)}
-                    searchHighlight={inChatSearchOpen ? inChatQuery : ''}
-                    isBroadcastChannel={isBroadcastMode}
-                    commentCount={(commentsByPostId[msg.id] || []).length}
-                    onReply={(m) => {
-                      if (!canPostInMainFeed) {
-                        setThreadPostId(m.id);
-                        return;
-                      }
-                      setEditingMsg(null);
-                      setReplyTo(m);
-                    }}
-                    onToggleStar={(m) => void toggleStarMessage(m)}
-                    onOpenComments={(m) => setThreadPostId(m.id)}
-                    onJumpToMessage={handleJumpToMessage}
-                    onOpenReactionWheel={(m) => setReactionTarget(m)}
-                    onQuickHeart={(m) => applyReactionWithFeedback(m, '❤️')}
-                    onToggleReaction={(m, emoji) => applyReactionWithFeedback(m, emoji)}
-                    onRevealHidden={(m) => revealHiddenMessage(m)}
-                    onOpenViewOnce={(m) => {
-                      setEphemeralTarget(m);
-                      if (m.sender_id !== currentUser.id) {
-                        markViewOnceViewed(m);
-                      }
-                    }}
-                    onVotePoll={(m, optId) => votePoll(m, optId)}
-                    onVoteOfficialPoll={(m, optIdx) => void voteOfficialAlertPoll(m, optIdx)}
-                    onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
-                    onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
-                    onOpenSpark={onOpenSpark}
-                    onOpenBlink={onOpenBlink}
-                    onOpenNote={onOpenNote}
-                    onNavigateTab={onNavigateTab}
-                    onViewProfile={onViewProfile}
-                    activeJamTrackVideoId={musicJam.jamSession?.currentTrack?.videoId}
-                    isJamActive={musicJam.hasActiveJam}
-                    isJamListening={musicJam.isListening}
-                    onJoinOrPlayJam={(track) => {
-                      if (
-                        musicJam.hasActiveJam &&
-                        musicJam.jamSession?.currentTrack?.videoId === track.videoId
-                      ) {
-                        void musicJam.joinJam();
-                      } else {
-                        void musicJam.playTrackNow(track);
-                      }
-                    }}
-                    onQueueJam={(track) => void musicJam.enqueueTrack(track)}
-                    onSubmitChatAma={(m, qText) => submitChatAmaQuestion(m, qText)}
-                    onAnswerChatAmaToBlink={(m, q) => {
-                      const box = parseChatAmaBox(m.media_meta);
-                      setAnswerChatAmaTarget({
-                        message: m,
-                        question: q,
-                        prompt: box?.prompt || 'Ask me anything',
-                      });
-                    }}
-                    activeReactionPulse={bubblePulses[msg.id] || null}
-                  />
-                );
-              })}
+          {/* Animated Typing Indicator Bubble */}
+          {typingIds.length > 0 && (
+            <div className="flex items-end gap-2 pt-1">
+              {usersById[typingIds[0]] && (
+                <img
+                  src={
+                    usersById[typingIds[0]].avatar_url ||
+                    getUserAvatarFallback(usersById[typingIds[0]].handle)
+                  }
+                  alt="Typing"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-full object-cover"
+                />
+              )}
+              <div className="px-3.5 py-2.5 rounded-[20px] rounded-bl-[6px] bg-[#151721]/90 border border-white/10 flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-bounce [animation-delay:-0.2s]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce [animation-delay:-0.1s]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-bounce" />
+              </div>
             </div>
-          ))
-        )}
+          )}
+          <div ref={messagesEndRef} />
+        </div>
 
-        {/* Animated Typing Indicator Bubble */}
-        {typingIds.length > 0 && (
-          <div className="flex items-end gap-2 pt-1">
-            {usersById[typingIds[0]] && (
-              <img
-                src={
-                  usersById[typingIds[0]].avatar_url ||
-                  getUserAvatarFallback(usersById[typingIds[0]].handle)
-                }
-                alt="Typing"
-                referrerPolicy="no-referrer"
-                className="w-6 h-6 rounded-full object-cover"
-              />
+        {/* Floating Scroll-to-Latest Button */}
+        {isScrolledUp && (
+          <button
+            type="button"
+            onClick={scrollToLatest}
+            aria-label="Scroll to latest messages"
+            className="absolute bottom-3 right-3 sm:right-5 z-20 min-h-[40px] px-3 rounded-full bg-[#141724]/92 hover:bg-[#1b1f30] backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl flex items-center gap-1.5 active:scale-95 transition-all"
+          >
+            {unseenBelowCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-fuchsia-600 text-white text-[10px] font-bold font-mono-num">
+                {unseenBelowCount} new
+              </span>
             )}
-            <div className="px-3.5 py-2.5 rounded-2xl bg-[#151721]/90 border border-white/10 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-bounce [animation-delay:-0.2s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce [animation-delay:-0.1s]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-bounce" />
-            </div>
-          </div>
+            <ChevronDown className="w-4 h-4 text-fuchsia-300" />
+          </button>
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Expressive Media Drawer (Emoji, Avatar Stickers, GIFs, Music, Games) */}
@@ -1348,11 +1475,11 @@ export function ChatArea({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-bold text-white truncate">
-                  {isOfficialUpdates ? 'Official GupShup Updates' : 'Announcement Mode — Admins Only'}
+                  {isOfficialUpdates ? 'Official Tashaan Updates' : 'Announcement Mode — Admins Only'}
                 </div>
                 <div className="text-[11px] text-zinc-400 truncate">
                   {isOfficialUpdates
-                    ? `Verified announcements from @${otherUser?.handle || 'gupshup'}. You can react or comment.`
+                    ? `Verified announcements from @${otherUser?.handle || 'tashaan'}. You can react or comment.`
                     : 'React to updates, vote in polls, or tap Comment on any post.'}
                 </div>
               </div>
@@ -1385,43 +1512,97 @@ export function ChatArea({
             </button>
           </div>
         )}
+        {/* Staged Photo Preview Strip */}
+        {stagedPhoto && (
+          <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-[#151721] border border-white/10">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={stagedPhoto.previewUrl}
+                alt="Photo preview"
+                className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">
+                  {stagedPhoto.file.name || 'Photo ready to send'}
+                </div>
+                <div className="text-[11px] text-zinc-400 truncate">
+                  Add an optional caption below or send now
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsViewOnceMode((s) => !s)}
+                aria-label="Toggle View Once"
+                className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold border flex items-center gap-1 transition-colors ${
+                  isViewOnceMode
+                    ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                    : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5" />
+                <span>1×</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearStagedPhoto}
+                aria-label="Remove photo"
+                className="min-w-[34px] min-h-[34px] rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Active Reply / Edit / Spoiler / View-Once Strip */}
         {(replyTo || editingMsg || isHiddenMode || isViewOnceMode) && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#151721] border border-white/10 text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              {editingMsg ? (
-                <span className="text-emerald-400 font-semibold truncate">
-                  Editing: {editingMsg.text}
-                </span>
-              ) : replyTo ? (
-                <span className="text-violet-300 truncate">
-                  Replying to{' '}
-                  <b>{usersById[replyTo.sender_id]?.display_name || 'User'}</b>:{' '}
-                  {replyTo.text || replyTo.type}
-                </span>
-              ) : null}
+            <div className="flex items-stretch gap-2 min-w-0 flex-1 overflow-hidden">
+              <span
+                className={`w-[3px] rounded-full shrink-0 ${
+                  editingMsg ? 'bg-emerald-400' : 'bg-fuchsia-400'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                {editingMsg ? (
+                  <span className="text-emerald-300 font-semibold truncate">
+                    Editing: {editingMsg.text}
+                  </span>
+                ) : replyTo ? (
+                  <span className="text-zinc-200 truncate">
+                    Replying to{' '}
+                    <span className="font-bold text-fuchsia-300">
+                      {usersById[replyTo.sender_id]?.display_name || 'User'}
+                    </span>
+                    <span className="text-zinc-400"> · {replyTo.text || replyTo.type}</span>
+                  </span>
+                ) : null}
 
-              {isHiddenMode && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-semibold">
-                  Spoiler {hiddenEmoji}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setHiddenEmoji((e) => (e === '👀' ? '🤫' : e === '🤫' ? '🔥' : '👀'))
-                    }
-                    className="underline ml-1"
-                  >
-                    change
-                  </button>
-                </span>
-              )}
+                {isHiddenMode && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-semibold">
+                    Spoiler {hiddenEmoji}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHiddenEmoji((e) => (e === '👀' ? '🤫' : e === '🤫' ? '🔥' : '👀'))
+                      }
+                      className="underline ml-1"
+                    >
+                      change
+                    </button>
+                  </span>
+                )}
 
-              {isViewOnceMode && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 font-semibold">
-                  <EyeOff className="w-3 h-3" />
-                  View-Once Active
-                </span>
-              )}
+                {isViewOnceMode && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 font-semibold">
+                    <EyeOff className="w-3 h-3" />
+                    View-Once Active
+                  </span>
+                )}
+              </div>
             </div>
 
             <button
@@ -1432,7 +1613,8 @@ export function ChatArea({
                 setIsHiddenMode(false);
                 setIsViewOnceMode(false);
               }}
-              className="text-zinc-400 hover:text-white"
+              aria-label="Cancel reply or mode"
+              className="text-zinc-400 hover:text-white shrink-0 p-1"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1441,7 +1623,7 @@ export function ChatArea({
 
         {/* Composer Tools Popover */}
         {showToolsMenu && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 sm:gap-2 sm:overflow-visible p-2 rounded-2xl bg-[#11121A] border border-white/10">
+          <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 sm:gap-2 p-2 rounded-2xl bg-[#11121A] border border-white/10">
             <button
               type="button"
               disabled={uploadingImage}
@@ -1449,7 +1631,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 fileInputRef.current?.click();
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap disabled:opacity-50"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap disabled:opacity-50"
             >
               {uploadingImage ? (
                 <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
@@ -1465,7 +1647,7 @@ export function ChatArea({
                 setDrawerTab('avatar');
                 setShowDrawer(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4 text-fuchsia-400" />
               <span>Avatar</span>
@@ -1477,7 +1659,7 @@ export function ChatArea({
                 setDrawerTab('music');
                 setShowDrawer(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Music2 className="w-4 h-4 text-rose-400" />
               <span>Music</span>
@@ -1489,7 +1671,7 @@ export function ChatArea({
                 setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
                 setShowJamPicker(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Radio className="w-4 h-4 text-fuchsia-400" />
               <span>Jam</span>
@@ -1500,7 +1682,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowPollModal(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <BarChart3 className="w-4 h-4 text-violet-400" />
               <span>Poll</span>
@@ -1511,7 +1693,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowEventModal(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <CalendarClock className="w-4 h-4 text-amber-400" />
               <span>Event</span>
@@ -1522,7 +1704,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowDoodleModal(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Palette className="w-4 h-4 text-fuchsia-400" />
               <span>Doodle</span>
@@ -1533,7 +1715,11 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsHiddenMode((s) => !s);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl active:scale-95 transition-all text-xs whitespace-nowrap ${
+                isHiddenMode
+                  ? 'bg-amber-500/20 border border-amber-400/40 text-amber-200'
+                  : 'hover:bg-white/5 text-zinc-200'
+              }`}
             >
               <span className="text-base leading-none">{hiddenEmoji}</span>
               <span>Spoiler</span>
@@ -1544,7 +1730,11 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsViewOnceMode((s) => !s);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl active:scale-95 transition-all text-xs whitespace-nowrap ${
+                isViewOnceMode
+                  ? 'bg-rose-500/20 border border-rose-400/40 text-rose-200'
+                  : 'hover:bg-white/5 text-zinc-200'
+              }`}
             >
               <EyeOff className="w-4 h-4 text-amber-400" />
               <span>View Once</span>
@@ -1555,7 +1745,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowScheduleModal(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Clock className="w-4 h-4 text-sky-400" />
               <span>Schedule</span>
@@ -1566,7 +1756,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowGamesModal(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <Gamepad2 className="w-4 h-4 text-emerald-400" />
               <span>Games</span>
@@ -1577,7 +1767,7 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowAmaBoxModal(true);
               }}
-              className="min-w-[68px] sm:min-w-0 shrink-0 min-h-[56px] flex flex-col items-center justify-center gap-1 px-2.5 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
             >
               <EyeOff className="w-4 h-4 text-rose-400" />
               <span>Anon Q&amp;A</span>
@@ -1600,37 +1790,33 @@ export function ChatArea({
             }}
           />
         ) : (
-          <form onSubmit={handleSendText} className="flex items-center gap-1.5 sm:gap-2">
+          <form onSubmit={handleSendText} className="flex items-end gap-1.5 sm:gap-2">
             <input
               ref={fileInputRef}
               type="file"
               accept="image/*"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleUploadPhoto(f);
+                if (f) stagePhotoFile(f);
                 e.target.value = '';
               }}
               className="hidden"
             />
 
-            {text.length === 0 ? (
-              <div key="idle-actions" className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {text.length === 0 && !stagedPhoto ? (
+              <div key="idle-actions" className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowToolsMenu((s) => !s)}
                   title="More Chat Tools"
                   aria-label="More Chat Tools"
-                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
+                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl active:scale-95 transition-all shrink-0 ${
                     showToolsMenu
                       ? 'bg-violet-600 text-white'
-                      : 'bg-[#151721] text-zinc-300 hover:text-white'
+                      : 'bg-[#151721] border border-white/[0.07] text-zinc-300 hover:text-white'
                   }`}
                 >
-                  {uploadingImage ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
-                  ) : (
-                    <Plus className="w-4 h-4" />
-                  )}
+                  <Plus className={`w-4 h-4 transition-transform ${showToolsMenu ? 'rotate-45' : ''}`} />
                 </button>
 
                 <button
@@ -1645,10 +1831,10 @@ export function ChatArea({
                   }}
                   title="Emoji, GIFs, Music & Games"
                   aria-label="Emoji, GIFs, Music & Games"
-                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
+                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl active:scale-95 transition-all shrink-0 ${
                     showDrawer
                       ? 'bg-fuchsia-600 text-white'
-                      : 'bg-[#151721] text-zinc-300 hover:text-white'
+                      : 'bg-[#151721] border border-white/[0.07] text-zinc-300 hover:text-white'
                   }`}
                 >
                   <Smile className="w-4 h-4" />
@@ -1658,24 +1844,24 @@ export function ChatArea({
 
             <div
               key="composer-bar"
-              className={`flex-1 min-w-0 flex items-center bg-[#151721] border border-white/10 focus-within:border-violet-500 transition-all duration-200 ${
-                text.length > 0 ? 'rounded-full gap-0.5 pl-1.5 pr-3.5' : 'rounded-2xl px-3.5'
+              className={`flex-1 min-w-0 flex items-end bg-[#151721] border border-white/10 focus-within:border-violet-500/80 transition-all duration-200 ${
+                text.length > 0 || stagedPhoto ? 'rounded-2xl gap-1 pl-1.5 pr-3' : 'rounded-2xl pl-3.5 pr-1.5'
               }`}
             >
-              {text.length > 0 ? (
-                <div key="inline-actions" className="flex items-center gap-0.5 shrink-0">
+              {text.length > 0 || stagedPhoto ? (
+                <div key="inline-actions" className="flex items-center gap-0.5 pb-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => setShowToolsMenu((s) => !s)}
                     title="More Chat Tools"
                     aria-label="More Chat Tools"
-                    className={`w-8 h-8 flex items-center justify-center rounded-full active:scale-95 transition-all shrink-0 ${
+                    className={`w-8 h-8 flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
                       showToolsMenu
                         ? 'bg-violet-600 text-white'
                         : 'text-zinc-300 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className={`w-4 h-4 transition-transform ${showToolsMenu ? 'rotate-45' : ''}`} />
                   </button>
                   <button
                     type="button"
@@ -1689,7 +1875,7 @@ export function ChatArea({
                     }}
                     title="Emoji, GIFs, Music & Games"
                     aria-label="Emoji, GIFs, Music & Games"
-                    className={`w-8 h-8 flex items-center justify-center rounded-full active:scale-95 transition-all shrink-0 ${
+                    className={`w-8 h-8 flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
                       showDrawer
                         ? 'bg-fuchsia-600 text-white'
                         : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -1700,31 +1886,56 @@ export function ChatArea({
                 </div>
               ) : null}
 
-              <input
+              <textarea
+                ref={composerTextareaRef}
                 key="composer-input"
-                type="text"
+                rows={1}
                 value={text}
                 onChange={(e) => handleInputChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSendText();
+                  }
+                }}
                 placeholder={
-                  editingMsg
+                  stagedPhoto
+                    ? 'Add a caption...'
+                    : editingMsg
                     ? 'Edit message...'
                     : isHiddenMode
                     ? 'Write a hidden spoiler message...'
                     : 'Message...'
                 }
-                className={`flex-1 min-w-0 bg-transparent py-2.5 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none ${
-                  text.length > 0 ? 'pl-1' : ''
-                }`}
+                className="flex-1 min-w-0 bg-transparent py-2.5 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none resize-none max-h-28 overflow-y-auto leading-snug"
               />
+
+              {text.length === 0 && !stagedPhoto && (
+                <button
+                  type="button"
+                  disabled={uploadingImage}
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Send photo"
+                  aria-label="Send photo"
+                  className="mb-1 w-8 h-8 flex items-center justify-center rounded-xl text-zinc-400 hover:text-pink-300 hover:bg-white/10 active:scale-95 transition-all shrink-0 disabled:opacity-50"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
-            {text.trim() ? (
+            {text.trim() || stagedPhoto ? (
               <button
                 type="submit"
+                disabled={uploadingImage}
                 aria-label="Send message"
-                className="min-w-[44px] min-h-[42px] px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all flex items-center justify-center shrink-0"
+                className="min-w-[44px] min-h-[42px] px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all flex items-center justify-center shrink-0 disabled:opacity-60"
               >
-                <Send className="w-4 h-4" />
+                {uploadingImage ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
               </button>
             ) : (
               <button
@@ -1732,7 +1943,7 @@ export function ChatArea({
                 onClick={() => setRecordingVoice(true)}
                 title="Record Voice Note"
                 aria-label="Record Voice Note"
-                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl bg-[#151721] text-zinc-300 hover:text-fuchsia-400 active:scale-95 transition-all shrink-0"
+                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl bg-[#151721] border border-white/[0.07] text-zinc-300 hover:text-fuchsia-400 active:scale-95 transition-all shrink-0"
               >
                 <Mic className="w-4 h-4" />
               </button>
@@ -1744,6 +1955,28 @@ export function ChatArea({
       </footer>
 
       {/* Modals & Overlays */}
+      <ChatMediaLightbox
+        message={mediaLightboxMsg}
+        senderName={
+          mediaLightboxMsg
+            ? mediaLightboxMsg.sender_id === currentUser.id
+              ? 'You'
+              : chat.nicknames?.[mediaLightboxMsg.sender_id] ||
+                usersById[mediaLightboxMsg.sender_id]?.display_name ||
+                'User'
+            : ''
+        }
+        onClose={() => setMediaLightboxMsg(null)}
+        onReply={(m) => {
+          if (!canPostInMainFeed) {
+            setThreadPostId(m.id);
+            return;
+          }
+          setEditingMsg(null);
+          setReplyTo(m);
+          window.setTimeout(() => composerTextareaRef.current?.focus(), 30);
+        }}
+      />
       <ReactionEffects bursts={reactionBursts} />
 
       <ReactionWheelOverlay

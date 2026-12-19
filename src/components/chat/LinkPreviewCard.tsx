@@ -19,8 +19,9 @@ function getLocalInviteCodeIfMatching(rawUrl: string): string | null {
     if (!joinParam) return null;
     const isSameOrigin =
       typeof window !== 'undefined' && parsed.origin === window.location.origin;
-    const isGupShupHost = parsed.hostname.toLowerCase().includes('gupshup');
-    if (!isSameOrigin && !isGupShupHost) return null;
+    const hostLower = parsed.hostname.toLowerCase();
+    const isAppHost = hostLower.includes('tashaan') || hostLower.includes('tashan') || hostLower.includes('gupshup');
+    if (!isSameOrigin && !isAppHost) return null;
     return extractInviteCodeFromInput(joinParam) || null;
   } catch {
     return null;

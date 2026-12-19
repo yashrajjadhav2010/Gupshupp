@@ -220,7 +220,7 @@ export function MusicMessageBubble({
             <span className="w-5 h-5 rounded-full bg-gradient-to-br from-pink-500 via-rose-500 to-purple-600 flex items-center justify-center shrink-0 shadow-sm">
               <Music2 className="w-3 h-3 text-white" />
             </span>
-            <span className="text-xs font-extrabold tracking-tight truncate">GupShup Music</span>
+            <span className="text-xs font-extrabold tracking-tight truncate">Tashaan Music</span>
           </div>
 
           {playingThis ? (

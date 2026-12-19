@@ -49,6 +49,7 @@ import {
   getUserVerificationTier,
   GUPSHUP_BADGE_MARKER,
   isElevatedVerificationTier,
+  LEGACY_GUPSHUP_BADGE_MARKER,
   OFFICIAL_BADGE_MARKER,
   VerificationBadge,
 } from '../common/VerificationBadge';
@@ -305,8 +306,8 @@ export function Profile({
             <button
               type="button"
               onClick={() => setShowVibeRecap(true)}
-              title="My GupShup Vibe Recap"
-              aria-label="My GupShup Vibe Recap"
+              title="My Tashaan Vibe Recap"
+              aria-label="My Tashaan Vibe Recap"
               className="min-w-[40px] min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-violet-600/25 to-fuchsia-600/25 hover:from-violet-600/35 hover:to-fuchsia-600/35 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-all"
             >
               <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
@@ -430,7 +431,11 @@ export function Profile({
 
                 {(() => {
                   const displayBadges = (currentUser.badges || []).filter(
-                    (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
+                    (b) =>
+                      b !== GUPSHUP_BADGE_MARKER &&
+                      b !== 'Tashan Official' &&
+                      b !== LEGACY_GUPSHUP_BADGE_MARKER &&
+                      b !== OFFICIAL_BADGE_MARKER
                   );
                   const levelInfo = getLevelProgress(userRewards.xp);
                   const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
@@ -588,7 +593,11 @@ export function Profile({
 
                 {(() => {
                   const displayBadges = (currentUser.badges || []).filter(
-                    (b) => b !== GUPSHUP_BADGE_MARKER && b !== OFFICIAL_BADGE_MARKER
+                    (b) =>
+                      b !== GUPSHUP_BADGE_MARKER &&
+                      b !== 'Tashan Official' &&
+                      b !== LEGACY_GUPSHUP_BADGE_MARKER &&
+                      b !== OFFICIAL_BADGE_MARKER
                   );
                   const levelInfo = getLevelProgress(userRewards.xp);
                   const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);

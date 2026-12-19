@@ -213,7 +213,7 @@ export function OnboardingFlow() {
             <div className="flex flex-col items-center gap-4 py-2">
               <div className="relative w-28 h-28 rounded-full overflow-hidden border-2 border-violet-500/60 bg-[#0c0e14]">
                 <img
-                  src={avatarUrl || getUserAvatarFallback(handle || 'gupshup')}
+                  src={avatarUrl || getUserAvatarFallback(handle || 'tashaan')}
                   alt="Avatar preview"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
@@ -242,7 +242,7 @@ export function OnboardingFlow() {
               rows={4}
               value={bio}
               onChange={(e) => setBio(e.target.value.slice(0, 160))}
-              placeholder="Always online for late night gupshup..."
+              placeholder="Always online for late night chats & vibes..."
               className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500 resize-none"
             />
             <div className="text-right text-xs text-zinc-500 font-mono-num">{bio.length}/160</div>
@@ -304,12 +304,12 @@ export function OnboardingFlow() {
         {/* Step 7: Discover & Follow real users */}
         {step === 7 && (
           <div className="space-y-4">
-            <h2 className="text-2xl font-bold text-white">Discover people on GupShup</h2>
+            <h2 className="text-2xl font-bold text-white">Discover people on Tashaan</h2>
             <p className="text-sm text-zinc-400">Follow real users to unlock direct chats and Blinks.</p>
             <div className="max-h-64 overflow-y-auto space-y-2.5 pr-1">
               {suggestedUsers.length === 0 ? (
                 <div className="rounded-2xl bg-[#0c0e14] border border-white/10 p-5 text-center text-sm text-zinc-400">
-                  You are one of the first members here! Invite friends to join GupShup.
+                  You are one of the first members here! Invite friends to join Tashaan.
                 </div>
               ) : (
                 suggestedUsers.map((u) => {
@@ -401,7 +401,7 @@ export function OnboardingFlow() {
               ) : (
                 <Sparkles className="w-4 h-4" />
               )}
-              <span>Enter GupShup</span>
+              <span>Enter Tashaan</span>
             </button>
           )}
         </div>

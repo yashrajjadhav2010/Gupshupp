@@ -193,7 +193,7 @@ export function LiveThemeBackground({
         ctx.fillStyle = 'rgba(2, 10, 5, 0.18)';
         ctx.fillRect(0, 0, width, height);
         ctx.font = '13px monospace';
-        const chars = '01GUPSHUPアイウエオカキクケコ';
+        const chars = '01TASHAANアイウエオカキクケコ';
         for (let colIdx = 0; colIdx < matrixDrops.length; colIdx++) {
           const yIdx = matrixDrops[colIdx];
           const xPos = colIdx * 18;

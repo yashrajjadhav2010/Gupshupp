@@ -1173,7 +1173,7 @@ export function CallProvider({
         const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? false;
         showBrowserNotification(
           'Incoming Voice Call',
-          `${payload.caller.display_name} is calling you on GupShup`,
+          `${payload.caller.display_name} is calling you on Tashaan`,
           masked
         );
       }
@@ -1625,7 +1625,7 @@ export function CallProvider({
         const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? false;
         showBrowserNotification(
           'Incoming Voice Call',
-          `${caller.display_name} is calling you on GupShup`,
+          `${caller.display_name} is calling you on Tashaan`,
           masked
         );
       })

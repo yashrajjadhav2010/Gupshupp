@@ -39,9 +39,9 @@
     stroke-width="6"
   />
 
-  <!-- Sculptural white G monogram inside the chat orb -->
+  <!-- Sculptural white T monogram inside the chat orb -->
   <path
-    d="M320 206 C304 186 281 174 256 174 C210 174 174 210 174 256 C174 277 181 296 192 310 L178 344 L214 330 C227 336 241 338 256 338 C302 338 338 302 338 258 L266 258"
+    d="M184 198 L328 198 M256 198 L256 332"
     fill="none"
     stroke="#ffffff"
     stroke-width="40"
@@ -49,7 +49,7 @@
     stroke-linejoin="round"
   />
 
-  <!-- Signature GupShup 4-point star glint -->
+  <!-- Signature Tashaan 4-point star glint -->
   <path
     d="M372 104 L381 139 L416 148 L381 157 L372 192 L363 157 L328 148 L363 139 Z"
     fill="url(#gsStar)"

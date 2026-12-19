@@ -118,8 +118,8 @@ export function GroupInviteAdminSection({ chat, compact = false }: GroupInviteAd
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: `Join ${chat.group_name || 'Group Chat'} on GupShup`,
-          text: `Tap to join ${chat.group_name || 'our group'} on GupShup.`,
+          title: `Join ${chat.group_name || 'Group Chat'} on Tashaan`,
+          text: `Tap to join ${chat.group_name || 'our group'} on Tashaan.`,
           url: inviteUrl,
         });
         return;

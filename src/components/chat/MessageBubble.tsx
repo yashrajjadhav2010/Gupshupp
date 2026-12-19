@@ -10,6 +10,7 @@ import {
   Flame,
   Heart,
   MessageSquare,
+  MoreHorizontal,
   Music2,
   Pause,
   Play,
@@ -65,6 +66,7 @@ interface MessageBubbleProps {
   isMine: boolean;
   isGroup: boolean;
   isGroupedWithPrev?: boolean;
+  isGroupedWithNext?: boolean;
   sender?: UserProfile;
   senderDisplayName: string;
   currentUserId: string;
@@ -78,6 +80,7 @@ interface MessageBubbleProps {
   onReply: (msg: Message) => void;
   onToggleStar?: (msg: Message) => void;
   onOpenComments?: (msg: Message) => void;
+  onOpenMedia?: (msg: Message) => void;
   onJumpToMessage: (messageId: string) => void;
   onOpenReactionWheel: (msg: Message) => void;
   onQuickHeart: (msg: Message) => void;
@@ -133,7 +136,8 @@ function getInternalInviteCodeFromUrl(href: string): string | null {
     if (!joinParam) return null;
     const sameOrigin =
       typeof window !== 'undefined' && parsed.origin === window.location.origin;
-    if (!sameOrigin && !parsed.hostname.toLowerCase().includes('gupshup')) return null;
+    const hostLower = parsed.hostname.toLowerCase();
+    if (!sameOrigin && !hostLower.includes('tashaan') && !hostLower.includes('tashan') && !hostLower.includes('gupshup')) return null;
     return extractInviteCodeFromInput(joinParam) || null;
   } catch {
     return null;
@@ -200,6 +204,10 @@ function VoiceBubble({
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [totalSec, setTotalSec] = useState(durationSec || 0);
+  const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
 
   const toggle = () => {
     const el = audioRef.current;
@@ -208,45 +216,143 @@ function VoiceBubble({
       el.pause();
       setPlaying(false);
     } else {
+      el.playbackRate = playbackRate;
       el.play().catch(() => {});
       setPlaying(true);
     }
   };
 
-  const bars = waveform && waveform.length > 0 ? waveform : [24, 52, 70, 40, 88, 60, 35, 76, 48, 66, 30, 54, 42, 68, 36];
-  const mins = Math.floor((durationSec || 0) / 60);
-  const secs = String((durationSec || 0) % 60).padStart(2, '0');
+  const cycleRate = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextRate: 1 | 1.5 | 2 = playbackRate === 1 ? 1.5 : playbackRate === 1.5 ? 2 : 1;
+    setPlaybackRate(nextRate);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = nextRate;
+    }
+  };
+
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const el = audioRef.current;
+    if (!el) return;
+    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : totalSec;
+    if (!dur || dur <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    el.currentTime = pct * dur;
+    setProgress(pct);
+    setCurrentTimeSec(Math.round(pct * dur));
+  };
+
+  const bars =
+    waveform && waveform.length > 0
+      ? waveform
+      : [26, 54, 72, 42, 88, 62, 36, 78, 50, 68, 32, 56, 44, 70, 38, 60, 48, 34];
+  const displayBars = bars.slice(0, 20);
+  const shownSec = playing || currentTimeSec > 0 ? currentTimeSec : Math.round(totalSec || durationSec || 0);
+  const mins = Math.floor(shownSec / 60);
+  const secs = String(shownSec % 60).padStart(2, '0');
 
   return (
-    <div className="flex items-center gap-3 min-w-[180px] sm:min-w-[200px] py-0.5">
+    <div className="flex items-center gap-2.5 min-w-[200px] max-w-full py-0.5">
       <audio
         ref={audioRef}
         src={url}
-        onEnded={() => setPlaying(false)}
+        onLoadedMetadata={(e) => {
+          const dur = e.currentTarget.duration;
+          if (Number.isFinite(dur) && dur > 0) setTotalSec(Math.round(dur));
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : totalSec;
+          if (dur > 0) {
+            setProgress(Math.min(1, el.currentTime / dur));
+            setCurrentTimeSec(Math.floor(el.currentTime));
+          }
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setProgress(0);
+          setCurrentTimeSec(0);
+        }}
         onPause={() => setPlaying(false)}
       />
       <button
         type="button"
-        onClick={toggle}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle();
+        }}
         aria-label={playing ? 'Pause voice note' : 'Play voice note'}
         className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform ${
-          isMine ? 'bg-white/20 text-white' : 'bg-violet-600 text-white'
+          isMine ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-violet-600 hover:bg-violet-500 text-white'
         }`}
       >
         {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
       </button>
-      <div className="flex-1 flex items-center gap-0.5 h-6">
-        {bars.slice(0, 18).map((val, idx) => (
-          <span
-            key={idx}
-            className={`w-1 rounded-full ${isMine ? 'bg-white/80' : 'bg-fuchsia-400/80'}`}
-            style={{ height: `${Math.max(20, val)}%` }}
-          />
-        ))}
+
+      <div className="flex-1 min-w-0 space-y-1">
+        <div
+          role="slider"
+          aria-label="Seek voice note"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress * 100)}
+          tabIndex={0}
+          onClick={handleSeek}
+          className="flex items-center gap-[3px] h-7 cursor-pointer"
+        >
+          {displayBars.map((val, idx) => {
+            const barRatio = (idx + 1) / displayBars.length;
+            const isPlayed = progress > 0 && barRatio <= progress + 0.02;
+            return (
+              <span
+                key={idx}
+                className={`flex-1 min-w-[2.5px] rounded-full transition-colors duration-100 ${
+                  isPlayed
+                    ? isMine
+                      ? 'bg-white'
+                      : 'bg-fuchsia-400'
+                    : isMine
+                    ? 'bg-white/40'
+                    : 'bg-white/20'
+                }`}
+                style={{ height: `${Math.max(22, Math.min(100, val))}%` }}
+              />
+            );
+          })}
+        </div>
+        <div className="flex items-center justify-between text-[10px] font-mono-num opacity-80">
+          <span>
+            {mins}:{secs}
+          </span>
+          {(playing || playbackRate !== 1) && (
+            <button
+              type="button"
+              onClick={cycleRate}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                isMine ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white/10 hover:bg-white/20 text-zinc-100'
+              }`}
+              title="Change playback speed"
+            >
+              {playbackRate}×
+            </button>
+          )}
+        </div>
       </div>
-      <span className="text-[10px] font-mono-num opacity-80 shrink-0">
-        {mins}:{secs}
-      </span>
+
+      {!playing && playbackRate === 1 && (
+        <button
+          type="button"
+          onClick={cycleRate}
+          className={`px-1.5 py-1 rounded-lg text-[10px] font-bold font-mono-num shrink-0 transition-colors ${
+            isMine ? 'bg-white/15 hover:bg-white/25 text-white/90' : 'bg-white/10 hover:bg-white/15 text-zinc-200'
+          }`}
+          title="Playback speed"
+        >
+          1×
+        </button>
+      )}
     </div>
   );
 }
@@ -256,6 +362,7 @@ export function MessageBubble({
   isMine,
   isGroup,
   isGroupedWithPrev = false,
+  isGroupedWithNext = false,
   sender,
   senderDisplayName,
   currentUserId,
@@ -269,6 +376,7 @@ export function MessageBubble({
   onReply,
   onToggleStar,
   onOpenComments,
+  onOpenMedia,
   onJumpToMessage,
   onOpenReactionWheel,
   onQuickHeart,
@@ -301,6 +409,7 @@ export function MessageBubble({
   const longPressTriggeredRef = useRef(false);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [heartPop, setHeartPop] = useState(false);
+  const [showMetaInline, setShowMetaInline] = useState(false);
   const longPressTimer = useRef<number | null>(null);
 
   const isRevealed = !message.is_hidden || message.revealed_by?.includes(currentUserId);
@@ -487,9 +596,9 @@ export function MessageBubble({
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchCancel}
       style={{ transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined }}
-      className={`chat-bubble-touch-guard select-none md:select-text relative group flex items-end gap-2 transition-all duration-150 ${
+      className={`chat-bubble-touch-guard select-none md:select-text relative group flex items-end gap-2 w-full min-w-0 transition-all duration-150 ${
         isMine ? 'justify-end' : 'justify-start'
-      } ${isGroupedWithPrev ? 'mt-0.5' : 'mt-2.5'} ${
+      } ${isGroupedWithPrev ? 'mt-0.5' : 'mt-3'} ${
         isHighlighted ? 'ring-2 ring-fuchsia-400/80 rounded-2xl p-1 bg-fuchsia-500/15' : ''
       }`}
     >
@@ -511,45 +620,55 @@ export function MessageBubble({
       )}
 
       {!isMine && isGroup && (
-        isGroupedWithPrev ? (
+        isGroupedWithNext ? (
           <div className="w-7 shrink-0" />
         ) : (
           <button
             type="button"
             onClick={() => sender && onViewProfile?.(sender.id)}
-            className="shrink-0 mb-1"
+            className="shrink-0 mb-0.5"
             aria-label={`View ${senderDisplayName}'s profile`}
           >
             <img
               src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'user')}
               alt={senderDisplayName}
               referrerPolicy="no-referrer"
-              className="w-7 h-7 rounded-full object-cover"
+              className="w-7 h-7 rounded-full object-cover ring-1 ring-white/15"
             />
           </button>
         )
       )}
 
-      <div className={`flex flex-col max-w-[85%] sm:max-w-[72%] ${isMine ? 'items-end' : 'items-start'}`}>
+      <div className={`flex flex-col min-w-0 max-w-[85%] sm:max-w-[72%] ${isMine ? 'items-end' : 'items-start'}`}>
         {!isMine && isGroup && !isGroupedWithPrev && (
           <button
             type="button"
             onClick={() => sender && onViewProfile?.(sender.id)}
-            className="text-[11px] font-semibold text-zinc-400 hover:text-fuchsia-300 ml-2 mb-0.5 text-left inline-flex items-center gap-1"
+            className="max-w-full text-[11px] font-semibold text-zinc-400 hover:text-fuchsia-300 ml-2.5 mb-0.5 text-left inline-flex items-center gap-1"
           >
-            <span>{senderDisplayName}</span>
+            <span className="truncate">{senderDisplayName}</span>
             <VerificationBadge tier={getUserVerificationTier(sender)} size="xs" />
           </button>
         )}
 
-        <div className="relative flex items-center gap-1.5">
+        <div className="relative flex items-center gap-1.5 max-w-full min-w-0">
           {/* Desktop hover quick actions on left for sent messages */}
           {isMine && !message.is_deleted && (
-            <div className="hidden md:flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="hidden md:flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
               <button
                 type="button"
                 onClick={() => onOpenReactionWheel(message)}
-                title="React / More"
+                title="More actions"
+                aria-label="More actions"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                <MoreHorizontal className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenReactionWheel(message)}
+                title="React"
+                aria-label="React"
                 className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
               >
                 <SmilePlus className="w-3.5 h-3.5" />
@@ -559,6 +678,7 @@ export function MessageBubble({
                   type="button"
                   onClick={() => onToggleStar(message)}
                   title={isStarred ? 'Unstar message' : 'Star message'}
+                  aria-label={isStarred ? 'Unstar message' : 'Star message'}
                   className={`p-1.5 rounded-full hover:bg-white/10 ${
                     isStarred ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-400'
                   }`}
@@ -574,6 +694,7 @@ export function MessageBubble({
                     : onReply(message)
                 }
                 title={isBroadcastChannel ? 'Comments' : 'Reply'}
+                aria-label={isBroadcastChannel ? 'Comments' : 'Reply'}
                 className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
               >
                 {isBroadcastChannel ? (
@@ -588,6 +709,11 @@ export function MessageBubble({
           {/* Message Content Bubble */}
           <div
             data-bubble-box="true"
+            onClick={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('input, textarea, button, a')) return;
+              if (isGroupedWithNext) setShowMetaInline((s) => !s);
+            }}
             onDoubleClick={(e) => {
               const target = e.target as HTMLElement | null;
               if (target?.closest('input, textarea, button, a')) return;
@@ -595,16 +721,40 @@ export function MessageBubble({
               window.getSelection()?.removeAllRanges();
               triggerQuickHeart();
             }}
-            className={`chat-bubble-touch-guard relative text-sm leading-relaxed break-words select-none md:select-text transition-shadow duration-300 ${
+            className={`chat-bubble-touch-guard relative min-w-0 max-w-full overflow-hidden text-[14.5px] sm:text-sm leading-relaxed break-words [overflow-wrap:anywhere] select-none md:select-text transition-shadow duration-300 ${
               isStandaloneMusicCard || isStandaloneRichCard
                 ? 'rounded-[1.75rem] p-0 bg-transparent shadow-none'
                 : message.is_deleted
-                ? 'rounded-2xl px-3.5 py-2.5 shadow-sm bg-white/[0.04] border border-white/10 text-zinc-500 italic'
+                ? 'rounded-[20px] px-3.5 py-2 shadow-sm bg-white/[0.04] border border-white/10 text-zinc-500 italic'
                 : message.type === 'sticker'
                 ? 'rounded-2xl bg-transparent shadow-none p-0'
-                : isMine
-                ? `rounded-2xl px-3.5 py-2.5 shadow-sm ${theme.sentBubbleClass}`
-                : `rounded-2xl px-3.5 py-2.5 shadow-sm ${theme.receivedBubbleClass}`
+                : (() => {
+                    const radiusClass = isMine
+                      ? isGroupedWithPrev && isGroupedWithNext
+                        ? 'rounded-[20px] rounded-r-[6px]'
+                        : isGroupedWithPrev
+                        ? 'rounded-[20px] rounded-tr-[6px]'
+                        : isGroupedWithNext
+                        ? 'rounded-[20px] rounded-br-[6px]'
+                        : 'rounded-[20px] rounded-br-[6px]'
+                      : isGroupedWithPrev && isGroupedWithNext
+                      ? 'rounded-[20px] rounded-l-[6px]'
+                      : isGroupedWithPrev
+                      ? 'rounded-[20px] rounded-tl-[6px]'
+                      : isGroupedWithNext
+                      ? 'rounded-[20px] rounded-bl-[6px]'
+                      : 'rounded-[20px] rounded-bl-[6px]';
+                    const padClass =
+                      (message.type === 'image' || message.type === 'doodle' || message.type === 'gif') &&
+                      !message.text &&
+                      !message.reply_to_preview &&
+                      !isPendingScheduled
+                        ? 'p-1.5'
+                        : 'px-3.5 py-2';
+                    return `${radiusClass} ${padClass} shadow-sm ${
+                      isMine ? theme.sentBubbleClass : theme.receivedBubbleClass
+                    }`;
+                  })()
             } ${
               isPendingScheduled ? 'opacity-90 border border-dashed border-sky-300/60' : ''
             } ${reactionBubbleClass} ${pulseKickClass}`}
@@ -616,7 +766,7 @@ export function MessageBubble({
                 <Heart className="w-8 h-8 fill-rose-500 text-rose-500 drop-shadow-[0_4px_14px_rgba(244,63,94,0.85)] animate-reaction-pop-ring" />
               </div>
             )}
-            <div className="relative z-10">
+            <div className="relative z-10 min-w-0 max-w-full">
             {isPendingScheduled && !message.is_deleted && (
               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200/95 mb-1">
                 <Clock className="w-3 h-3 shrink-0" />
@@ -628,14 +778,17 @@ export function MessageBubble({
               <button
                 type="button"
                 onClick={() => onJumpToMessage(message.reply_to_preview!.id)}
-                className="w-full text-left mb-2 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/10 text-xs block hover:bg-black/35 transition-colors"
+                className="w-full max-w-full min-w-0 overflow-hidden text-left mb-2 px-2.5 py-1.5 rounded-xl bg-black/25 border border-white/10 text-xs flex items-stretch gap-2 hover:bg-black/35 transition-colors"
               >
-                <div className="font-bold opacity-90 truncate">
-                  {message.reply_to_preview.senderName}
-                </div>
-                <div className="opacity-75 truncate">
-                  {message.reply_to_preview.text || message.reply_to_preview.type}
-                </div>
+                <span className="w-[3px] rounded-full bg-fuchsia-400/85 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 overflow-hidden">
+                  <span className="font-bold opacity-95 truncate block">
+                    {message.reply_to_preview.senderName}
+                  </span>
+                  <span className="opacity-75 line-clamp-2 break-words [overflow-wrap:anywhere] block">
+                    {message.reply_to_preview.text || message.reply_to_preview.type}
+                  </span>
+                </span>
               </button>
             )}
 
@@ -702,13 +855,27 @@ export function MessageBubble({
               />
             ) : (message.type === 'image' || message.type === 'doodle') && message.media_url ? (
               <div className="space-y-1.5">
-                <img
-                  src={message.media_url}
-                  alt={message.type === 'doodle' ? 'Hand-drawn doodle' : 'Chat photo'}
-                  referrerPolicy="no-referrer"
-                  className="max-h-72 rounded-xl object-cover"
-                />
-                {message.text && <p>{message.text}</p>}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenMedia?.(message);
+                  }}
+                  aria-label={message.type === 'doodle' ? 'View full doodle' : 'View full photo'}
+                  className="block rounded-2xl overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-400"
+                >
+                  <img
+                    src={message.media_url}
+                    alt={message.type === 'doodle' ? 'Hand-drawn doodle' : 'Chat photo'}
+                    referrerPolicy="no-referrer"
+                    className="max-h-72 rounded-2xl object-cover hover:brightness-105 transition-all cursor-zoom-in"
+                  />
+                </button>
+                {message.text && (
+                  <p className="px-2 pb-1 text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                    {message.text}
+                  </p>
+                )}
               </div>
             ) : (message.type === 'gif' || message.type === 'sticker') && message.media_url ? (
               <div className="space-y-1">
@@ -722,13 +889,17 @@ export function MessageBubble({
                       : 'max-h-60 rounded-xl object-cover'
                   }`}
                 />
-                {message.text && <p className="text-xs pt-1">{message.text}</p>}
+                {message.text && (
+                  <p className="text-xs pt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                    {message.text}
+                  </p>
+                )}
               </div>
             ) : message.type === 'spark_share' ? (
               <button
                 type="button"
                 onClick={() => message.media_meta?.sparkId && onOpenSpark?.(message.media_meta.sparkId)}
-                className="text-left space-y-2 min-w-[200px]"
+                className="w-full max-w-full min-w-0 text-left space-y-2"
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-85">
                   <Flame className="w-3.5 h-3.5 text-amber-300" />
@@ -904,7 +1075,11 @@ export function MessageBubble({
                       </button>
                     )}
 
-                    <p className={isSingleQuickEmoji ? 'text-2xl leading-tight' : ''}>
+                    <p
+                      className={`${
+                        isSingleQuickEmoji ? 'text-2xl leading-tight' : ''
+                      } whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
+                    >
                       {message.text}
                     </p>
                   </div>
@@ -1000,7 +1175,7 @@ export function MessageBubble({
                   <button
                     type="button"
                     onClick={handleOpenMentionSource}
-                    className="w-full min-w-[215px] max-w-[285px] text-left space-y-2 group/mention"
+                    className="w-full max-w-[285px] min-w-0 text-left space-y-2 group/mention"
                   >
                     <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-90">
                       <AtSign className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
@@ -1138,7 +1313,7 @@ export function MessageBubble({
                 );
               })()
             ) : (
-              <div>
+              <div className="min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                 <span>
                   <HighlightedMessageText text={message.text} query={searchHighlight} />
                 </span>
@@ -1157,11 +1332,12 @@ export function MessageBubble({
 
           {/* Desktop hover quick actions on right for received messages */}
           {!isMine && !message.is_deleted && (
-            <div className="hidden md:flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="hidden md:flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
               <button
                 type="button"
                 onClick={() => onQuickHeart(message)}
                 title="Quick Heart"
+                aria-label="Quick Heart"
                 className="p-1.5 rounded-full text-zinc-400 hover:text-rose-400 hover:bg-white/10"
               >
                 <Heart className="w-3.5 h-3.5" />
@@ -1169,7 +1345,8 @@ export function MessageBubble({
               <button
                 type="button"
                 onClick={() => onOpenReactionWheel(message)}
-                title="React / More"
+                title="React"
+                aria-label="React"
                 className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
               >
                 <SmilePlus className="w-3.5 h-3.5" />
@@ -1179,6 +1356,7 @@ export function MessageBubble({
                   type="button"
                   onClick={() => onToggleStar(message)}
                   title={isStarred ? 'Unstar message' : 'Star message'}
+                  aria-label={isStarred ? 'Unstar message' : 'Star message'}
                   className={`p-1.5 rounded-full hover:bg-white/10 ${
                     isStarred ? 'text-amber-400' : 'text-zinc-400 hover:text-amber-400'
                   }`}
@@ -1194,6 +1372,7 @@ export function MessageBubble({
                     : onReply(message)
                 }
                 title={isBroadcastChannel ? 'Comments' : 'Reply'}
+                aria-label={isBroadcastChannel ? 'Comments' : 'Reply'}
                 className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
               >
                 {isBroadcastChannel ? (
@@ -1201,6 +1380,15 @@ export function MessageBubble({
                 ) : (
                   <Reply className="w-3.5 h-3.5" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenReactionWheel(message)}
+                title="More actions"
+                aria-label="More actions"
+                className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                <MoreHorizontal className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
@@ -1294,62 +1482,75 @@ export function MessageBubble({
           </button>
         )}
 
-        {/* Timestamp & Read Receipts */}
-        <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-500 font-mono-num">
-          {(() => {
-            const expAt = !message.is_deleted ? getMessageDisappearingExpiresAt(message) : null;
-            if (!expAt) return null;
-            const rem = formatDisappearingRemaining(expAt);
-            return (
-              <span
-                title={`Disappears in ${rem}`}
-                className="inline-flex items-center gap-0.5 text-cyan-400/90 shrink-0"
-              >
-                <Timer className="w-2.5 h-2.5" />
-                <span>{rem}</span>
-              </span>
-            );
-          })()}
-          {isStarred && !message.is_deleted && (
-            <Star
-              className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0"
-              aria-label="Starred message"
-            />
-          )}
-          <span>
-            {isOfflinePending
-              ? `${timeLabel} · Queued`
-              : isPendingScheduled
-              ? `Sends ${scheduledLabel}`
-              : timeLabel}
-          </span>
-          {isMine && !message.is_deleted && (
-            <span className="inline-flex items-center gap-0.5">
-              {isOfflinePending ? (
-                <Clock
-                  className="w-3 h-3 text-amber-400 inline"
-                  aria-label="Waiting for network"
+        {/* Timestamp & Read Receipts (shown at cluster end, or when pinned/timed/pending/tapped) */}
+        {(() => {
+          const expAt = !message.is_deleted ? getMessageDisappearingExpiresAt(message) : null;
+          const shouldShowFooter =
+            !isGroupedWithNext ||
+            showMetaInline ||
+            isStarred ||
+            Boolean(expAt) ||
+            isOfflinePending ||
+            isPendingScheduled ||
+            reactionEntries.length > 0;
+          if (!shouldShowFooter) return null;
+
+          return (
+            <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-400/90 font-mono-num">
+              {expAt && (() => {
+                const rem = formatDisappearingRemaining(expAt);
+                return (
+                  <span
+                    title={`Disappears in ${rem}`}
+                    className="inline-flex items-center gap-0.5 text-cyan-400/90 shrink-0"
+                  >
+                    <Timer className="w-2.5 h-2.5" />
+                    <span>{rem}</span>
+                  </span>
+                );
+              })()}
+              {isStarred && !message.is_deleted && (
+                <Star
+                  className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0"
+                  aria-label="Starred message"
                 />
-              ) : isPendingScheduled ? (
-                <Clock className="w-3 h-3 text-sky-400 inline" />
-              ) : message.is_read ? (
-                <>
-                  <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
-                  {message.type === 'music' && (
-                    <span className="text-[10px] text-fuchsia-400 font-sans font-semibold">Seen</span>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
-                  {message.type === 'music' && (
-                    <span className="text-[10px] text-zinc-500 font-sans">Sent</span>
-                  )}
-                </>
               )}
-            </span>
-          )}
-        </div>
+              <span>
+                {isOfflinePending
+                  ? `${timeLabel} · Queued`
+                  : isPendingScheduled
+                  ? `Sends ${scheduledLabel}`
+                  : timeLabel}
+              </span>
+              {isMine && !message.is_deleted && (
+                <span className="inline-flex items-center gap-0.5">
+                  {isOfflinePending ? (
+                    <Clock
+                      className="w-3 h-3 text-amber-400 inline"
+                      aria-label="Waiting for network"
+                    />
+                  ) : isPendingScheduled ? (
+                    <Clock className="w-3 h-3 text-sky-400 inline" />
+                  ) : message.is_read ? (
+                    <>
+                      <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
+                      {message.type === 'music' && (
+                        <span className="text-[10px] text-fuchsia-400 font-sans font-semibold">Seen</span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
+                      {message.type === 'music' && (
+                        <span className="text-[10px] text-zinc-500 font-sans">Sent</span>
+                      )}
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

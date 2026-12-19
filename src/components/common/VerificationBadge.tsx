@@ -4,7 +4,8 @@ import { Chat, UserProfile } from '../../types';
 
 export type VerificationTier = 'none' | 'verified' | 'official' | 'gupshup';
 
-export const GUPSHUP_BADGE_MARKER = 'GupShup Official';
+export const GUPSHUP_BADGE_MARKER = 'Tashaan Official';
+export const LEGACY_GUPSHUP_BADGE_MARKER = 'GupShup Official';
 export const OFFICIAL_BADGE_MARKER = 'Official Channel';
 export const OFFICIAL_CHAT_KEY = '__official_channel__';
 export const GUPSHUP_CHAT_VALUE = 'gupshup';
@@ -70,7 +71,12 @@ export function getUserVerificationTier(
   user?: { is_verified?: boolean; badges?: string[] } | null
 ): VerificationTier {
   if (!user) return 'none';
-  if (Array.isArray(user.badges) && user.badges.includes(GUPSHUP_BADGE_MARKER)) {
+  if (
+    Array.isArray(user.badges) &&
+    (user.badges.includes(GUPSHUP_BADGE_MARKER) ||
+      user.badges.includes('Tashan Official') ||
+      user.badges.includes(LEGACY_GUPSHUP_BADGE_MARKER))
+  ) {
     return 'gupshup';
   }
   if (Array.isArray(user.badges) && user.badges.includes(OFFICIAL_BADGE_MARKER)) {
@@ -127,8 +133,8 @@ export function VerificationBadge({
   if (tier === 'gupshup') {
     return (
       <span
-        title="GupShup Official"
-        aria-label="GupShup Official"
+        title="Tashaan Official"
+        aria-label="Tashaan Official"
         className={`inline-flex items-center shrink-0 align-middle ${className}`}
       >
         <svg

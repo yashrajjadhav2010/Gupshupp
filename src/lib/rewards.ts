@@ -74,7 +74,7 @@ export const AVATAR_FRAMES: AvatarFrameDef[] = [
   {
     id: 'none',
     name: 'Classic Ring',
-    description: 'Clean signature GupShup avatar border.',
+    description: 'Clean signature Tashaan avatar border.',
     unlockLabel: 'Unlocked by default',
     ringClass: 'ring-2 ring-white/15',
     previewSwatch: 'linear-gradient(135deg, #27272a, #52525b)',
@@ -109,7 +109,7 @@ export const AVATAR_FRAMES: AvatarFrameDef[] = [
   {
     id: 'frame-diamond-crown',
     name: 'Diamond Crown',
-    description: 'Iridescent prestige halo for GupShup champions.',
+    description: 'Iridescent prestige halo for Tashaan champions.',
     unlockLabel: 'Level 6 or 30-Day Chat Streak',
     ringClass:
       'ring-[3px] ring-cyan-300 shadow-[0_0_24px_rgba(103,232,249,0.6)]',
@@ -122,7 +122,7 @@ export const REWARD_BADGES: RewardBadgeDef[] = [
     id: 'first_win',
     name: 'First Victory',
     emoji: '🏆',
-    description: 'Won your first match in the GupShup Game Lounge.',
+    description: 'Won your first match in the Tashaan Game Lounge.',
     unlockLabel: 'Win 1 Lounge match',
     accentClass: 'text-amber-300 border-amber-400/35 bg-amber-500/15',
   },

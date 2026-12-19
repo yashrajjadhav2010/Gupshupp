@@ -856,7 +856,7 @@ export function SparkFeed({
                                   onClick={() => author && onViewProfile(author.id)}
                                   className="hover:underline text-left"
                                 >
-                                  {author?.display_name || 'GupShup User'}
+                                  {author?.display_name || 'Tashaan User'}
                                 </button>
                                 <VerificationBadge
                                   tier={getUserVerificationTier(author)}

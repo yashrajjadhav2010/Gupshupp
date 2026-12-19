@@ -1222,7 +1222,7 @@ export function SettingsModal({
                       <Sparkles className="w-4 h-4 text-violet-300" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white">GupShup Vibe Recap</div>
+                      <div className="text-sm font-semibold text-white">Tashaan Vibe Recap</div>
                       <div className="text-xs text-zinc-400">
                         Your shareable archetype card, streak &amp; anthem
                       </div>
@@ -1491,7 +1491,7 @@ export function SettingsModal({
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-white">Terms of Service</div>
-                    <div className="text-xs text-zinc-400">Rules for using GupShup &amp; embedded music</div>
+                    <div className="text-xs text-zinc-400">Rules for using Tashaan &amp; embedded music</div>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />

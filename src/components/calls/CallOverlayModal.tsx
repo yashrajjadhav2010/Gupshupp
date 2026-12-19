@@ -223,7 +223,7 @@ export function CallOverlayModal() {
                     }`}
                   />
                   <span>
-                    GupShup Voice
+                    Tashaan Voice
                     {activeCall.stage === 'active'
                       ? activeCall.connectionMode === 'relay'
                         ? ' · HTTPS Relay'

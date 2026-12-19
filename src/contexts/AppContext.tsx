@@ -85,6 +85,7 @@ import {
   GUPSHUP_BADGE_MARKER,
   GUPSHUP_CHAT_VALUE,
   isChatBroadcastMode,
+  LEGACY_GUPSHUP_BADGE_MARKER,
   OFFICIAL_BADGE_MARKER,
   OFFICIAL_CHAT_KEY,
   OFFICIAL_UPDATES_THREAD_KEY,
@@ -1239,7 +1240,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (msg.sender_id !== authUserId && isDeliveredNow && !isRestrictedSender) {
               playReceiveChime(soundEnabledRef.current);
               const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
-              showBrowserNotification('GupShup', msg.text || 'Sent an attachment', masked);
+              showBrowserNotification('Tashaan', msg.text || 'Sent an attachment', masked);
             }
           }
         } else if (payload.eventType === 'UPDATE') {
@@ -1287,7 +1288,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (becameNewlyVisibleToRecipient && !isRestrictedSender) {
             playReceiveChime(soundEnabledRef.current);
             const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
-            showBrowserNotification('GupShup', msg.text || 'Sent an attachment', masked);
+            showBrowserNotification('Tashaan', msg.text || 'Sent an attachment', masked);
           }
         } else if (payload.eventType === 'DELETE') {
           const oldMsg = payload.old as { id: string; chat_id: string };
@@ -2186,11 +2187,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             recipientIds: [targetUserId],
             category: 'social',
             title: `${currentUserRef.current?.display_name || 'Someone'} sent a message request`,
-            body: initialText || 'Tap to review in GupShup',
-            maskedTitle: 'GupShup',
+            body: initialText || 'Tap to review in Tashaan',
+            maskedTitle: 'Tashaan',
             maskedBody: 'New message request waiting',
             tab: 'chats',
-            tag: `gupshup-req-${chatData.id}`,
+            tag: `tashaan-req-${chatData.id}`,
           });
           if (shouldNavigate) {
             setActiveChatId(chatData.id);
@@ -2705,7 +2706,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const senderProfile = currentUserRef.current;
         const senderLabel = chat?.is_group
           ? `${senderProfile?.display_name || 'Friend'} in ${chat.group_name || 'Group'}`
-          : senderProfile?.display_name || 'GupShup';
+          : senderProfile?.display_name || 'Tashaan';
 
         if (recipientIds.length > 0 && !queuedOffline && !isDisappearingSystem) {
           triggerRemoteWebPush({
@@ -2713,11 +2714,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             category: 'messages',
             title: senderLabel,
             body: lastText || 'Sent a message',
-            maskedTitle: 'GupShup',
+            maskedTitle: 'Tashaan',
             maskedBody: 'You have a new message',
             chatId: input.chatId,
             tab: 'chats',
-            tag: `gupshup-chat-${input.chatId}`,
+            tag: `tashaan-chat-${input.chatId}`,
           });
 
           if (streakRes?.didIncrement && [3, 7, 14, 30, 50, 100].includes(streakRes.streak.count)) {
@@ -2726,11 +2727,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               category: 'gamesAndStreaks',
               title: `🔥 ${streakRes.streak.count}-Day Streak Unlocked!`,
               body: `You and ${senderProfile?.display_name || 'your friend'} hit a ${streakRes.streak.count}-day streak.`,
-              maskedTitle: 'GupShup Streak',
+              maskedTitle: 'Tashaan Streak',
               maskedBody: 'You hit a daily chat streak milestone',
               chatId: input.chatId,
               tab: 'chats',
-              tag: `gupshup-streak-${input.chatId}`,
+              tag: `tashaan-streak-${input.chatId}`,
             });
           }
         }
@@ -3073,10 +3074,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           category: 'social',
           title: 'New Anonymous AMA Question ❓',
           body: cleanQuestion,
-          maskedTitle: 'GupShup AMA',
+          maskedTitle: 'Tashaan AMA',
           maskedBody: 'Someone asked you an anonymous question',
           tab: 'profile',
-          tag: `gupshup-ama-${targetUserId}`,
+          tag: `tashaan-ama-${targetUserId}`,
         });
       }
       if (!error) {
@@ -3085,10 +3086,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           category: 'social',
           title: 'New Anonymous AMA Question ❓',
           body: cleanQuestion,
-          maskedTitle: 'GupShup AMA',
+          maskedTitle: 'Tashaan AMA',
           maskedBody: 'Someone asked you an anonymous question',
           tab: 'profile',
-          tag: `gupshup-ama-${targetUserId}`,
+          tag: `tashaan-ama-${targetUserId}`,
         });
       }
       return !error;
@@ -3239,11 +3240,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               category: 'gamesAndStreaks',
               title: `${gameTitle} Match Finished`,
               body: nextGameData.lastMoveSummary || `${actorName} finished the match — tap to see rewards`,
-              maskedTitle: 'GupShup Game Lounge',
+              maskedTitle: 'Tashaan Game Lounge',
               maskedBody: 'Your Lounge match just finished',
               chatId: message.chat_id,
               tab: 'chats',
-              tag: `gupshup-game-${message.id}`,
+              tag: `tashaan-game-${message.id}`,
             });
           } else if (nextGameData.turnUserId !== message.game_data?.turnUserId) {
             triggerRemoteWebPush({
@@ -3251,11 +3252,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               category: 'gamesAndStreaks',
               title: `Your turn in ${gameTitle}`,
               body: nextGameData.lastMoveSummary || `${actorName} made a move`,
-              maskedTitle: 'GupShup Game Lounge',
+              maskedTitle: 'Tashaan Game Lounge',
               maskedBody: 'It is your turn in a chat game',
               chatId: message.chat_id,
               tab: 'chats',
-              tag: `gupshup-game-${message.id}`,
+              tag: `tashaan-game-${message.id}`,
             });
           }
         }
@@ -3452,10 +3453,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           category: 'social',
           title: 'New Follow Request',
           body: `${currentUserRef.current?.display_name || 'Someone'} requested to follow you`,
-          maskedTitle: 'GupShup',
+          maskedTitle: 'Tashaan',
           maskedBody: 'You have a new follow request',
           tab: 'profile',
-          tag: `gupshup-follow-req-${authUserId}`,
+          tag: `tashaan-follow-req-${authUserId}`,
         });
       } else {
         const optFollowId = `fl_opt_${authUserId}_${targetUserId}`;
@@ -3487,10 +3488,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           category: 'social',
           title: 'New Follower ✨',
           body: `${currentUserRef.current?.display_name || 'Someone'} started following you`,
-          maskedTitle: 'GupShup',
+          maskedTitle: 'Tashaan',
           maskedBody: 'You have a new follower',
           tab: 'profile',
-          tag: `gupshup-follow-${authUserId}`,
+          tag: `tashaan-follow-${authUserId}`,
         });
       }
     },
@@ -3885,7 +3886,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               originalSparkId: originalSpark.id,
               originalAuthorId: originalSpark.author_id,
               originalAuthorHandle: baseAuthor?.handle || 'user',
-              originalAuthorName: baseAuthor?.display_name || 'GupShup User',
+              originalAuthorName: baseAuthor?.display_name || 'Tashaan User',
               originalAuthorAvatar: baseAuthor?.avatar_url || '',
               originalCreatedAt: originalSpark.created_at,
               originalImageUrl: originalSpark.image_url,
@@ -5511,7 +5512,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (currentUser?.id === targetUserId ? currentUser : null);
       const baseBadges = Array.isArray(target?.badges) ? target.badges : [];
       const stripped = baseBadges.filter(
-        (b) => b !== OFFICIAL_BADGE_MARKER && b !== GUPSHUP_BADGE_MARKER
+        (b) =>
+          b !== OFFICIAL_BADGE_MARKER &&
+          b !== GUPSHUP_BADGE_MARKER &&
+          b !== 'Tashan Official' &&
+          b !== LEGACY_GUPSHUP_BADGE_MARKER
       );
       const nextBadges =
         tier === 'gupshup'
@@ -6364,7 +6369,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         playReceiveChime(soundEnabledRef.current);
         const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
         showBrowserNotification(
-          `${detail.alert.senderName || 'GupShup'} · Official`,
+          `${detail.alert.senderName || 'Tashaan'} · Official`,
           detail.previewText || detail.alert.title,
           masked
         );

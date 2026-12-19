@@ -233,7 +233,7 @@ export function parseOfficialAlertNotification(
       notificationId: notif.id,
       alertId: notif.id,
       category: 'announcement',
-      title: 'Official GupShup Update',
+      title: 'Official Tashaan Update',
       body: notif.message || '',
       chatId: notif.entity_id || undefined,
       isRead: Boolean(notif.is_read),
@@ -260,7 +260,7 @@ export function parseOfficialAlertNotification(
       notificationId: notif.id,
       alertId: typeof raw.alertId === 'string' && raw.alertId ? raw.alertId : notif.id,
       category,
-      title: title || 'Official GupShup Update',
+      title: title || 'Official Tashaan Update',
       body,
       chatId:
         typeof raw.chatId === 'string' && raw.chatId

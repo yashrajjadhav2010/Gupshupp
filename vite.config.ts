@@ -7,10 +7,10 @@ import {VitePWA, VitePWAOptions} from 'vite-plugin-pwa';
 
 const pwaManifest: VitePWAOptions['manifest'] = {
   id: '/',
-  name: 'GupShup',
-  short_name: 'GupShup',
+  name: 'Tashaan',
+  short_name: 'Tashaan',
   description:
-    'GupShup — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience.',
+    'Tashaan — A modern Gen-Z social messenger, real-time moments, blinks, sparks, and expressive group chat experience.',
   theme_color: '#05030A',
   background_color: '#05030A',
   display: 'standalone',

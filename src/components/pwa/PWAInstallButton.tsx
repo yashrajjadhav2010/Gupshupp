@@ -28,8 +28,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
         <button
           type="button"
           onClick={handleClick}
-          title={isIOS ? 'Install GupShup on iOS' : 'Install GupShup App'}
-          aria-label={isIOS ? 'Install GupShup on iOS' : 'Install GupShup App'}
+          title={isIOS ? 'Install Tashaan on iOS' : 'Install Tashaan App'}
+          aria-label={isIOS ? 'Install Tashaan on iOS' : 'Install Tashaan App'}
           className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-300 hover:bg-fuchsia-500/25 active:scale-95 transition-all"
         >
           <Download className="w-4 h-4" />
@@ -45,7 +45,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
               <Smartphone className="w-5 h-5 text-white" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-white truncate">Install GupShup App</div>
+              <div className="text-sm font-bold text-white truncate">Install Tashaan App</div>
               <div className="text-xs text-zinc-300 truncate">
                 {isIOS
                   ? 'Add to your iPhone or iPad Home Screen for full-screen mode'
@@ -62,7 +62,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
         <button
           type="button"
           onClick={handleClick}
-          title={isIOS ? 'Install GupShup on iOS' : 'Install GupShup App'}
+          title={isIOS ? 'Install Tashaan on iOS' : 'Install Tashaan App'}
           className="w-full flex items-center justify-center lg:justify-between gap-2 px-3 py-2.5 rounded-xl bg-fuchsia-500/12 hover:bg-fuchsia-500/22 border border-fuchsia-500/30 text-xs font-semibold text-fuchsia-200 transition-colors whitespace-nowrap"
         >
           <span className="flex items-center gap-2">
@@ -91,12 +91,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
               <div className="flex items-center gap-2.5">
                 <img
                   src="/pwa-192x192.png"
-                  alt="GupShup"
+                  alt="Tashaan"
                   className="w-9 h-9 rounded-xl object-cover shadow-md shadow-fuchsia-900/30"
                 />
                 <div>
                   <h3 className="text-sm font-extrabold text-white">Install on iPhone / iPad</h3>
-                  <p className="text-[11px] text-zinc-400">Run GupShup as a standalone app</p>
+                  <p className="text-[11px] text-zinc-400">Run Tashaan as a standalone app</p>
                 </div>
               </div>
               <button

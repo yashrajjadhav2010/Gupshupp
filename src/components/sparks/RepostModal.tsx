@@ -40,7 +40,7 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
           caption: parsed.repost.originalCaption,
         }
       : {
-          authorName: author?.display_name || 'GupShup User',
+          authorName: author?.display_name || 'Tashaan User',
           authorHandle: author?.handle || 'user',
           authorAvatar: author?.avatar_url || '',
           authorObj: author || null,

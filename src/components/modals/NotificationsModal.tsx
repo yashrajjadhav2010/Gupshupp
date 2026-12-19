@@ -349,15 +349,15 @@ export function NotificationsModal({
                   >
                     <div className="flex items-start gap-3">
                       <img
-                        src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'gupshup')}
-                        alt={sender?.display_name || 'GupShup'}
+                        src={sender?.avatar_url || getUserAvatarFallback(sender?.handle || 'tashaan')}
+                        alt={sender?.display_name || 'Tashaan'}
                         referrerPolicy="no-referrer"
                         className="w-9 h-9 rounded-full object-cover border border-emerald-400/35 shrink-0"
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap text-xs">
                           <span className="font-bold text-white inline-flex items-center gap-1">
-                            <span>{sender?.display_name || 'GupShup'}</span>
+                            <span>{sender?.display_name || 'Tashaan'}</span>
                             <VerificationBadge tier="gupshup" size="xs" />
                           </span>
                           <span className={`font-bold text-[10px] uppercase tracking-wider ${cat.accentText}`}>

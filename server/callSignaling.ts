@@ -426,7 +426,7 @@ function sanitizeParticipant(
   return {
     id: userId,
     handle: String(raw?.handle || userId).slice(0, 40),
-    display_name: String(raw?.display_name || raw?.handle || 'GupShup User').slice(0, 80),
+    display_name: String(raw?.display_name || raw?.handle || 'Tashaan User').slice(0, 80),
     avatar_url: String(raw?.avatar_url || '').slice(0, 500),
     is_verified: Boolean(raw?.is_verified),
     ...(safeBadges ? { badges: safeBadges } : {}),
@@ -839,11 +839,11 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
               category: 'calls',
               title: `Missed voice call from ${callerProfile.display_name}`,
               body: `Tap to open your chat with @${callerProfile.handle}`,
-              maskedTitle: 'GupShup Voice Call',
-              maskedBody: 'Someone tried calling you on GupShup',
+              maskedTitle: 'Tashaan Voice Call',
+              maskedBody: 'Someone tried calling you on Tashaan',
               chatId: chatId || undefined,
               tab: 'chats',
-              tag: `gupshup-call-${callId}`,
+              tag: `tashaan-call-${callId}`,
             });
             recordCallHistory(
               {
@@ -909,24 +909,24 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
           void sendPushToUsers([calleeId], {
             category: 'calls',
             title: `${callerProfile.display_name} is calling`,
-            body: 'Incoming GupShup voice call — tap to answer',
+            body: 'Incoming Tashaan voice call — tap to answer',
             maskedTitle: 'Incoming Voice Call',
-            maskedBody: 'Tap to open GupShup',
+            maskedBody: 'Tap to open Tashaan',
             chatId: chatId || undefined,
             tab: 'chats',
-            tag: `gupshup-call-${callId}`,
+            tag: `tashaan-call-${callId}`,
             requireInteraction: true,
           });
 
           void sendPushToUsers([calleeId], {
             category: 'calls',
             title: `${callerProfile.display_name} is calling`,
-            body: 'Incoming GupShup voice call — tap to answer',
+            body: 'Incoming Tashaan voice call — tap to answer',
             maskedTitle: 'Incoming Voice Call',
-            maskedBody: 'Tap to open GupShup',
+            maskedBody: 'Tap to open Tashaan',
             chatId: chatId || undefined,
             tab: 'chats',
-            tag: `gupshup-call-${callId}`,
+            tag: `tashaan-call-${callId}`,
             requireInteraction: true,
           });
 

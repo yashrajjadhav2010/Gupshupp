@@ -1,5 +1,5 @@
 export function getUserAvatarFallback(handle: string): string {
-  const safe = encodeURIComponent((handle || 'gupshup').replace(/^@/, ''));
+  const safe = encodeURIComponent((handle || 'tashaan').replace(/^@/, ''));
   return `https://api.dicebear.com/7.x/identicon/svg?seed=${safe}`;
 }
 

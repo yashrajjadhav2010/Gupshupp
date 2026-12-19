@@ -46,7 +46,7 @@ export function LegalPoliciesModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="GupShup Legal and Community Policies"
+        aria-label="Tashaan Legal and Community Policies"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl bg-[#11121A] border border-white/15 rounded-t-3xl sm:rounded-3xl flex flex-col max-h-[90dvh] shadow-2xl overflow-hidden"
       >
@@ -60,7 +60,7 @@ export function LegalPoliciesModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-extrabold text-white truncate">
-                GupShup Policies &amp; Safety
+                Tashaan Policies &amp; Safety
               </h2>
               <p className="text-[11px] text-zinc-400 truncate">
                 Effective {EFFECTIVE_DATE} · Launch Edition
@@ -126,7 +126,7 @@ export function LegalPoliciesModal({
               <section className="space-y-2">
                 <h3 className="text-sm font-bold text-white">1. Information We Collect</h3>
                 <p>
-                  When you join <strong className="text-white">GupShup</strong>, we collect only the details needed to run your social account and real-time messaging experience:
+                  When you join <strong className="text-white">Tashaan</strong>, we collect only the details needed to run your social account and real-time messaging experience:
                 </p>
                 <ul className="list-disc pl-5 space-y-1 text-zinc-300">
                   <li>
@@ -139,7 +139,7 @@ export function LegalPoliciesModal({
                     <strong className="text-zinc-100">Media &amp; Music Metadata:</strong> Photos and voice notes uploaded to Cloudinary, plus YouTube video IDs and timestamps selected for Blinks or Music Jams (played via YouTube&apos;s official embedded player—we never download or rehost YouTube audio/video).
                   </li>
                   <li>
-                    <strong className="text-zinc-100">Safety &amp; Moderation Signals:</strong> Block, mute, restrict, hidden-word filters, and user/content reports submitted through GupShup.
+                    <strong className="text-zinc-100">Safety &amp; Moderation Signals:</strong> Block, mute, restrict, hidden-word filters, and user/content reports submitted through Tashaan.
                   </li>
                 </ul>
               </section>
@@ -167,7 +167,7 @@ export function LegalPoliciesModal({
               <section className="space-y-1.5">
                 <h3 className="text-sm font-bold text-white">4. Contact &amp; Data Requests</h3>
                 <p>
-                  For account deletion, data inquiries, or privacy questions, contact the GupShup team at{' '}
+                  For account deletion, data inquiries, or privacy questions, contact the Tashaan team at{' '}
                   <span className="text-fuchsia-300 font-semibold">yashrajart1999@gmail.com</span>.
                 </p>
               </section>
@@ -177,23 +177,23 @@ export function LegalPoliciesModal({
           {activeTab === 'terms' && (
             <>
               <section className="space-y-2">
-                <h3 className="text-sm font-bold text-white">1. Using GupShup</h3>
+                <h3 className="text-sm font-bold text-white">1. Using Tashaan</h3>
                 <p>
-                  By creating an account or using <strong className="text-white">GupShup</strong>, you agree to these Terms of Service and our Community Guidelines. You must be at least <strong className="text-zinc-100">13 years old</strong> (or the minimum digital consent age in your region) to use the platform.
+                  By creating an account or using <strong className="text-white">Tashaan</strong>, you agree to these Terms of Service and our Community Guidelines. You must be at least <strong className="text-zinc-100">13 years old</strong> (or the minimum digital consent age in your region) to use the platform.
                 </p>
               </section>
 
               <section className="space-y-2">
                 <h3 className="text-sm font-bold text-white">2. Your Content &amp; License</h3>
                 <p>
-                  You retain ownership of all original photos, text, voice notes, doodles, and Sparks you post on GupShup. You grant GupShup a limited, non-exclusive license to host, display, and deliver that content to the audiences you choose (public, followers, close friends, or private chat participants).
+                  You retain ownership of all original photos, text, voice notes, doodles, and Sparks you post on Tashaan. You grant Tashaan a limited, non-exclusive license to host, display, and deliver that content to the audiences you choose (public, followers, close friends, or private chat participants).
                 </p>
               </section>
 
               <section className="space-y-2">
                 <h3 className="text-sm font-bold text-white">3. Third-Party Media &amp; YouTube Playback</h3>
                 <p>
-                  Music Jams and Blink YouTube Video Songs use YouTube&apos;s authorized embedded player and Data API. By using music features inside GupShup, you also agree to comply with YouTube&apos;s Terms of Service. Users may not bypass player restrictions or redistribute third-party copyrighted media.
+                  Music Jams and Blink YouTube Video Songs use YouTube&apos;s authorized embedded player and Data API. By using music features inside Tashaan, you also agree to comply with YouTube&apos;s Terms of Service. Users may not bypass player restrictions or redistribute third-party copyrighted media.
                 </p>
               </section>
 
@@ -210,7 +210,7 @@ export function LegalPoliciesModal({
               <section className="space-y-1.5">
                 <h3 className="text-sm font-bold text-white">5. Service Availability</h3>
                 <p>
-                  GupShup is provided &ldquo;as is&rdquo; while we continuously ship new features and improvements. Questions regarding these Terms can be sent to{' '}
+                  Tashaan is provided &ldquo;as is&rdquo; while we continuously ship new features and improvements. Questions regarding these Terms can be sent to{' '}
                   <span className="text-fuchsia-300 font-semibold">yashrajart1999@gmail.com</span>.
                 </p>
               </section>
@@ -220,9 +220,9 @@ export function LegalPoliciesModal({
           {activeTab === 'guidelines' && (
             <>
               <section className="space-y-2">
-                <h3 className="text-sm font-bold text-white">Keep GupShup Expressive &amp; Safe</h3>
+                <h3 className="text-sm font-bold text-white">Keep Tashaan Expressive &amp; Safe</h3>
                 <p>
-                  GupShup is built for real friends, creative moments, and lively circles. Help keep the community welcoming by following these core rules across chats, Sparks, Blinks, Notes, and voice calls:
+                  Tashaan is built for real friends, creative moments, and lively circles. Help keep the community welcoming by following these core rules across chats, Sparks, Blinks, Notes, and voice calls:
                 </p>
               </section>
 

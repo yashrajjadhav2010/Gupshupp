@@ -141,7 +141,7 @@ export function ReportModal({ target, onClose, onSubmitted }: ReportModalProps) 
             <div className="space-y-1.5">
               <h3 className="text-base font-extrabold text-white">Thanks for letting us know</h3>
               <p className="text-xs text-zinc-400 leading-relaxed">
-                Your report has been logged for review under GupShup Community Guidelines.
+                Your report has been logged for review under Tashaan Community Guidelines.
                 {alsoBlock && canOfferBlock ? ' This account has also been blocked.' : ''}
               </p>
               <p className="text-[11px] font-mono text-zinc-500 pt-1">

@@ -56,7 +56,7 @@ export function ChatGamesModal({ isOpen, onClose, onSelectGame }: ChatGamesModal
         <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Gamepad2 className="w-4 h-4 text-fuchsia-400" />
-            <span>GupShup Game Lounge</span>
+            <span>Tashaan Game Lounge</span>
           </div>
           <div className="flex items-center gap-1.5">
             <button

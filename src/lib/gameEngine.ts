@@ -228,7 +228,7 @@ export function getPlayerDisplayName(
   playerId: string,
   usersById: Record<string, UserProfile>
 ): string {
-  if (playerId === BOT_PLAYER_ID) return 'GupShup Bot';
+  if (playerId === BOT_PLAYER_ID) return 'Tashaan Bot';
   return usersById[playerId]?.display_name || 'Player';
 }
 
@@ -324,7 +324,7 @@ export function createInitialGameData(params: {
     botDifficulty,
     winningCells: [],
     moveCount: 0,
-    lastMoveSummary: vsBot ? 'Solo vs GupShup Bot started!' : 'Match started!',
+    lastMoveSummary: vsBot ? 'Solo vs Tashaan Bot started!' : 'Match started!',
   };
 }
 

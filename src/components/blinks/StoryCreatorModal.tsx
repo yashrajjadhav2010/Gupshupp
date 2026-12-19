@@ -1131,7 +1131,7 @@ export function StoryCreatorModal({
                   type="url"
                   value={linkUrlInput}
                   onChange={(e) => setLinkUrlInput(e.target.value.slice(0, 260))}
-                  placeholder="Paste URL (e.g., open.spotify.com/... or gupshup.app)"
+                  placeholder="Paste URL (e.g., open.spotify.com/... or tashaan.app)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
                 <input

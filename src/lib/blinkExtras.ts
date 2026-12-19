@@ -389,7 +389,7 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         originalBlinkId: String(raw.originalBlinkId),
         originalAuthorId: String(raw.originalAuthorId || ''),
         originalAuthorHandle: String(raw.originalAuthorHandle || 'user'),
-        originalAuthorName: String(raw.originalAuthorName || 'GupShup User'),
+        originalAuthorName: String(raw.originalAuthorName || 'Tashaan User'),
         originalAuthorAvatar: String(raw.originalAuthorAvatar || ''),
         originalMediaType: raw.originalMediaType === 'image' ? 'image' : 'text',
         originalImageUrl: typeof raw.originalImageUrl === 'string' ? raw.originalImageUrl : null,
@@ -423,7 +423,7 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         sparkId: String(raw.sparkId),
         authorId: String(raw.authorId || ''),
         authorHandle: String(raw.authorHandle || 'user'),
-        authorName: String(raw.authorName || 'GupShup User'),
+        authorName: String(raw.authorName || 'Tashaan User'),
         authorAvatar: String(raw.authorAvatar || ''),
         sparkKind,
         imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : null,
@@ -453,7 +453,7 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         kind: 'vibe_recap',
         userId: String(raw.userId || ''),
         handle: String(raw.handle || 'user'),
-        displayName: String(raw.displayName || 'GupShup User'),
+        displayName: String(raw.displayName || 'Tashaan User'),
         avatarUrl: String(raw.avatarUrl || ''),
         archetype: String(raw.archetype),
         archetypeTagline: String(raw.archetypeTagline || ''),
@@ -466,7 +466,7 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         topBuddyHandle: typeof raw.topBuddyHandle === 'string' ? raw.topBuddyHandle : undefined,
         anthemTitle: typeof raw.anthemTitle === 'string' ? raw.anthemTitle : undefined,
         anthemArtist: typeof raw.anthemArtist === 'string' ? raw.anthemArtist : undefined,
-        periodLabel: String(raw.periodLabel || 'GupShup Recap'),
+        periodLabel: String(raw.periodLabel || 'Tashaan Recap'),
       };
     }
     if (raw?.kind === 'ama_answer' && typeof raw.questionText === 'string') {
@@ -478,7 +478,7 @@ export function parseBlinkResharePayload(imageUrl?: string | null): BlinkReshare
         answerText: String(raw.answerText || '').slice(0, 240),
         recipientId: String(raw.recipientId || ''),
         recipientHandle: String(raw.recipientHandle || 'user'),
-        recipientName: String(raw.recipientName || 'GupShup User'),
+        recipientName: String(raw.recipientName || 'Tashaan User'),
         recipientAvatar: String(raw.recipientAvatar || ''),
       };
     }
@@ -545,7 +545,7 @@ export function buildBlinkRepostPayload(
     originalBlinkId: blink.id,
     originalAuthorId: blink.author_id,
     originalAuthorHandle: author?.handle || 'user',
-    originalAuthorName: author?.display_name || 'GupShup User',
+    originalAuthorName: author?.display_name || 'Tashaan User',
     originalAuthorAvatar: author?.avatar_url || '',
     originalMediaType: blink.media_type,
     originalImageUrl:
@@ -622,7 +622,7 @@ export function buildSparkResharePayload(
     sparkId: spark.id,
     authorId: spark.author_id,
     authorHandle: author?.handle || 'user',
-    authorName: author?.display_name || 'GupShup User',
+    authorName: author?.display_name || 'Tashaan User',
     authorAvatar: author?.avatar_url || '',
     location: spark.location || null,
     createdAt: spark.created_at,

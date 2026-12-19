@@ -29,6 +29,8 @@ export const INTEREST_OPTIONS = [
 
 export const RESERVED_USERNAMES = new Set([
   'admin',
+  'tashaan',
+  'tashan',
   'gupshup',
   'support',
   'help',

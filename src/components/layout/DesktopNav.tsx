@@ -103,12 +103,12 @@ export function DesktopNav({
         <div className="flex items-center gap-3 px-1.5 pt-1">
           <img
             src="/pwa-192x192.png"
-            alt="GupShup"
+            alt="Tashaan"
             className="w-11 h-11 rounded-2xl object-cover shadow-lg shadow-fuchsia-700/25 ring-1 ring-inset ring-white/20 shrink-0"
           />
           <div className="hidden lg:block min-w-0">
             <div className="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
-              GupShup<span className="text-fuchsia-400">.</span>
+              Tashaan<span className="text-fuchsia-400">.</span>
             </div>
             <div className="text-[11px] text-zinc-400 truncate">
               {isPreviewMode ? 'UI Preview Mode' : 'Social Messenger'}

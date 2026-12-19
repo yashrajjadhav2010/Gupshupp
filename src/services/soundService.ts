@@ -109,7 +109,7 @@ export function showBrowserNotification(
     return;
   }
   try {
-    new Notification(masked ? 'GupShup' : title, {
+    new Notification(masked ? 'Tashaan' : title, {
       body: masked ? 'New message received' : body,
       silent: false,
     });

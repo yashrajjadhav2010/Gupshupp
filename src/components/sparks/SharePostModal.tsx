@@ -65,7 +65,7 @@ export function SharePostModal({ spark, onClose }: SharePostModalProps) {
     if (!primaryPhoto) return;
     await downloadCleanSparkPhoto(
       primaryPhoto,
-      `gupshup-photo-${sparkAuthor?.handle || 'spark'}.jpg`
+      `tashaan-photo-${sparkAuthor?.handle || 'spark'}.jpg`
     );
     setDownloadStatus('Photo download started');
     window.setTimeout(() => setDownloadStatus(''), 2500);

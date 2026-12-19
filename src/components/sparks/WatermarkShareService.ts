@@ -118,7 +118,7 @@ export async function generateWatermarkedSparkCard(
 
   const parsed = parseSparkContent(spark.image_url);
   const handle = author?.handle || 'creator';
-  const displayName = author?.display_name || 'GupShup Creator';
+  const displayName = author?.display_name || 'Tashaan Creator';
 
   // Inner card container
   const pad = 54;
@@ -215,7 +215,7 @@ export async function generateWatermarkedSparkCard(
       ctx.fillRect(bodyX, bodyY, bodyW, mediaH);
       ctx.fillStyle = 'rgba(255,255,255,0.7)';
       ctx.font = '600 26px system-ui, -apple-system, sans-serif';
-      ctx.fillText('Shared Spark on GupShup', bodyX + 40, bodyY + mediaH / 2);
+      ctx.fillText('Shared Spark on Tashaan', bodyX + 40, bodyY + mediaH / 2);
     }
     ctx.restore();
 
@@ -248,7 +248,7 @@ export async function generateWatermarkedSparkCard(
         : parsed.kind === 'thread'
         ? parsed.items.map((it, i) => `${i + 1}. ${it.text}`).join('\n\n')
         : parsed.kind === 'repost'
-        ? parsed.quoteText || parsed.repost.originalCaption || 'Reposted on GupShup'
+        ? parsed.quoteText || parsed.repost.originalCaption || 'Reposted on Tashaan'
         : spark.caption || 'Spark';
 
     ctx.fillStyle = '#ffffff';
@@ -280,12 +280,12 @@ export async function generateWatermarkedSparkCard(
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 26px system-ui, -apple-system, sans-serif';
-  ctx.fillText('G', cardX + 57, footerY + 60);
+  ctx.fillText('T', cardX + 58, footerY + 60);
   ctx.restore();
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 28px system-ui, -apple-system, sans-serif';
-  ctx.fillText('GupShup', cardX + 106, footerY + 52);
+  ctx.fillText('Tashaan', cardX + 106, footerY + 52);
 
   ctx.fillStyle = '#e879f9';
   ctx.font = '600 22px system-ui, -apple-system, sans-serif';
@@ -294,13 +294,13 @@ export async function generateWatermarkedSparkCard(
   ctx.fillStyle = '#71717a';
   ctx.font = '600 21px ui-monospace, monospace';
   ctx.textAlign = 'right';
-  ctx.fillText('gupshup.app', cardX + cardW - 44, footerY + 62);
+  ctx.fillText('tashaan.app', cardX + cardW - 44, footerY + 62);
   ctx.textAlign = 'left';
 
   const dataUrl = canvas.toDataURL('image/png');
   return {
     dataUrl,
-    filename: `gupshup-${handle}-${spark.id.slice(-6)}.png`,
+    filename: `tashaan-${handle}-${spark.id.slice(-6)}.png`,
   };
 }
 

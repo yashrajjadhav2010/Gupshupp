@@ -484,7 +484,7 @@ export function parseSparkContent(imageUrl?: string | null): ParsedSparkContent 
           originalSparkId: String(r.originalSparkId),
           originalAuthorId: String(r.originalAuthorId || ''),
           originalAuthorHandle: String(r.originalAuthorHandle || 'user'),
-          originalAuthorName: String(r.originalAuthorName || 'GupShup User'),
+          originalAuthorName: String(r.originalAuthorName || 'Tashaan User'),
           originalAuthorAvatar: String(r.originalAuthorAvatar || ''),
           originalCreatedAt: String(r.originalCreatedAt || ''),
           originalImageUrl: String(r.originalImageUrl || ''),

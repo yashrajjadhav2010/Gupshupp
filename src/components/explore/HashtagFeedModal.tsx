@@ -362,7 +362,7 @@ export function HashtagFeedModal({
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-white truncate flex items-center gap-1">
                               <span className="truncate">
-                                {author?.display_name || 'GupShup User'}
+                                {author?.display_name || 'Tashaan User'}
                               </span>
                               <VerificationBadge tier={getUserVerificationTier(author)} size="xs" />
                             </div>
