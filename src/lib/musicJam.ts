@@ -1,7 +1,90 @@
-import { Chat, MusicJamSession, MusicJamTrack } from '../types';
+import {
+  Chat,
+  JamLoopMode,
+  JamPlaylistThemeId,
+  JamPlaylistTrack,
+  MusicJamSession,
+  MusicJamTrack,
+} from '../types';
 
 export const MUSIC_JAM_NICKNAME_KEY = '__music_jam__';
 export const YOUTUBE_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+export const YOUTUBE_PLAYLIST_ID_REGEX = /^[A-Za-z0-9_-]{10,64}$/;
+
+export const JAM_PLAYLIST_THEMES: Record<
+  JamPlaylistThemeId,
+  {
+    id: JamPlaylistThemeId;
+    label: string;
+    gradient: string;
+    cardGradient: string;
+    border: string;
+    dot: string;
+  }
+> = {
+  violet: {
+    id: 'violet',
+    label: 'Neon Pulse',
+    gradient: 'from-violet-600 to-fuchsia-500',
+    cardGradient: 'from-violet-600/25 via-fuchsia-500/15 to-transparent',
+    border: 'border-violet-500/30',
+    dot: 'bg-gradient-to-br from-violet-500 to-fuchsia-500',
+  },
+  sunset: {
+    id: 'sunset',
+    label: 'Sunset Drive',
+    gradient: 'from-orange-500 to-rose-500',
+    cardGradient: 'from-orange-500/25 via-rose-500/15 to-transparent',
+    border: 'border-rose-500/30',
+    dot: 'bg-gradient-to-br from-orange-400 to-rose-500',
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'Chill Mint',
+    gradient: 'from-emerald-500 to-teal-500',
+    cardGradient: 'from-emerald-500/25 via-teal-500/15 to-transparent',
+    border: 'border-emerald-500/30',
+    dot: 'bg-gradient-to-br from-emerald-400 to-teal-500',
+  },
+  ocean: {
+    id: 'ocean',
+    label: 'Midnight Wave',
+    gradient: 'from-sky-500 to-indigo-600',
+    cardGradient: 'from-sky-500/25 via-indigo-500/15 to-transparent',
+    border: 'border-sky-500/30',
+    dot: 'bg-gradient-to-br from-sky-400 to-indigo-500',
+  },
+  gold: {
+    id: 'gold',
+    label: 'Golden Hour',
+    gradient: 'from-amber-400 to-orange-500',
+    cardGradient: 'from-amber-500/25 via-orange-500/15 to-transparent',
+    border: 'border-amber-400/30',
+    dot: 'bg-gradient-to-br from-amber-400 to-orange-500',
+  },
+  midnight: {
+    id: 'midnight',
+    label: 'Velvet Dark',
+    gradient: 'from-zinc-600 to-slate-800',
+    cardGradient: 'from-white/10 via-zinc-700/10 to-transparent',
+    border: 'border-white/20',
+    dot: 'bg-gradient-to-br from-zinc-400 to-slate-700',
+  },
+};
+
+export function getJamPlaylistTheme(themeId?: JamPlaylistThemeId) {
+  return (themeId && JAM_PLAYLIST_THEMES[themeId]) || JAM_PLAYLIST_THEMES.violet;
+}
+
+export function formatPlaylistDuration(tracks: Pick<JamPlaylistTrack, 'durationSec'>[]): string {
+  const known = tracks.reduce((sum, t) => sum + (t.durationSec && t.durationSec > 0 ? t.durationSec : 0), 0);
+  if (known <= 0) return '';
+  const totalMins = Math.round(known / 60);
+  if (totalMins < 60) return `${Math.max(1, totalMins)}m`;
+  const hrs = Math.floor(totalMins / 60);
+  const remMins = totalMins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
 
 export interface YouTubeLookupResult {
   videoId: string;
@@ -95,6 +178,84 @@ export function extractYouTubeVideoId(input: string): string | null {
   return null;
 }
 
+export function extractYouTubePlaylistId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (
+    /^(PL|UU|FL|OL|LL)[A-Za-z0-9_-]{8,60}$/.test(trimmed) &&
+    YOUTUBE_PLAYLIST_ID_REGEX.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const url = new URL(withProto);
+    const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtu.be'
+    ) {
+      const listParam = url.searchParams.get('list')?.trim() || '';
+      if (YOUTUBE_PLAYLIST_ID_REGEX.test(listParam)) {
+        return listParam;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function importYouTubePlaylist(urlOrId: string): Promise<{
+  playlistId: string;
+  title: string;
+  items: YouTubeLookupResult[];
+  error?: string;
+}> {
+  const playlistId = extractYouTubePlaylistId(urlOrId);
+  if (!playlistId) {
+    return {
+      playlistId: '',
+      title: '',
+      items: [],
+      error: 'Paste a valid YouTube playlist URL (with ?list=...).',
+    };
+  }
+  try {
+    const res = await fetch(`/api/youtube/playlist?list=${encodeURIComponent(playlistId)}`, {
+      cache: 'no-store',
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      playlistId?: string;
+      title?: string;
+      items?: YouTubeLookupResult[];
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        playlistId,
+        title: '',
+        items: [],
+        error: data.error || 'Could not import that playlist.',
+      };
+    }
+    return {
+      playlistId: data.playlistId || playlistId,
+      title: data.title || 'Imported Playlist',
+      items: Array.isArray(data.items) ? data.items : [],
+    };
+  } catch {
+    return {
+      playlistId,
+      title: '',
+      items: [],
+      error: 'Network error importing YouTube playlist.',
+    };
+  }
+}
+
 export function getChatMusicJam(chat?: Pick<Chat, 'nicknames'> | null): MusicJamSession | null {
   const raw = chat?.nicknames?.[MUSIC_JAM_NICKNAME_KEY];
   if (!raw || typeof raw !== 'string') return null;
@@ -125,6 +286,10 @@ export function getChatMusicJam(chat?: Pick<Chat, 'nicknames'> | null): MusicJam
       listeners: Array.isArray(parsed.listeners)
         ? parsed.listeners.filter((id): id is string => typeof id === 'string')
         : [],
+      loopMode:
+        parsed.loopMode === 'queue' || parsed.loopMode === 'track'
+          ? (parsed.loopMode as JamLoopMode)
+          : 'off',
       rev: typeof parsed.rev === 'number' && Number.isFinite(parsed.rev) ? parsed.rev : undefined,
       lastActionBy: typeof parsed.lastActionBy === 'string' ? parsed.lastActionBy : undefined,
       lastActionText: typeof parsed.lastActionText === 'string' ? parsed.lastActionText : undefined,

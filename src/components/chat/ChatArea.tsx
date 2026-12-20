@@ -50,7 +50,17 @@ import {
 } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { getChatStreakStatus } from '../../services/streakService';
-import { AppTab, Chat, ChatAmaQuestion, ChatEventData, GameData, Message, PollData } from '../../types';
+import {
+  AppTab,
+  Chat,
+  ChatAmaQuestion,
+  ChatEventData,
+  GameData,
+  JamPlaylist,
+  JamPlaylistShareMeta,
+  Message,
+  PollData,
+} from '../../types';
 import { AnswerAmaModal } from '../blinks/AnswerAmaModal';
 import { ChatGamesModal } from '../games/ChatGamesModal';
 import { GameArenaModal } from '../games/GameArenaModal';
@@ -69,7 +79,7 @@ import { YouTubeLookupResult } from '../../lib/musicJam';
 import { LiveThemeBackground } from './LiveThemeBackground';
 import { MessageBubble } from './MessageBubble';
 import { MusicJamBar } from './MusicJamBar';
-import { MusicJamPickerModal } from './MusicJamPickerModal';
+import { JamPickerTab, MusicJamPickerModal } from './MusicJamPickerModal';
 import { PunchBoardThreads } from './PunchBoardThreads';
 import { classifyReactionEmoji, ReactionEffectKind } from './ReactionBubbleEffects';
 import {
@@ -171,6 +181,7 @@ export function ChatArea({
     clearPendingJumpMessage,
     submitChatAmaQuestion,
     markChatAmaQuestionAnswered,
+    saveExternalJamPlaylist,
   } = useApp();
   const { startCall, activeCall } = useCall();
 
@@ -192,7 +203,8 @@ export function ChatArea({
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [streakToastCount, setStreakToastCount] = useState<number | null>(null);
   const [showJamPicker, setShowJamPicker] = useState(false);
-  const [jamPickerTab, setJamPickerTab] = useState<'add' | 'queue'>('add');
+  const [jamPickerTab, setJamPickerTab] = useState<JamPickerTab>('add');
+  const [jamSaveTrackTarget, setJamSaveTrackTarget] = useState<YouTubeLookupResult | null>(null);
   const [showAmaBoxModal, setShowAmaBoxModal] = useState(false);
   const [answerChatAmaTarget, setAnswerChatAmaTarget] = useState<{
     message: Message;
@@ -217,6 +229,28 @@ export function ChatArea({
           hostId: currentUser.id,
           hostName: currentUser.display_name,
         },
+      },
+    });
+  };
+
+  const handleShareJamPlaylist = async (playlist: JamPlaylist) => {
+    if (!currentUser || !canPostInMainFeed || playlist.tracks.length === 0) return;
+    const payload: JamPlaylistShareMeta = {
+      id: playlist.id,
+      name: playlist.name,
+      description: playlist.description,
+      themeId: playlist.themeId,
+      hostId: currentUser.id,
+      hostName: currentUser.display_name,
+      tracks: playlist.tracks.slice(0, 25),
+    };
+    await sendMessage({
+      chatId: chat.id,
+      text: `🎶 Jam Playlist: ${playlist.name} (${playlist.tracks.length} songs)`,
+      type: 'text',
+      mediaMeta: {
+        cardKind: 'jam_playlist',
+        jamPlaylist: payload,
       },
     });
   };
@@ -930,6 +964,7 @@ export function ChatArea({
             <button
               type="button"
               onClick={() => {
+                setJamSaveTrackTarget(null);
                 setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
                 setShowJamPicker(true);
               }}
@@ -994,7 +1029,18 @@ export function ChatArea({
         jam={musicJam}
         usersById={usersById}
         onOpenPicker={(tab) => {
+          setJamSaveTrackTarget(null);
           setJamPickerTab(tab);
+          setShowJamPicker(true);
+        }}
+        onSaveCurrentTrack={(track) => {
+          setJamPickerTab('playlists');
+          setJamSaveTrackTarget({
+            videoId: track.videoId,
+            title: track.title,
+            channel: track.channel,
+            thumbnail: track.thumbnail,
+          });
           setShowJamPicker(true);
         }}
         onShareToChat={canPostInMainFeed ? handleShareJamInvite : undefined}
@@ -1353,6 +1399,16 @@ export function ChatArea({
                         }
                       }}
                       onQueueJam={(track) => void musicJam.enqueueTrack(track)}
+                      onPlayJamPlaylist={(tracks, name) => void musicJam.playPlaylistNow(tracks, name)}
+                      onQueueJamPlaylist={(tracks, name) => void musicJam.enqueuePlaylist(tracks, name)}
+                      onSaveSharedJamPlaylist={async (pl) => {
+                        await saveExternalJamPlaylist({
+                          name: pl.name,
+                          description: pl.description,
+                          themeId: pl.themeId,
+                          tracks: pl.tracks,
+                        });
+                      }}
                       onSubmitChatAma={(m, qText) => submitChatAmaQuestion(m, qText)}
                       onAnswerChatAmaToBlink={(m, q) => {
                         const box = parseChatAmaBox(m.media_meta);
@@ -1668,6 +1724,7 @@ export function ChatArea({
               type="button"
               onClick={() => {
                 setShowToolsMenu(false);
+                setJamSaveTrackTarget(null);
                 setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
                 setShowJamPicker(true);
               }}
@@ -2146,15 +2203,25 @@ export function ChatArea({
       <MusicJamPickerModal
         isOpen={showJamPicker}
         initialTab={jamPickerTab}
+        initialSaveTrack={jamSaveTrackTarget}
         jamSession={musicJam.jamSession}
         usersById={usersById}
-        onClose={() => setShowJamPicker(false)}
+        onClose={() => {
+          setShowJamPicker(false);
+          setJamSaveTrackTarget(null);
+        }}
         onPlayNow={musicJam.playTrackNow}
         onEnqueue={musicJam.enqueueTrack}
+        onPlayPlaylist={musicJam.playPlaylistNow}
+        onEnqueuePlaylist={musicJam.enqueuePlaylist}
         onPlayFromQueue={musicJam.playFromQueue}
         onRemoveFromQueue={musicJam.removeFromQueue}
+        onMoveQueueTrack={musicJam.moveQueueTrack}
+        onShuffleQueue={musicJam.shuffleQueue}
+        onCycleLoopMode={musicJam.cycleLoopMode}
         onEndJam={musicJam.endJam}
         onShareToChat={canPostInMainFeed ? handleShareJamInvite : undefined}
+        onSharePlaylistToChat={canPostInMainFeed ? handleShareJamPlaylist : undefined}
       />
 
       <CreateAmaBoxModal

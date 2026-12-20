@@ -20,6 +20,16 @@ export interface MusicJamTrack {
   addedAt: string;
 }
 
+export type JamLoopMode = 'off' | 'queue' | 'track';
+
+export type JamPlaylistThemeId =
+  | 'violet'
+  | 'sunset'
+  | 'emerald'
+  | 'ocean'
+  | 'gold'
+  | 'midnight';
+
 export interface MusicJamSession {
   active: boolean;
   hostId: string;
@@ -29,9 +39,42 @@ export interface MusicJamSession {
   positionSec: number;
   updatedAt: string;
   listeners: string[];
+  loopMode?: JamLoopMode;
   rev?: number;
   lastActionBy?: string;
   lastActionText?: string;
+}
+
+export interface JamPlaylistTrack {
+  videoId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  durationSec?: number;
+  addedAt: string;
+}
+
+export interface JamPlaylist {
+  id: string;
+  name: string;
+  description?: string;
+  themeId?: JamPlaylistThemeId;
+  pinned?: boolean;
+  playCount?: number;
+  lastPlayedAt?: string;
+  tracks: JamPlaylistTrack[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JamPlaylistShareMeta {
+  id: string;
+  name: string;
+  description?: string;
+  themeId?: JamPlaylistThemeId;
+  hostId: string;
+  hostName: string;
+  tracks: JamPlaylistTrack[];
 }
 
 export interface UserNote {
@@ -148,6 +191,7 @@ export interface VaultSettings {
   starredMessages?: StarredMessageEntry[];
   savedSparkIds?: string[];
   savedCollections?: SparkCollection[];
+  jamPlaylists?: JamPlaylist[];
   amaEnabled?: boolean;
   amaPrompt?: string;
   mutedUserIds?: string[];

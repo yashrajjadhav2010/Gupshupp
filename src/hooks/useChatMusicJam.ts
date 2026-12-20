@@ -10,7 +10,7 @@ import {
   YouTubeLookupResult,
 } from '../lib/musicJam';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import { Chat, MusicJamSession, MusicJamTrack } from '../types';
+import { Chat, JamLoopMode, MusicJamSession, MusicJamTrack } from '../types';
 
 const MAX_QUEUE_SIZE = 25;
 const MAX_REACTION_BURSTS = 18;
@@ -69,12 +69,17 @@ export interface ChatMusicJamController {
   endJam: () => Promise<void>;
   playTrackNow: (item: YouTubeLookupResult) => Promise<void>;
   enqueueTrack: (item: YouTubeLookupResult) => Promise<void>;
+  playPlaylistNow: (items: YouTubeLookupResult[], playlistName?: string) => Promise<void>;
+  enqueuePlaylist: (items: YouTubeLookupResult[], playlistName?: string) => Promise<void>;
   togglePlayPause: (currentPosSec: number) => Promise<void>;
   setPlaybackState: (isPlaying: boolean, currentPosSec: number, actionText?: string) => Promise<void>;
   seekTo: (targetSec: number) => Promise<void>;
-  skipNext: () => Promise<void>;
+  skipNext: (fromTrackEnd?: boolean) => Promise<void>;
   playFromQueue: (trackId: string) => Promise<void>;
   removeFromQueue: (trackId: string) => Promise<void>;
+  moveQueueTrack: (trackId: string, direction: 'up' | 'down') => Promise<void>;
+  shuffleQueue: () => Promise<void>;
+  cycleLoopMode: () => Promise<void>;
 }
 
 export function useChatMusicJam(chat: Chat): ChatMusicJamController {
@@ -516,6 +521,92 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     [broadcastAndPersist, currentLivePos, currentUser, playTrackNow]
   );
 
+  const playPlaylistNow = useCallback(
+    async (items: YouTubeLookupResult[], playlistName?: string) => {
+      if (!currentUser) return;
+      const valid = items.filter((item) => YOUTUBE_VIDEO_ID_REGEX.test(item.videoId));
+      if (valid.length === 0) return;
+
+      setOptedOut(false);
+      const cur = sessionRef.current;
+      const now = new Date().toISOString();
+      const toTrack = (item: YouTubeLookupResult): MusicJamTrack => ({
+        id: makeTrackId(),
+        videoId: item.videoId,
+        title: item.title.trim() || `YouTube Track (${item.videoId})`,
+        channel: item.channel.trim() || 'YouTube',
+        thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+        addedById: currentUser.id,
+        addedAt: now,
+      });
+
+      const [first, ...rest] = valid;
+      const existingListeners = cur?.listeners || [];
+      const listeners = existingListeners.includes(currentUser.id)
+        ? existingListeners
+        : [...existingListeners, currentUser.id];
+
+      await broadcastAndPersist({
+        active: true,
+        hostId: cur?.hostId || currentUser.id,
+        currentTrack: toTrack(first),
+        queue: rest.slice(0, MAX_QUEUE_SIZE).map(toTrack),
+        isPlaying: true,
+        positionSec: 0,
+        updatedAt: now,
+        listeners,
+        lastActionText: playlistName
+          ? `started playlist "${playlistName.slice(0, 28)}"`
+          : 'started a playlist',
+      });
+    },
+    [broadcastAndPersist, currentUser]
+  );
+
+  const enqueuePlaylist = useCallback(
+    async (items: YouTubeLookupResult[], playlistName?: string) => {
+      if (!currentUser) return;
+      const valid = items.filter((item) => YOUTUBE_VIDEO_ID_REGEX.test(item.videoId));
+      if (valid.length === 0) return;
+
+      setOptedOut(false);
+      const cur = sessionRef.current;
+      if (!cur || !cur.active || !cur.currentTrack) {
+        await playPlaylistNow(valid, playlistName);
+        return;
+      }
+
+      const slotsLeft = Math.max(0, MAX_QUEUE_SIZE - cur.queue.length);
+      if (slotsLeft === 0) return;
+
+      const now = new Date().toISOString();
+      const addedTracks: MusicJamTrack[] = valid.slice(0, slotsLeft).map((item) => ({
+        id: makeTrackId(),
+        videoId: item.videoId,
+        title: item.title.trim() || `YouTube Track (${item.videoId})`,
+        channel: item.channel.trim() || 'YouTube',
+        thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+        addedById: currentUser.id,
+        addedAt: now,
+      }));
+
+      const listeners = cur.listeners.includes(currentUser.id)
+        ? cur.listeners
+        : [...cur.listeners, currentUser.id];
+
+      await broadcastAndPersist({
+        ...cur,
+        positionSec: currentLivePos(cur),
+        queue: [...cur.queue, ...addedTracks],
+        listeners,
+        lastActionText: playlistName
+          ? `queued playlist "${playlistName.slice(0, 28)}"`
+          : 'added a playlist to queue',
+      });
+    },
+    [broadcastAndPersist, currentLivePos, currentUser, playPlaylistNow]
+  );
+
   const setPlaybackState = useCallback(
     async (isPlaying: boolean, currentPosSec: number, actionText?: string) => {
       const cur = sessionRef.current;
@@ -561,31 +652,63 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     [broadcastAndPersist]
   );
 
-  const skipNext = useCallback(async () => {
-    const cur = sessionRef.current;
-    if (!cur || !cur.active) return;
-    const now = new Date().toISOString();
-    if (cur.queue.length > 0) {
-      const [nextTrack, ...rest] = cur.queue;
+  const skipNext = useCallback(
+    async (fromTrackEnd = false) => {
+      const cur = sessionRef.current;
+      if (!cur || !cur.active) return;
+      const now = new Date().toISOString();
+      const loopMode: JamLoopMode = cur.loopMode || 'off';
+
+      if (fromTrackEnd && loopMode === 'track' && cur.currentTrack) {
+        await broadcastAndPersist({
+          ...cur,
+          isPlaying: true,
+          positionSec: 0,
+          updatedAt: now,
+          lastActionText: 'restarted repeated track',
+        });
+        return;
+      }
+
+      if (cur.queue.length > 0) {
+        const [nextTrack, ...rest] = cur.queue;
+        const nextQueue =
+          loopMode === 'queue' && cur.currentTrack
+            ? [...rest, { ...cur.currentTrack, id: makeTrackId() }].slice(0, MAX_QUEUE_SIZE)
+            : rest;
+        await broadcastAndPersist({
+          ...cur,
+          currentTrack: nextTrack,
+          queue: nextQueue,
+          isPlaying: true,
+          positionSec: 0,
+          updatedAt: now,
+          lastActionText: 'skipped to next track',
+        });
+        return;
+      }
+
+      if (loopMode === 'queue' && cur.currentTrack) {
+        await broadcastAndPersist({
+          ...cur,
+          isPlaying: true,
+          positionSec: 0,
+          updatedAt: now,
+          lastActionText: 'looped back to start',
+        });
+        return;
+      }
+
       await broadcastAndPersist({
         ...cur,
-        currentTrack: nextTrack,
-        queue: rest,
-        isPlaying: true,
+        isPlaying: false,
         positionSec: 0,
         updatedAt: now,
-        lastActionText: 'skipped to next track',
+        lastActionText: 'ended the track',
       });
-      return;
-    }
-    await broadcastAndPersist({
-      ...cur,
-      isPlaying: false,
-      positionSec: 0,
-      updatedAt: now,
-      lastActionText: 'ended the track',
-    });
-  }, [broadcastAndPersist]);
+    },
+    [broadcastAndPersist]
+  );
 
   const playFromQueue = useCallback(
     async (trackId: string) => {
@@ -622,6 +745,63 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     [broadcastAndPersist, currentLivePos]
   );
 
+  const moveQueueTrack = useCallback(
+    async (trackId: string, direction: 'up' | 'down') => {
+      const cur = sessionRef.current;
+      if (!cur || !cur.active || cur.queue.length < 2) return;
+      const idx = cur.queue.findIndex((t) => t.id === trackId);
+      if (idx === -1) return;
+      const swapWith = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapWith < 0 || swapWith >= cur.queue.length) return;
+      const nextQueue = [...cur.queue];
+      const [moved] = nextQueue.splice(idx, 1);
+      nextQueue.splice(swapWith, 0, moved);
+      await broadcastAndPersist({
+        ...cur,
+        positionSec: currentLivePos(cur),
+        queue: nextQueue,
+        lastActionText: 'reordered the queue',
+      });
+    },
+    [broadcastAndPersist, currentLivePos]
+  );
+
+  const shuffleQueue = useCallback(async () => {
+    const cur = sessionRef.current;
+    if (!cur || !cur.active || cur.queue.length < 2) return;
+    const nextQueue = [...cur.queue];
+    for (let i = nextQueue.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [nextQueue[i], nextQueue[j]] = [nextQueue[j], nextQueue[i]];
+    }
+    await broadcastAndPersist({
+      ...cur,
+      positionSec: currentLivePos(cur),
+      queue: nextQueue,
+      lastActionText: 'shuffled the queue',
+    });
+  }, [broadcastAndPersist, currentLivePos]);
+
+  const cycleLoopMode = useCallback(async () => {
+    const cur = sessionRef.current;
+    if (!cur || !cur.active) return;
+    const currentMode: JamLoopMode = cur.loopMode || 'off';
+    const nextMode: JamLoopMode =
+      currentMode === 'off' ? 'queue' : currentMode === 'queue' ? 'track' : 'off';
+    const label =
+      nextMode === 'queue'
+        ? 'enabled loop playlist'
+        : nextMode === 'track'
+          ? 'enabled repeat track'
+          : 'turned repeat off';
+    await broadcastAndPersist({
+      ...cur,
+      positionSec: currentLivePos(cur),
+      loopMode: nextMode,
+      lastActionText: label,
+    });
+  }, [broadcastAndPersist, currentLivePos]);
+
   return {
     jamSession,
     hasActiveJam,
@@ -634,11 +814,16 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
     endJam,
     playTrackNow,
     enqueueTrack,
+    playPlaylistNow,
+    enqueuePlaylist,
     togglePlayPause,
     setPlaybackState,
     seekTo,
     skipNext,
     playFromQueue,
     removeFromQueue,
+    moveQueueTrack,
+    shuffleQueue,
+    cycleLoopMode,
   };
 }

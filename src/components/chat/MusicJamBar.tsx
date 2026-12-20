@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookmarkPlus,
   CircleDot,
   Headphones,
   ListMusic,
@@ -9,6 +10,8 @@ import {
   Play,
   Plus,
   Radio,
+  Repeat,
+  Repeat1,
   RotateCcw,
   RotateCw,
   Share2,
@@ -40,11 +43,18 @@ const formatSec = (sec: number) => formatMediaTimestamp(sec, false);
 interface MusicJamBarProps {
   jam: ChatMusicJamController;
   usersById: Record<string, UserProfile>;
-  onOpenPicker: (tab: 'add' | 'queue') => void;
+  onOpenPicker: (tab: 'add' | 'playlists' | 'queue') => void;
+  onSaveCurrentTrack?: (track: MusicJamTrack) => void;
   onShareToChat?: (track: MusicJamTrack) => Promise<void> | void;
 }
 
-export function MusicJamBar({ jam, usersById, onOpenPicker, onShareToChat }: MusicJamBarProps) {
+export function MusicJamBar({
+  jam,
+  usersById,
+  onOpenPicker,
+  onSaveCurrentTrack,
+  onShareToChat,
+}: MusicJamBarProps) {
   const { pauseTrack } = useMusicPlayer();
   const { jamSession, hasActiveJam, isListening, clockOffsetMs, recentReactions, sendJamReaction } =
     jam;
@@ -330,10 +340,15 @@ export function MusicJamBar({ jam, usersById, onOpenPicker, onShareToChat }: Mus
                   void jamRef.current.setPlaybackState(false, cur, 'paused playback');
                 }
               } else if (e.data === YT.PlayerState.ENDED) {
-                const trackId = latest?.currentTrack?.id || null;
-                if (trackId && lastEndedTrackIdRef.current !== trackId) {
+                const trackId = `${latest?.currentTrack?.id || ''}:${latest?.rev || 0}`;
+                if (latest?.currentTrack?.id && lastEndedTrackIdRef.current !== trackId) {
                   lastEndedTrackIdRef.current = trackId;
-                  void jamRef.current.skipNext();
+                  window.setTimeout(() => {
+                    if (lastEndedTrackIdRef.current === trackId) {
+                      lastEndedTrackIdRef.current = null;
+                    }
+                  }, 1800);
+                  void jamRef.current.skipNext(true);
                 }
               }
             },
@@ -1018,12 +1033,36 @@ export function MusicJamBar({ jam, usersById, onOpenPicker, onShareToChat }: Mus
 
             <button
               type="button"
-              onClick={() => void jam.skipNext()}
+              onClick={() => void jam.skipNext(false)}
               title={jamSession.queue.length > 0 ? 'Skip to next queued track' : 'Skip / Stop'}
               aria-label="Skip track"
               className="min-w-[34px] min-h-[34px] rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 flex items-center justify-center active:scale-95 transition-all"
             >
               <SkipForward className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void jam.cycleLoopMode()}
+              title={
+                jamSession.loopMode === 'queue'
+                  ? 'Loop Playlist ON (tap for Repeat Track)'
+                  : jamSession.loopMode === 'track'
+                    ? 'Repeat Track ON (tap to turn off)'
+                    : 'Repeat Off (tap to loop playlist)'
+              }
+              aria-label="Cycle repeat mode"
+              className={`min-w-[34px] min-h-[34px] rounded-xl flex items-center justify-center active:scale-95 transition-all ${
+                jamSession.loopMode === 'queue' || jamSession.loopMode === 'track'
+                  ? 'bg-violet-500/25 text-fuchsia-300 border border-fuchsia-400/35'
+                  : 'bg-white/5 hover:bg-white/15 text-zinc-300'
+              }`}
+            >
+              {jamSession.loopMode === 'track' ? (
+                <Repeat1 className="w-3.5 h-3.5" />
+              ) : (
+                <Repeat className="w-3.5 h-3.5" />
+              )}
             </button>
 
             <button
@@ -1068,11 +1107,11 @@ export function MusicJamBar({ jam, usersById, onOpenPicker, onShareToChat }: Mus
               <span className="hidden lg:inline">Orb</span>
             </button>
 
-            {/* Change Song / Queue */}
+            {/* Change Song / Queue / Playlists */}
             <button
               type="button"
               onClick={() => onOpenPicker(jamSession.queue.length > 0 ? 'queue' : 'add')}
-              title="Change Song or Queue"
+              title="Change Song, Playlists, or Queue"
               aria-label="Change Song or Open Jam Queue"
               className="min-w-[34px] min-h-[34px] px-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-all"
             >
@@ -1085,6 +1124,19 @@ export function MusicJamBar({ jam, usersById, onOpenPicker, onShareToChat }: Mus
                 <Plus className="w-3.5 h-3.5" />
               )}
             </button>
+
+            {/* Save Current Song to Playlist */}
+            {onSaveCurrentTrack && (
+              <button
+                type="button"
+                onClick={() => onSaveCurrentTrack(currentTrack)}
+                title="Save this song to a playlist"
+                aria-label="Save current Jam song to playlist"
+                className="min-w-[34px] min-h-[34px] rounded-xl bg-white/5 hover:bg-violet-500/25 text-zinc-200 hover:text-fuchsia-200 flex items-center justify-center active:scale-95 transition-all"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             {/* Share Jam Invite Card to Chat */}
             {onShareToChat && (

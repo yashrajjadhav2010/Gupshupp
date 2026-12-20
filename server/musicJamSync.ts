@@ -29,6 +29,7 @@ interface ServerJamSession {
   positionSec: number;
   updatedAt: string;
   listeners: string[];
+  loopMode?: 'off' | 'queue' | 'track';
   rev: number;
   lastActionBy?: string;
   lastActionText?: string;
@@ -139,6 +140,7 @@ function sanitizeSession(
     positionSec,
     updatedAt,
     listeners: Array.from(listenersSet),
+    loopMode: obj.loopMode === 'queue' || obj.loopMode === 'track' ? obj.loopMode : 'off',
     rev: nextRev,
     lastActionBy: actorUserId,
     ...(lastActionText ? { lastActionText } : {}),

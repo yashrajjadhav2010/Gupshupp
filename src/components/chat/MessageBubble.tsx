@@ -20,7 +20,15 @@ import {
   Star,
   Timer,
 } from 'lucide-react';
-import { AppTab, ChatAmaQuestion, ChatTheme, EventRsvpStatus, Message, UserProfile } from '../../types';
+import {
+  AppTab,
+  ChatAmaQuestion,
+  ChatTheme,
+  EventRsvpStatus,
+  JamPlaylistShareMeta,
+  Message,
+  UserProfile,
+} from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import {
@@ -35,6 +43,7 @@ import { CustomAvatarSvg } from './AvatarStickerStudio';
 import { AmaBoxMessageBubble } from './AmaBoxMessageBubble';
 import { EventMessageBubble } from './EventMessageBubble';
 import { JamInviteMessageBubble } from './JamInviteMessageBubble';
+import { JamPlaylistMessageBubble } from './JamPlaylistMessageBubble';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
@@ -101,6 +110,9 @@ interface MessageBubbleProps {
   isJamListening?: boolean;
   onJoinOrPlayJam?: (track: YouTubeLookupResult) => void;
   onQueueJam?: (track: YouTubeLookupResult) => void;
+  onPlayJamPlaylist?: (tracks: YouTubeLookupResult[], name?: string) => void;
+  onQueueJamPlaylist?: (tracks: YouTubeLookupResult[], name?: string) => void;
+  onSaveSharedJamPlaylist?: (playlist: JamPlaylistShareMeta) => Promise<void> | void;
   onSubmitChatAma?: (msg: Message, text: string) => Promise<boolean>;
   onAnswerChatAmaToBlink?: (msg: Message, q: ChatAmaQuestion) => void;
   activeReactionPulse?: { kind: ReactionEffectKind; key: number } | null;
@@ -402,6 +414,9 @@ export function MessageBubble({
   isJamListening = false,
   onJoinOrPlayJam,
   onQueueJam,
+  onPlayJamPlaylist,
+  onQueueJamPlaylist,
+  onSaveSharedJamPlaylist,
   onSubmitChatAma,
   onAnswerChatAmaToBlink,
   activeReactionPulse = null,
@@ -566,6 +581,13 @@ export function MessageBubble({
     message.media_meta?.cardKind === 'jam_invite'
       ? message.media_meta?.jamInvite
       : undefined;
+  const jamPlaylistShare =
+    !message.is_deleted &&
+    !message.is_view_once &&
+    isRevealed &&
+    message.media_meta?.cardKind === 'jam_playlist'
+      ? (message.media_meta?.jamPlaylist as JamPlaylistShareMeta | undefined)
+      : undefined;
   const amaBox =
     !message.is_deleted && !message.is_view_once && isRevealed
       ? parseChatAmaBox(message.media_meta)
@@ -579,7 +601,7 @@ export function MessageBubble({
       ? parseMentionChatCard(message.media_meta)
       : null;
   const isStandaloneRichCard =
-    Boolean(jamInvite || amaBox || officialAlert) &&
+    Boolean(jamInvite || jamPlaylistShare || amaBox || officialAlert) &&
     !message.reply_to_preview &&
     !isPendingScheduled;
 
@@ -1105,6 +1127,16 @@ export function MessageBubble({
                 isJamListening={isJamListening}
                 onJoinOrPlay={(track) => onJoinOrPlayJam?.(track)}
                 onEnqueue={onQueueJam ? (track) => onQueueJam(track) : undefined}
+              />
+            ) : jamPlaylistShare ? (
+              <JamPlaylistMessageBubble
+                playlist={jamPlaylistShare}
+                isJamActive={Boolean(isJamActive)}
+                onPlayPlaylist={(tracks, name) => onPlayJamPlaylist?.(tracks, name)}
+                onQueuePlaylist={
+                  onQueueJamPlaylist ? (tracks, name) => onQueueJamPlaylist(tracks, name) : undefined
+                }
+                onSavePlaylist={onSaveSharedJamPlaylist}
               />
             ) : amaBox ? (
               <AmaBoxMessageBubble

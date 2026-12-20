@@ -17,6 +17,9 @@ import {
   GameData,
   GameType,
   GameVariant,
+  JamPlaylist,
+  JamPlaylistThemeId,
+  JamPlaylistTrack,
   Message,
   MessageRequest,
   MessageType,
@@ -400,6 +403,45 @@ interface AppContextValue {
   createSparkCollection: (name: string, initialSparkId?: string) => Promise<SparkCollection | null>;
   deleteSparkCollection: (collectionId: string) => Promise<void>;
   toggleSparkInCollection: (collectionId: string, sparkId: string) => Promise<void>;
+  jamPlaylists: JamPlaylist[];
+  createJamPlaylist: (
+    name: string,
+    initialTracks?: Omit<JamPlaylistTrack, 'addedAt'>[],
+    options?: { description?: string; themeId?: JamPlaylistThemeId }
+  ) => Promise<JamPlaylist | null>;
+  renameJamPlaylist: (playlistId: string, name: string) => Promise<void>;
+  updateJamPlaylistMeta: (
+    playlistId: string,
+    patch: {
+      name?: string;
+      description?: string;
+      themeId?: JamPlaylistThemeId;
+      pinned?: boolean;
+    }
+  ) => Promise<void>;
+  deleteJamPlaylist: (playlistId: string) => Promise<void>;
+  duplicateJamPlaylist: (playlistId: string) => Promise<JamPlaylist | null>;
+  addTrackToJamPlaylist: (
+    playlistId: string,
+    track: Omit<JamPlaylistTrack, 'addedAt'>
+  ) => Promise<boolean>;
+  removeTrackFromJamPlaylist: (playlistId: string, videoId: string) => Promise<void>;
+  reorderTrackInJamPlaylist: (
+    playlistId: string,
+    videoId: string,
+    direction: 'up' | 'down'
+  ) => Promise<void>;
+  toggleTrackInJamPlaylist: (
+    playlistId: string,
+    track: Omit<JamPlaylistTrack, 'addedAt'>
+  ) => Promise<boolean>;
+  markJamPlaylistPlayed: (playlistId: string) => Promise<void>;
+  saveExternalJamPlaylist: (payload: {
+    name: string;
+    description?: string;
+    themeId?: JamPlaylistThemeId;
+    tracks: Omit<JamPlaylistTrack, 'addedAt'>[];
+  }) => Promise<JamPlaylist | null>;
   publishNote: (payload: {
     text: string;
     themeId: string;
@@ -5490,6 +5532,281 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [currentUser, persistSavedSparks, savedCollections, savedSparkIds]
   );
 
+  // Jam Playlists (synced via vault_settings with localStorage fallback)
+  const jamPlaylistStorageKey = currentUser?.id
+    ? `gupshup_jam_playlists_v1:${currentUser.id}`
+    : 'gupshup_jam_playlists_v1';
+
+  const legacyJamPlaylists = useMemo<JamPlaylist[]>(() => {
+    try {
+      const raw = localStorage.getItem(jamPlaylistStorageKey);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }, [jamPlaylistStorageKey]);
+
+  const jamPlaylists = useMemo<JamPlaylist[]>(() => {
+    const fromVault = currentUser?.vault_settings?.jamPlaylists;
+    if (Array.isArray(fromVault)) return fromVault;
+    return legacyJamPlaylists;
+  }, [currentUser?.vault_settings?.jamPlaylists, legacyJamPlaylists]);
+
+  const persistJamPlaylists = useCallback(
+    async (nextPlaylists: JamPlaylist[]) => {
+      try {
+        localStorage.setItem(jamPlaylistStorageKey, JSON.stringify(nextPlaylists));
+      } catch {
+        // Ignore storage error
+      }
+      await updateVaultSettings({ jamPlaylists: nextPlaylists });
+    },
+    [jamPlaylistStorageKey, updateVaultSettings]
+  );
+
+  const createJamPlaylist = useCallback(
+    async (
+      name: string,
+      initialTracks?: Omit<JamPlaylistTrack, 'addedAt'>[],
+      options?: { description?: string; themeId?: JamPlaylistThemeId }
+    ): Promise<JamPlaylist | null> => {
+      if (!currentUser) return null;
+      const cleanName = name.trim().slice(0, 40);
+      if (!cleanName) return null;
+      const now = new Date().toISOString();
+      const seen = new Set<string>();
+      const tracks: JamPlaylistTrack[] = [];
+      for (const t of initialTracks || []) {
+        if (!t?.videoId || seen.has(t.videoId)) continue;
+        seen.add(t.videoId);
+        tracks.push({
+          videoId: t.videoId,
+          title: t.title.trim() || `YouTube Track (${t.videoId})`,
+          channel: t.channel.trim() || 'YouTube',
+          thumbnail: t.thumbnail || `https://i.ytimg.com/vi/${t.videoId}/hqdefault.jpg`,
+          durationSec: t.durationSec,
+          addedAt: now,
+        });
+        if (tracks.length >= 100) break;
+      }
+      const created: JamPlaylist = {
+        id: `jpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        description: options?.description?.trim().slice(0, 120) || '',
+        themeId: options?.themeId || 'violet',
+        pinned: false,
+        playCount: 0,
+        tracks,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...jamPlaylists].slice(0, 40);
+      await persistJamPlaylists(next);
+      return created;
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const renameJamPlaylist = useCallback(
+    async (playlistId: string, name: string) => {
+      if (!currentUser) return;
+      const cleanName = name.trim().slice(0, 40);
+      if (!cleanName) return;
+      const now = new Date().toISOString();
+      const next = jamPlaylists.map((pl) =>
+        pl.id === playlistId ? { ...pl, name: cleanName, updatedAt: now } : pl
+      );
+      await persistJamPlaylists(next);
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const updateJamPlaylistMeta = useCallback(
+    async (
+      playlistId: string,
+      patch: {
+        name?: string;
+        description?: string;
+        themeId?: JamPlaylistThemeId;
+        pinned?: boolean;
+      }
+    ) => {
+      if (!currentUser) return;
+      const now = new Date().toISOString();
+      const next = jamPlaylists.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        const nextName =
+          typeof patch.name === 'string' && patch.name.trim()
+            ? patch.name.trim().slice(0, 40)
+            : pl.name;
+        return {
+          ...pl,
+          name: nextName,
+          description:
+            typeof patch.description === 'string'
+              ? patch.description.trim().slice(0, 120)
+              : pl.description,
+          themeId: patch.themeId ?? pl.themeId,
+          pinned: patch.pinned !== undefined ? patch.pinned : pl.pinned,
+          updatedAt: now,
+        };
+      });
+      await persistJamPlaylists(next);
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const deleteJamPlaylist = useCallback(
+    async (playlistId: string) => {
+      if (!currentUser) return;
+      const next = jamPlaylists.filter((pl) => pl.id !== playlistId);
+      await persistJamPlaylists(next);
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const duplicateJamPlaylist = useCallback(
+    async (playlistId: string): Promise<JamPlaylist | null> => {
+      if (!currentUser) return null;
+      const source = jamPlaylists.find((pl) => pl.id === playlistId);
+      if (!source) return null;
+      const copyName = `${source.name.slice(0, 32)} (Copy)`;
+      return createJamPlaylist(copyName, source.tracks, {
+        description: source.description,
+        themeId: source.themeId,
+      });
+    },
+    [createJamPlaylist, currentUser, jamPlaylists]
+  );
+
+  const addTrackToJamPlaylist = useCallback(
+    async (
+      playlistId: string,
+      track: Omit<JamPlaylistTrack, 'addedAt'>
+    ): Promise<boolean> => {
+      if (!currentUser || !track?.videoId) return false;
+      let added = false;
+      const now = new Date().toISOString();
+      const next = jamPlaylists.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        if (pl.tracks.some((t) => t.videoId === track.videoId)) return pl;
+        if (pl.tracks.length >= 100) return pl;
+        added = true;
+        const entry: JamPlaylistTrack = {
+          videoId: track.videoId,
+          title: track.title.trim() || `YouTube Track (${track.videoId})`,
+          channel: track.channel.trim() || 'YouTube',
+          thumbnail: track.thumbnail || `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`,
+          durationSec: track.durationSec,
+          addedAt: now,
+        };
+        return {
+          ...pl,
+          tracks: [...pl.tracks, entry],
+          updatedAt: now,
+        };
+      });
+      if (added) {
+        await persistJamPlaylists(next);
+      }
+      return added;
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const removeTrackFromJamPlaylist = useCallback(
+    async (playlistId: string, videoId: string) => {
+      if (!currentUser) return;
+      const now = new Date().toISOString();
+      const next = jamPlaylists.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        return {
+          ...pl,
+          tracks: pl.tracks.filter((t) => t.videoId !== videoId),
+          updatedAt: now,
+        };
+      });
+      await persistJamPlaylists(next);
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const reorderTrackInJamPlaylist = useCallback(
+    async (playlistId: string, videoId: string, direction: 'up' | 'down') => {
+      if (!currentUser) return;
+      const now = new Date().toISOString();
+      const next = jamPlaylists.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        const idx = pl.tracks.findIndex((t) => t.videoId === videoId);
+        if (idx === -1) return pl;
+        const swapWith = direction === 'up' ? idx - 1 : idx + 1;
+        if (swapWith < 0 || swapWith >= pl.tracks.length) return pl;
+        const updatedTracks = [...pl.tracks];
+        const [moved] = updatedTracks.splice(idx, 1);
+        updatedTracks.splice(swapWith, 0, moved);
+        return {
+          ...pl,
+          tracks: updatedTracks,
+          updatedAt: now,
+        };
+      });
+      await persistJamPlaylists(next);
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const toggleTrackInJamPlaylist = useCallback(
+    async (
+      playlistId: string,
+      track: Omit<JamPlaylistTrack, 'addedAt'>
+    ): Promise<boolean> => {
+      if (!currentUser || !track?.videoId) return false;
+      const target = jamPlaylists.find((pl) => pl.id === playlistId);
+      if (!target) return false;
+      if (target.tracks.some((t) => t.videoId === track.videoId)) {
+        await removeTrackFromJamPlaylist(playlistId, track.videoId);
+        return false;
+      }
+      return addTrackToJamPlaylist(playlistId, track);
+    },
+    [addTrackToJamPlaylist, currentUser, jamPlaylists, removeTrackFromJamPlaylist]
+  );
+
+  const markJamPlaylistPlayed = useCallback(
+    async (playlistId: string) => {
+      if (!currentUser) return;
+      const now = new Date().toISOString();
+      const next = jamPlaylists.map((pl) =>
+        pl.id === playlistId
+          ? {
+              ...pl,
+              playCount: (pl.playCount || 0) + 1,
+              lastPlayedAt: now,
+            }
+          : pl
+      );
+      await persistJamPlaylists(next);
+    },
+    [currentUser, jamPlaylists, persistJamPlaylists]
+  );
+
+  const saveExternalJamPlaylist = useCallback(
+    async (payload: {
+      name: string;
+      description?: string;
+      themeId?: JamPlaylistThemeId;
+      tracks: Omit<JamPlaylistTrack, 'addedAt'>[];
+    }): Promise<JamPlaylist | null> => {
+      return createJamPlaylist(payload.name, payload.tracks, {
+        description: payload.description,
+        themeId: payload.themeId,
+      });
+    },
+    [createJamPlaylist]
+  );
+
   const unlockAllChats = useCallback(async () => {
     if (!authUserId) return;
     const locked = chats.filter((c) => c.locked_by?.includes(authUserId));
@@ -6764,6 +7081,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createSparkCollection,
         deleteSparkCollection,
         toggleSparkInCollection,
+        jamPlaylists,
+        createJamPlaylist,
+        renameJamPlaylist,
+        updateJamPlaylistMeta,
+        deleteJamPlaylist,
+        duplicateJamPlaylist,
+        addTrackToJamPlaylist,
+        removeTrackFromJamPlaylist,
+        reorderTrackInJamPlaylist,
+        toggleTrackInJamPlaylist,
+        markJamPlaylistPlayed,
+        saveExternalJamPlaylist,
         publishNote,
         clearNote,
         toggleNoteLike,

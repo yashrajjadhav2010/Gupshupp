@@ -18,11 +18,20 @@ interface SearchCacheEntry {
 }
 
 const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_PLAYLIST_ID_REGEX = /^[A-Za-z0-9_-]{10,64}$/;
 const SEARCH_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min cache to conserve free YouTube quota
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX = 30;
 
+interface PlaylistCacheEntry {
+  expiresAt: number;
+  title: string;
+  playlistId: string;
+  items: YouTubeSearchItem[];
+}
+
 const searchCache = new Map<string, SearchCacheEntry>();
+const playlistCache = new Map<string, PlaylistCacheEntry>();
 const rateLimits = new Map<string, { count: number; resetAt: number }>();
 
 function decodeBasicEntities(input: string): string {
@@ -339,6 +348,175 @@ export function attachYouTubeRoutes(app: Express): void {
       });
     } catch {
       res.json({ item: fallback });
+    }
+  });
+
+  // Import public YouTube playlist (uses YOUTUBE_API_KEY when available, with zero-quota YouTube Atom feed fallback)
+  app.get('/api/youtube/playlist', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const playlistId = typeof req.query.list === 'string' ? req.query.list.trim() : '';
+    if (!YOUTUBE_PLAYLIST_ID_REGEX.test(playlistId)) {
+      res.status(400).json({ error: 'Invalid YouTube playlist ID.' });
+      return;
+    }
+
+    const cached = playlistCache.get(playlistId);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json({
+        playlistId: cached.playlistId,
+        title: cached.title,
+        items: cached.items,
+        cached: true,
+      });
+      return;
+    }
+
+    if (!checkRateLimit(req)) {
+      res.status(429).json({ error: 'Too many requests. Please wait a moment.' });
+      return;
+    }
+
+    const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+
+    try {
+      if (apiKey) {
+        const [metaRes, itemsRes] = await Promise.all([
+          fetch(
+            `https://www.googleapis.com/youtube/v3/playlists?${new URLSearchParams({
+              part: 'snippet',
+              id: playlistId,
+              key: apiKey,
+            }).toString()}`,
+            { signal: AbortSignal.timeout(6000) }
+          ).catch(() => null),
+          fetch(
+            `https://www.googleapis.com/youtube/v3/playlistItems?${new URLSearchParams({
+              part: 'snippet,status',
+              maxResults: '25',
+              playlistId,
+              key: apiKey,
+            }).toString()}`,
+            { signal: AbortSignal.timeout(8000) }
+          ).catch(() => null),
+        ]);
+
+        if (itemsRes && itemsRes.ok) {
+          const metaJson = metaRes && metaRes.ok ? ((await metaRes.json().catch(() => ({}))) as { items?: any[] }) : { items: [] };
+          const playlistTitle = decodeBasicEntities(
+            String(metaJson?.items?.[0]?.snippet?.title || 'YouTube Playlist')
+          ).slice(0, 60);
+
+          const itemsJson = (await itemsRes.json().catch(() => ({}))) as { items?: any[] };
+          const baseItems: YouTubeSearchItem[] = (itemsJson.items || [])
+            .map((entry) => {
+              const snippet = entry?.snippet || {};
+              const videoId = String(snippet?.resourceId?.videoId || '');
+              if (!YOUTUBE_ID_REGEX.test(videoId)) return null;
+              const privacy = entry?.status?.privacyStatus;
+              if (privacy === 'private') return null;
+              const rawThumb =
+                snippet?.thumbnails?.medium?.url ||
+                snippet?.thumbnails?.high?.url ||
+                snippet?.thumbnails?.default?.url;
+              return {
+                videoId,
+                title: decodeBasicEntities(String(snippet?.title || 'YouTube Track')),
+                channel: decodeBasicEntities(
+                  String(snippet?.videoOwnerChannelTitle || snippet?.channelTitle || 'YouTube')
+                ),
+                thumbnail: safeYouTubeThumbnail(rawThumb, videoId),
+              };
+            })
+            .filter((x): x is YouTubeSearchItem => Boolean(x));
+
+          if (baseItems.length > 0) {
+            const detailsMap = await fetchVideoDetailsMap(
+              baseItems.map((b) => b.videoId),
+              apiKey
+            );
+            const items = baseItems
+              .map((item) => {
+                const det = detailsMap[item.videoId];
+                return det ? { ...item, durationSec: det.durationSec, embeddable: det.embeddable } : item;
+              })
+              .filter((item) => item.embeddable !== false);
+
+            playlistCache.set(playlistId, {
+              expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+              playlistId,
+              title: playlistTitle,
+              items,
+            });
+
+            res.json({ playlistId, title: playlistTitle, items, cached: false });
+            return;
+          }
+        }
+      }
+
+      // Zero-quota public YouTube playlist RSS/Atom feed fallback
+      const feedRes = await fetch(
+        `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(playlistId)}`,
+        { signal: AbortSignal.timeout(7000) }
+      );
+      if (!feedRes.ok) {
+        res.status(404).json({
+          error: 'Could not import this playlist. Make sure it is a public YouTube playlist.',
+        });
+        return;
+      }
+
+      const xml = await feedRes.text();
+      const firstEntryIdx = xml.indexOf('<entry>');
+      const headerXml = firstEntryIdx > 0 ? xml.slice(0, firstEntryIdx) : xml;
+      const feedTitleMatch = /<title>([^<]+)<\/title>/i.exec(headerXml);
+      const playlistTitle = decodeBasicEntities((feedTitleMatch?.[1] || 'YouTube Playlist').trim()).slice(
+        0,
+        60
+      );
+
+      const entryMatches = xml.match(/<entry>[\s\S]*?<\/entry>/gi) || [];
+      const items: YouTubeSearchItem[] = [];
+      const seen = new Set<string>();
+      for (const entryXml of entryMatches.slice(0, 25)) {
+        const idMatch = /<yt:videoId>([A-Za-z0-9_-]{11})<\/yt:videoId>/i.exec(entryXml);
+        const videoId = idMatch?.[1] || '';
+        if (!videoId || seen.has(videoId)) continue;
+        seen.add(videoId);
+        const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(entryXml);
+        const authorMatch = /<author>[\s\S]*?<name>([\s\S]*?)<\/name>[\s\S]*?<\/author>/i.exec(entryXml);
+        items.push({
+          videoId,
+          title: decodeBasicEntities((titleMatch?.[1] || `YouTube Track (${videoId})`).trim()),
+          channel: decodeBasicEntities((authorMatch?.[1] || 'YouTube').trim()),
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          embeddable: true,
+        });
+      }
+
+      if (items.length === 0) {
+        res.status(404).json({
+          error: 'No playable public songs found in that playlist.',
+        });
+        return;
+      }
+
+      if (playlistCache.size > 100) {
+        const oldestKey = playlistCache.keys().next().value;
+        if (oldestKey) playlistCache.delete(oldestKey);
+      }
+      playlistCache.set(playlistId, {
+        expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+        playlistId,
+        title: playlistTitle,
+        items,
+      });
+
+      res.json({ playlistId, title: playlistTitle, items, cached: false });
+    } catch {
+      res.status(502).json({
+        error: 'Could not reach YouTube to import this playlist right now.',
+      });
     }
   });
 }
