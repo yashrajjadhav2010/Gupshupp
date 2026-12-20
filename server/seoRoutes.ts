@@ -1,4 +1,6 @@
 import type { Express, Request } from 'express';
+import { listActivePublicInviteCodes } from './inviteRoutes.ts';
+import { listPublicProfileHandles } from './publicShareRoutes.ts';
 
 function resolveBaseUrl(req: Request): string {
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
@@ -19,6 +21,15 @@ function resolveBaseUrl(req: Request): string {
   return '';
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 export function attachSeoRoutes(app: Express): void {
   app.get('/robots.txt', (req, res) => {
     const baseUrl = resolveBaseUrl(req);
@@ -36,19 +47,47 @@ export function attachSeoRoutes(app: Express): void {
     );
   });
 
-  app.get('/sitemap.xml', (req, res) => {
+  app.get('/sitemap.xml', async (req, res) => {
     const baseUrl = resolveBaseUrl(req);
-    const rootLoc = baseUrl ? `${baseUrl}/` : '/';
+    const prefix = baseUrl || '';
     const today = new Date().toISOString().split('T')[0];
 
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${rootLoc}</loc>
+    const [handles, invites] = await Promise.all([
+      listPublicProfileHandles().catch(() => []),
+      Promise.resolve(listActivePublicInviteCodes()),
+    ]);
+
+    const urls: string[] = [
+      `  <url>
+    <loc>${escapeXml(`${prefix}/`)}</loc>
     <lastmod>${today}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
-  </url>
+  </url>`,
+    ];
+
+    for (const handle of handles) {
+      urls.push(`  <url>
+    <loc>${escapeXml(`${prefix}/@${encodeURIComponent(handle)}`)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>`);
+    }
+
+    for (const inv of invites) {
+      const mod = inv.updatedAt ? inv.updatedAt.split('T')[0] : today;
+      urls.push(`  <url>
+    <loc>${escapeXml(`${prefix}/join/${encodeURIComponent(inv.code)}`)}</loc>
+    <lastmod>${escapeXml(mod)}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>`);
+    }
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.join('\n')}
 </urlset>
 `;
     res.type('application/xml').send(xml);

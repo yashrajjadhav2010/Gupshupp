@@ -39,6 +39,7 @@ import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { AMA_ICEBREAKER_QUESTIONS, DEFAULT_AMA_PROMPT } from '../../lib/ama';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
 import { getActiveNote } from '../../lib/notes';
+import { buildPublicProfileUrl } from '../../lib/publicLinks';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
@@ -324,7 +325,7 @@ export function UserProfileModal({
   const activeUserNote = canViewPrivate ? getActiveNote(user) : null;
 
   const handleCopyProfileLink = () => {
-    const shareUrl = `${window.location.origin}/?u=${encodeURIComponent(user.handle)}`;
+    const shareUrl = buildPublicProfileUrl(user.handle);
     navigator.clipboard.writeText(shareUrl).catch(() => {});
     setCopiedProfileLink(true);
     window.setTimeout(() => setCopiedProfileLink(false), 1800);

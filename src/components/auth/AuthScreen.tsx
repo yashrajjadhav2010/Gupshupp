@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { SignIn } from '@clerk/react';
 import { Check, Copy, Database, KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
 import { isClerkConfigured, isSupabaseConfigured } from '../../lib/supabase';
+import { parsePublicShareRoute } from '../../lib/publicLinks';
 import { isCloudinaryConfigured } from '../../services/cloudinaryService';
+import { PublicShareLanding } from '../common/PublicShareLanding';
 import { LegalPoliciesModal, LegalTab } from '../modals/LegalPoliciesModal';
 
 const SQL_MIGRATION_SNIPPET = `-- Run supabase/migrations/001_gupshup_schema.sql in your Supabase SQL Editor
@@ -18,10 +20,35 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
   const [showSchemaHint, setShowSchemaHint] = useState(false);
   const [copied, setCopied] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
+  const [publicRoute] = useState(() =>
+    typeof window !== 'undefined'
+      ? parsePublicShareRoute(window.location.pathname, window.location.search)
+      : null
+  );
+  const [proceedFromLanding, setProceedFromLanding] = useState(false);
 
   const missingClerk = !isClerkConfigured;
   const missingSupabase = !isSupabaseConfigured;
   const hasConfigGap = missingClerk || missingSupabase;
+
+  if (publicRoute && !proceedFromLanding) {
+    return (
+      <PublicShareLanding
+        route={publicRoute}
+        primaryActionLabel={
+          publicRoute.kind === 'invite'
+            ? 'Sign in to Join Group'
+            : `Sign in to Message @${publicRoute.handle}`
+        }
+        onPrimaryAction={() => setProceedFromLanding(true)}
+        onSecondaryAction={() => {
+          window.history.replaceState({}, '', '/');
+          setProceedFromLanding(true);
+        }}
+        secondaryActionLabel="Continue to Tashaan Sign In"
+      />
+    );
+  }
 
   const handleCopySqlPath = () => {
     navigator.clipboard.writeText(SQL_MIGRATION_SNIPPET).catch(() => {});

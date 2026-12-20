@@ -72,15 +72,24 @@ export function extractInviteCodeFromInput(rawInput: string): string {
   const direct = normalizeInviteCodeClient(trimmed);
   if (direct) return direct;
 
-  // Support full invite URL like https://tashaan.app/?join=abc12345
+  // Support full invite URL like https://tashaan.app/join/abc12345 or ?join=abc12345
   try {
     const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://tashaan.app/${trimmed.replace(/^\/+/, '')}`);
+    const pathMatch = /^\/join\/([a-z0-9_-]{6,24})\/?$/i.exec(parsed.pathname);
+    if (pathMatch?.[1]) {
+      return normalizeInviteCodeClient(pathMatch[1]);
+    }
     const joinParam = parsed.searchParams.get('join');
     if (joinParam) {
       return normalizeInviteCodeClient(joinParam);
     }
   } catch {
     // Fall back to regex extraction
+  }
+
+  const pathRegexMatch = /\/join\/([a-z0-9_-]{6,24})/i.exec(trimmed);
+  if (pathRegexMatch?.[1]) {
+    return normalizeInviteCodeClient(pathRegexMatch[1]);
   }
 
   const match = /[?&]join=([a-z0-9_-]{6,24})/i.exec(trimmed);
@@ -90,9 +99,9 @@ export function extractInviteCodeFromInput(rawInput: string): string {
 export function buildGroupInviteUrl(code: string): string {
   const safeCode = normalizeInviteCodeClient(code) || code.trim();
   if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/?join=${encodeURIComponent(safeCode)}`;
+    return `${window.location.origin}/join/${encodeURIComponent(safeCode)}`;
   }
-  return `/?join=${encodeURIComponent(safeCode)}`;
+  return `/join/${encodeURIComponent(safeCode)}`;
 }
 
 export function readGroupInviteConfig(chat?: Chat | null): GroupInviteConfig | null {

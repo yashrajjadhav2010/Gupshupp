@@ -9,6 +9,10 @@ import { attachInviteRoutes } from './server/inviteRoutes.ts';
 import { attachLinkPreviewRoutes } from './server/linkPreviewRoutes.ts';
 import { attachMusicJamSync } from './server/musicJamSync.ts';
 import { attachOfficialAlertRoutes } from './server/officialAlertRoutes.ts';
+import {
+  attachPublicShareRoutes,
+  createPublicShareHtmlMiddleware,
+} from './server/publicShareRoutes.ts';
 import { attachPushRoutes } from './server/pushRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachSeoRoutes } from './server/seoRoutes.ts';
@@ -31,12 +35,20 @@ async function startServer(): Promise<void> {
   attachInviteRoutes(app, io);
   attachOfficialAlertRoutes(app, io);
   attachLinkPreviewRoutes(app);
+  attachPublicShareRoutes(app);
   attachSeoRoutes(app);
 
   const isProduction = process.env.NODE_ENV === 'production';
+  const distDir = path.resolve(__dirname, 'dist');
 
   if (isProduction) {
-    const distDir = path.resolve(__dirname, 'dist');
+    app.use(
+      createPublicShareHtmlMiddleware({
+        isProduction: true,
+        distDir,
+        rootDir: __dirname,
+      })
+    );
     app.use(express.static(distDir));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io')) {
@@ -56,6 +68,14 @@ async function startServer(): Promise<void> {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.use(
+      createPublicShareHtmlMiddleware({
+        isProduction: false,
+        distDir,
+        rootDir: __dirname,
+        transformDevHtml: (url, html) => vite.transformIndexHtml(url, html),
+      })
+    );
     app.use(vite.middlewares);
   }
 

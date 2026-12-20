@@ -15,9 +15,11 @@ import { GroupInvitePreviewModal } from './components/chat/GroupInvitePreviewMod
 import { MessageRequestsInbox } from './components/chat/MessageRequestsInbox';
 import { NewChatModal } from './components/chat/NewChatModal';
 import { extractInviteCodeFromInput } from './lib/groupInvites';
+import { parsePublicShareRoute } from './lib/publicLinks';
 import { Explore } from './components/explore/Explore';
 import { HashtagFeedModal } from './components/explore/HashtagFeedModal';
 import { UserProfileModal } from './components/explore/UserProfileModal';
+import { PublicShareLanding } from './components/common/PublicShareLanding';
 import { SeoHeadSync } from './components/common/SeoHeadSync';
 import { BottomNav } from './components/layout/BottomNav';
 import { DesktopChatDetails } from './components/layout/DesktopChatDetails';
@@ -148,15 +150,15 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     return () => window.clearInterval(tick);
   }, [breakReminderMinutes, currentUser, isPreviewMode]);
 
-  // Support ?u=<handle> deep links from QR cards & shared profile links
+  // Support /@handle, /u/handle, and ?u=<handle> deep links from public share cards
   useEffect(() => {
     if (handledDeepLinkRef.current || !currentUser || users.length === 0) return;
-    const params = new URLSearchParams(window.location.search);
-    const targetHandle = params.get('u')?.trim().replace(/^@/, '').toLowerCase();
-    if (!targetHandle) {
+    const shareRoute = parsePublicShareRoute(window.location.pathname, window.location.search);
+    if (!shareRoute || shareRoute.kind !== 'profile') {
       handledDeepLinkRef.current = true;
       return;
     }
+    const targetHandle = shareRoute.handle;
     const matched = users.find((u) => u.handle.toLowerCase() === targetHandle);
     if (matched) {
       handledDeepLinkRef.current = true;
@@ -165,28 +167,38 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       } else {
         setViewProfileUserId(matched.id);
       }
-      params.delete('u');
-      const nextQuery = params.toString();
-      const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, '', nextUrl);
+      if (window.location.search.includes('u=')) {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('u');
+        const nextQuery = params.toString();
+        window.history.replaceState(
+          {},
+          '',
+          `/@${encodeURIComponent(matched.handle)}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+        );
+      }
     }
   }, [currentUser, setActiveTab, users]);
 
-  // Support ?join=<code> group invite deep links & in-app invite link clicks
+  // Support /join/<code> and ?join=<code> group invite deep links & in-app invite link clicks
   useEffect(() => {
     if (!currentUser) return;
     if (!handledJoinDeepLinkRef.current) {
       handledJoinDeepLinkRef.current = true;
-      const params = new URLSearchParams(window.location.search);
-      const rawJoin = params.get('join');
-      const code = rawJoin ? extractInviteCodeFromInput(rawJoin) : '';
-      if (code) {
-        setInviteModalCode(code);
+      const shareRoute = parsePublicShareRoute(window.location.pathname, window.location.search);
+      if (shareRoute?.kind === 'invite') {
+        setInviteModalCode(shareRoute.code);
         setInviteModalOpen(true);
-        params.delete('join');
-        const nextQuery = params.toString();
-        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
-        window.history.replaceState({}, '', nextUrl);
+        if (window.location.search.includes('join=')) {
+          const params = new URLSearchParams(window.location.search);
+          params.delete('join');
+          const nextQuery = params.toString();
+          window.history.replaceState(
+            {},
+            '',
+            `/join/${encodeURIComponent(shareRoute.code)}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+          );
+        }
       }
     }
 
@@ -859,6 +871,33 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
 function PreviewGate() {
   const { previewOnboarding } = useApp();
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [publicRoute] = useState(() =>
+    typeof window !== 'undefined'
+      ? parsePublicShareRoute(window.location.pathname, window.location.search)
+      : null
+  );
+  const [enteredFromLanding, setEnteredFromLanding] = useState(false);
+
+  if (publicRoute && !enteredFromLanding) {
+    return (
+      <>
+        <PublicShareLanding
+          route={publicRoute}
+          primaryActionLabel={
+            publicRoute.kind === 'invite'
+              ? 'Open Group Invite in Tashaan'
+              : `Open @${publicRoute.handle} in Tashaan`
+          }
+          onPrimaryAction={() => setEnteredFromLanding(true)}
+          onSecondaryAction={() => {
+            window.history.replaceState({}, '', '/');
+            setEnteredFromLanding(true);
+          }}
+        />
+        <SplashScreen isAppReady />
+      </>
+    );
+  }
 
   return (
     <>

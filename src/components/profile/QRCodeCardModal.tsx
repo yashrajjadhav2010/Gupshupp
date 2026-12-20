@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, Download, QrCode, X } from 'lucide-react';
+import { Check, Copy, Download, QrCode, Share2, X } from 'lucide-react';
+import { buildPublicProfileUrl, shareOrCopyLink } from '../../lib/publicLinks';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { UserProfile } from '../../types';
@@ -16,9 +17,7 @@ export function QRCodeCardModal({ isOpen, user, onClose }: QRCodeCardModalProps)
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const shareUrl = user
-    ? `${window.location.origin}/?u=${encodeURIComponent(user.handle)}`
-    : '';
+  const shareUrl = user ? buildPublicProfileUrl(user.handle) : '';
 
   useEffect(() => {
     if (!isOpen || !shareUrl) {
@@ -65,6 +64,18 @@ export function QRCodeCardModal({ isOpen, user, onClose }: QRCodeCardModalProps)
     navigator.clipboard.writeText(shareUrl).catch(() => {});
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleNativeShare = async () => {
+    const res = await shareOrCopyLink({
+      url: shareUrl,
+      title: `${user.display_name} (@${user.handle}) — Tashaan`,
+      text: `Connect with me on Tashaan (@${user.handle})`,
+    });
+    if (res === 'copied' || res === 'shared') {
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    }
   };
 
   const handleDownloadQr = () => {
@@ -133,18 +144,27 @@ export function QRCodeCardModal({ isOpen, user, onClose }: QRCodeCardModalProps)
             )}
           </div>
 
-          <p className="text-[11px] text-zinc-400 leading-snug">
-            Scan with any camera to open <span className="text-zinc-200 font-semibold">@{user.handle}</span> on Tashaan.
-          </p>
+          <div className="px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-[11px] font-mono text-fuchsia-200 truncate">
+            {shareUrl.replace(/^https?:\/\//i, '')}
+          </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleCopy}
+              onClick={() => void handleNativeShare()}
               className="flex-1 min-h-[42px] px-3 py-2 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
             >
-              {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
+              {copiedLink ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+              <span>{copiedLink ? 'Shared / Copied!' : 'Share'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copy link"
+              aria-label="Copy profile link"
+              className="min-h-[42px] px-3 py-2 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center active:scale-[0.98] transition-all"
+            >
+              <Copy className="w-4 h-4" />
             </button>
             <button
               type="button"
@@ -152,10 +172,9 @@ export function QRCodeCardModal({ isOpen, user, onClose }: QRCodeCardModalProps)
               disabled={!qrDataUrl}
               title="Download QR PNG"
               aria-label="Download QR PNG"
-              className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              className="min-h-[42px] px-3 py-2 rounded-2xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition-all"
             >
               <Download className="w-4 h-4" />
-              <span>Save</span>
             </button>
           </div>
         </div>

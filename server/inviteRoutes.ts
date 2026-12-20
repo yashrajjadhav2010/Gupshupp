@@ -280,6 +280,20 @@ async function addMemberToSupabaseChat(
   }
 }
 
+export function getPublicInviteByCode(codeRaw: string, viewerUserId?: string) {
+  const code = normalizeInviteCode(codeRaw);
+  if (!code) return null;
+  const record = loadInvitesSync().find((item) => item.code === code && item.enabled);
+  return record ? toPublicInviteView(record, viewerUserId) : null;
+}
+
+export function listActivePublicInviteCodes(): { code: string; updatedAt: string }[] {
+  return loadInvitesSync()
+    .filter((item) => item.enabled)
+    .slice(0, 100)
+    .map((item) => ({ code: item.code, updatedAt: item.updatedAt }));
+}
+
 export function attachInviteRoutes(app: Express, io?: SocketIOServer): void {
   app.get('/api/invites/chat/:chatId/status', (req: Request, res: Response) => {
     const chatId = String(req.params.chatId || '').trim();

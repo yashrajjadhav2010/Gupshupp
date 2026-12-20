@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useApp } from '../../contexts/AppContext';
+import { parsePublicShareRoute } from '../../lib/publicLinks';
 import { AppTab } from '../../types';
 
 const TAB_META: Record<AppTab, { title: string; description: string }> = {
@@ -39,6 +40,10 @@ export function SeoHeadSync() {
   const { activeTab, chats, activeChatId, currentUser, usersById } = useApp();
 
   useEffect(() => {
+    if (parsePublicShareRoute(window.location.pathname, window.location.search)) {
+      return;
+    }
+
     const baseMeta = TAB_META[activeTab] || TAB_META.chats;
 
     const unreadCount = chats.reduce((sum, c) => {

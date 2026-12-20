@@ -15,13 +15,18 @@ function getLocalInviteCodeIfMatching(rawUrl: string): string | null {
   if (!safe) return null;
   try {
     const parsed = new URL(safe);
-    const joinParam = parsed.searchParams.get('join');
-    if (!joinParam) return null;
     const isSameOrigin =
       typeof window !== 'undefined' && parsed.origin === window.location.origin;
     const hostLower = parsed.hostname.toLowerCase();
     const isAppHost = hostLower.includes('tashaan') || hostLower.includes('tashan') || hostLower.includes('gupshup');
     if (!isSameOrigin && !isAppHost) return null;
+
+    const pathMatch = /^\/join\/([a-z0-9_-]{6,24})\/?$/i.exec(parsed.pathname);
+    if (pathMatch?.[1]) {
+      return extractInviteCodeFromInput(pathMatch[1]) || null;
+    }
+    const joinParam = parsed.searchParams.get('join');
+    if (!joinParam) return null;
     return extractInviteCodeFromInput(joinParam) || null;
   } catch {
     return null;
