@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   ExternalLink,
+  Film,
   Link2,
   Loader2,
   Lock,
@@ -11,9 +12,11 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Ticket,
   Users,
 } from 'lucide-react';
 import { PublicGroupInvitePreview } from '../../lib/groupInvites';
+import { WatchPartyLookupPreview } from '../../types';
 import {
   buildPublicProfileUrl,
   PublicShareRoute,
@@ -62,6 +65,7 @@ export function PublicShareLanding({
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<PublicProfileData | null>(null);
   const [invite, setInvite] = useState<PublicGroupInvitePreview | null>(null);
+  const [watchPreview, setWatchPreview] = useState<WatchPartyLookupPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedState, setCopiedState] = useState(false);
 
@@ -71,6 +75,7 @@ export function PublicShareLanding({
     setError(null);
     setProfile(null);
     setInvite(null);
+    setWatchPreview(null);
 
     if (route.kind === 'profile') {
       fetch(`/api/public/profile/${encodeURIComponent(route.handle)}`)
@@ -88,6 +93,27 @@ export function PublicShareLanding({
         .catch(() => {
           if (cancelled) return;
           setError('Unable to load profile details right now.');
+          setLoading(false);
+        });
+    } else if (route.kind === 'watch') {
+      fetch(`/api/watch-party/lookup/${encodeURIComponent(route.code)}`)
+        .then(async (res) => {
+          const data = (await res.json()) as {
+            preview?: WatchPartyLookupPreview;
+            error?: string;
+          };
+          if (cancelled) return;
+          if (!res.ok || !data.preview) {
+            setError(data.error || 'This Watch Party room is unavailable or has ended.');
+          } else {
+            setWatchPreview(data.preview);
+            document.title = `Join "${data.preview.name}" Watch Party — Tashaan`;
+          }
+          setLoading(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setError('Unable to load Watch Party details right now.');
           setLoading(false);
         });
     } else {
@@ -122,14 +148,20 @@ export function PublicShareLanding({
     const shareUrl =
       route.kind === 'profile'
         ? buildPublicProfileUrl(profile?.handle || route.handle)
+        : route.kind === 'watch'
+        ? `${window.location.origin}/watch/${encodeURIComponent(route.code)}`
         : `${window.location.origin}/join/${encodeURIComponent(route.code)}`;
     const title =
       route.kind === 'profile'
         ? `${profile?.display_name || `@${route.handle}`} on Tashaan`
+        : route.kind === 'watch'
+        ? `Join ${watchPreview?.name || 'Watch Party'} on Tashaan`
         : `Join ${invite?.groupName || 'Group Chat'} on Tashaan`;
     const text =
       route.kind === 'profile'
         ? `Connect with @${profile?.handle || route.handle} on Tashaan`
+        : route.kind === 'watch'
+        ? `Watch together in "${watchPreview?.name || 'Watch Party'}" on Tashaan`
         : `You're invited to join ${invite?.groupName || 'this group'} on Tashaan`;
 
     const result = await shareOrCopyLink({ url: shareUrl, title, text });
@@ -190,6 +222,8 @@ export function PublicShareLanding({
               <span>
                 {route.kind === 'profile'
                   ? `Loading @${route.handle}'s Tashaan profile...`
+                  : route.kind === 'watch'
+                  ? 'Loading Watch Party room...'
                   : 'Loading group invite preview...'}
               </span>
             </div>
@@ -200,7 +234,11 @@ export function PublicShareLanding({
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-lg font-extrabold text-white">
-                  {route.kind === 'profile' ? 'Profile Not Found' : 'Invite Unavailable'}
+                  {route.kind === 'profile'
+                    ? 'Profile Not Found'
+                    : route.kind === 'watch'
+                    ? 'Watch Party Unavailable'
+                    : 'Invite Unavailable'}
                 </h1>
                 <p className="text-xs text-zinc-400 leading-relaxed max-w-xs mx-auto">{error}</p>
               </div>
@@ -397,6 +435,91 @@ export function PublicShareLanding({
                     type="button"
                     onClick={onSecondaryAction}
                     className="w-full min-h-[42px] px-4 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-300 transition-colors"
+                  >
+                    {secondaryActionLabel}
+                  </button>
+                )}
+              </div>
+            </>
+          ) : route.kind === 'watch' && watchPreview ? (
+            <>
+              <div className="flex flex-col items-center text-center space-y-3">
+                <div className="w-16 h-16 rounded-2xl bg-[#1a130b] border border-[#D4AF37]/35 flex items-center justify-center text-[#F5D061] shadow-xl shadow-black/50">
+                  <Film className="w-7 h-7" />
+                </div>
+
+                <div className="space-y-1.5 w-full min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D4AF37] inline-flex items-center gap-1.5">
+                    {watchPreview.visibility === 'private' ? (
+                      <>
+                        <Lock className="w-3 h-3 text-[#BE123C]" />
+                        <span>Private Screening Suite</span>
+                      </>
+                    ) : (
+                      <>
+                        <Ticket className="w-3 h-3" />
+                        <span>Tashaan Cinema Screening</span>
+                      </>
+                    )}
+                  </div>
+
+                  <h1 className="font-editorial text-2xl font-bold text-[#F7F3EA] truncate">
+                    {watchPreview.name}
+                  </h1>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[#A89F94] font-mono-num">
+                    <span className="font-sans">
+                      {watchPreview.participantCount}/{watchPreview.maxParticipants} seated
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-sans text-[#D6CFC4]">
+                      Hosted by <b className="text-[#F7F3EA]">{watchPreview.host.display_name}</b>
+                    </span>
+                    {watchPreview.hasPassword && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans text-[#F5D061]">Passcode required</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {watchPreview.currentVideo && (
+                  <div className="w-full rounded-2xl bg-[#0e0b10] border border-[#D4AF37]/20 p-2.5 flex items-center gap-3 text-left">
+                    <img
+                      src={watchPreview.currentVideo.thumbnail}
+                      alt={watchPreview.currentVideo.title}
+                      className="w-20 h-12 rounded-xl object-cover shrink-0 border border-[#D4AF37]/20"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#D4AF37]">
+                        Now Showing
+                      </div>
+                      <div className="text-xs font-semibold text-[#F7F3EA] truncate">
+                        {watchPreview.currentVideo.title}
+                      </div>
+                      <div className="text-[11px] text-[#A89F94] truncate">
+                        {watchPreview.currentVideo.channel}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onPrimaryAction}
+                  className="w-full min-h-[48px] px-4 rounded-2xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#140E05] text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-[#D4AF37]/15 active:scale-[0.98] transition-all"
+                >
+                  <span>{primaryActionLabel || `Take a Seat in "${watchPreview.name}"`}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                {onSecondaryAction && (
+                  <button
+                    type="button"
+                    onClick={onSecondaryAction}
+                    className="w-full min-h-[42px] px-4 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-[#D6CFC4] transition-colors"
                   >
                     {secondaryActionLabel}
                   </button>

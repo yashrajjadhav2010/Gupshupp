@@ -9,6 +9,7 @@ import {
   Megaphone,
   Repeat2,
   Sparkles,
+  Tv,
   UserCheck,
   UserPlus,
   Users,
@@ -20,6 +21,7 @@ import { canViewerSeeBlink, isUserMentionedInBlink } from '../../lib/blinkExtras
 import { OFFICIAL_ALERT_CATEGORIES, parseOfficialAlertNotification } from '../../lib/officialAlerts';
 import { getFollowingIdSet } from '../../lib/privacy';
 import { getSparkCollab } from '../../lib/sparkContent';
+import { parseWatchPartyNotification } from '../../lib/watchParty';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { AppTab, BlinkStory, FollowRequest } from '../../types';
 import { AnswerAmaModal, AmaAnswerSource } from '../blinks/AnswerAmaModal';
@@ -33,6 +35,7 @@ interface NotificationsModalProps {
   onOpenChat?: (chatId: string) => void;
   onNavigateTab?: (tab: AppTab) => void;
   onViewProfile?: (userId: string) => void;
+  onJoinWatchParty?: (code: string) => void;
 }
 
 export function NotificationsModal({
@@ -42,6 +45,7 @@ export function NotificationsModal({
   onOpenChat,
   onNavigateTab,
   onViewProfile,
+  onJoinWatchParty,
 }: NotificationsModalProps) {
   const {
     currentUser,
@@ -459,6 +463,70 @@ export function NotificationsModal({
                         <span>{amaItem.answered ? 'Answer Again' : 'Answer on Blink'}</span>
                       </button>
                     </div>
+                  </div>
+                );
+              }
+
+              const wpNotif = parseWatchPartyNotification(n);
+              if (wpNotif) {
+                const hostActor = usersById[n.actor_id];
+                return (
+                  <div
+                    key={n.id}
+                    className="p-3 rounded-2xl bg-gradient-to-br from-violet-950/40 via-[#0c0e14] to-fuchsia-950/30 border border-fuchsia-500/30 space-y-2.5"
+                  >
+                    <div className="flex items-start gap-3">
+                      <img
+                        src={
+                          hostActor?.avatar_url ||
+                          getUserAvatarFallback(hostActor?.handle || wpNotif.hostName)
+                        }
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover border border-fuchsia-400/40 shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-300">
+                          <Tv className="w-3 h-3" />
+                          <span>
+                            {wpNotif.kind === 'invite'
+                              ? 'Watch Party Invitation'
+                              : 'Friend Live Watch Party'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-200 mt-0.5 break-words">
+                          <b className="text-white">{wpNotif.hostName}</b>{' '}
+                          {wpNotif.kind === 'invite'
+                            ? 'invited you to watch together in '
+                            : 'started a public Watch Party: '}
+                          <b className="text-fuchsia-300">“{wpNotif.roomName}”</b>
+                        </p>
+                        {wpNotif.videoTitle && (
+                          <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                            Playing: {wpNotif.videoTitle}
+                          </p>
+                        )}
+                        <div className="text-[10px] text-zinc-500 mt-1 font-mono-num">
+                          #{wpNotif.code} · {new Date(n.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {onJoinWatchParty && (
+                      <div className="pl-12">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onJoinWatchParty(wpNotif.code);
+                          }}
+                          className="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white text-[11px] font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all"
+                        >
+                          <Tv className="w-3.5 h-3.5" />
+                          <span>Join Watch Party</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               }

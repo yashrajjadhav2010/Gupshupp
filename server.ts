@@ -16,6 +16,7 @@ import {
 import { attachPushRoutes } from './server/pushRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachSeoRoutes } from './server/seoRoutes.ts';
+import { attachWatchParty } from './server/watchParty.ts';
 import { attachYouTubeRoutes } from './server/youtubeRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -29,6 +30,7 @@ async function startServer(): Promise<void> {
   const httpServer = http.createServer(app);
   const io = attachCallSignaling(app, httpServer);
   attachMusicJamSync(io);
+  attachWatchParty(app, io);
   attachPushRoutes(app);
   attachYouTubeRoutes(app);
   attachReportRoutes(app, io);

@@ -1,6 +1,7 @@
 import type { Express, Request } from 'express';
 import { listActivePublicInviteCodes } from './inviteRoutes.ts';
 import { listPublicProfileHandles } from './publicShareRoutes.ts';
+import { listPublicWatchPartySummaries } from './watchParty.ts';
 
 function resolveBaseUrl(req: Request): string {
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
@@ -52,9 +53,10 @@ export function attachSeoRoutes(app: Express): void {
     const prefix = baseUrl || '';
     const today = new Date().toISOString().split('T')[0];
 
-    const [handles, invites] = await Promise.all([
+    const [handles, invites, publicWatchParties] = await Promise.all([
       listPublicProfileHandles().catch(() => []),
       Promise.resolve(listActivePublicInviteCodes()),
+      Promise.resolve(listPublicWatchPartySummaries()),
     ]);
 
     const urls: string[] = [
@@ -81,6 +83,16 @@ export function attachSeoRoutes(app: Express): void {
     <loc>${escapeXml(`${prefix}/join/${encodeURIComponent(inv.code)}`)}</loc>
     <lastmod>${escapeXml(mod)}</lastmod>
     <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>`);
+    }
+
+    for (const wp of publicWatchParties) {
+      const mod = wp.updatedAt ? wp.updatedAt.split('T')[0] : today;
+      urls.push(`  <url>
+    <loc>${escapeXml(`${prefix}/watch/${encodeURIComponent(wp.code)}`)}</loc>
+    <lastmod>${escapeXml(mod)}</lastmod>
+    <changefreq>hourly</changefreq>
     <priority>0.7</priority>
   </url>`);
     }

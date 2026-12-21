@@ -26,6 +26,7 @@ import { ChatMusicJamController, JAM_REACTION_EMOJIS } from '../../hooks/useChat
 import { computeSyncedJamPosition, YOUTUBE_VIDEO_ID_REGEX } from '../../lib/musicJam';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { MusicJamTrack, UserProfile } from '../../types';
+import { LiveReactionDock, LiveReactionOverlay } from '../common/LiveReactionStage';
 
 import {
   formatMediaTimestamp,
@@ -776,38 +777,14 @@ export function MusicJamBar({
           : 'relative z-20 bg-[#0d0e17]/95 backdrop-blur-xl border-b border-fuchsia-500/20 shadow-lg shadow-black/30'
       }
     >
-      {/* Floating Real-Time Jam Reactions Overlay (Video, Bar & Orb) */}
-      {recentReactions.length > 0 && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-x-0 bottom-2 z-50 overflow-visible ${
-            isOrb ? 'h-36 -inset-x-8' : 'h-48'
-          }`}
-        >
-          {recentReactions.map((r) => (
-            <div
-              key={r.id}
-              style={
-                {
-                  left: `${r.lanePct}%`,
-                  bottom: 0,
-                  '--sway-x': `${r.swayPx}px`,
-                } as React.CSSProperties
-              }
-              className="animate-float-burst absolute flex flex-col items-center gap-0.5 -translate-x-1/2"
-            >
-              <span className="text-2xl sm:text-[26px] drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)]">
-                {r.emoji}
-              </span>
-              {!isOrb && r.senderName && (
-                <span className="px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white/90 whitespace-nowrap shadow">
-                  {r.senderName}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Floating Multi-Particle Real-Time Jam Reactions Overlay (Video, Bar & Orb) */}
+      <LiveReactionOverlay
+        bursts={recentReactions}
+        theme="jam"
+        compact={isOrb}
+        allowOverflow={!isVideo}
+        className={isOrb ? '-inset-x-8 bottom-2 z-50' : isVideo ? 'z-30' : 'bottom-0 z-50'}
+      />
       {/* Single stable wrapper holding BOTH the persistent YouTube iframe node AND the controls.
           Changing between 'bar', 'video', and 'orb' ONLY changes classes — NEVER unmounts the iframe! */}
       <div
@@ -943,8 +920,12 @@ export function MusicJamBar({
               : 'flex-1 min-w-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2'
           }
         >
-          {/* Track info + live sync indicator */}
-          <div className="min-w-0 flex-1">
+          {/* Track info + live sync indicator (double-tap to send quick ❤️) */}
+          <div
+            onDoubleClick={() => sendJamReaction('❤️', 1)}
+            title="Double-click to send ❤️ vibe"
+            className="min-w-0 flex-1 select-none"
+          >
             <div className="flex items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-fuchsia-400 shrink-0">
                 <Radio className="w-3 h-3 animate-pulse" />
@@ -1199,19 +1180,14 @@ export function MusicJamBar({
             </div>
           )}
 
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {JAM_REACTION_EMOJIS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                onClick={() => sendJamReaction(emoji)}
-                title={`Send ${emoji} live reaction`}
-                aria-label={`React with ${emoji}`}
-                className="min-w-[34px] h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-fuchsia-500/25 border border-white/10 text-sm flex items-center justify-center active:scale-125 transition-all shrink-0"
-              >
-                {emoji}
-              </button>
-            ))}
+          <div className="overflow-x-auto no-scrollbar">
+            <LiveReactionDock
+              emojis={JAM_REACTION_EMOJIS}
+              recentBursts={recentReactions}
+              onReact={sendJamReaction}
+              theme="jam"
+              compact
+            />
           </div>
         </div>
       )}

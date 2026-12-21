@@ -12,6 +12,7 @@ const SHORTCUTS = [
   { keys: '⌘2', desc: 'Switch to Sparks Feed' },
   { keys: '⌘3', desc: 'Switch to Explore & 24h Notes' },
   { keys: '⌘4', desc: 'Switch to Profile' },
+  { keys: '⌘5', desc: 'Switch to Tashaan Watch Party' },
   { keys: '⌘\\ / Ctrl+\\', desc: 'Collapse or expand chat sidebar' },
   { keys: '?', desc: 'Open or close Keyboard Shortcuts' },
   { keys: 'Esc', desc: 'Close active modal or clear chat selection' },

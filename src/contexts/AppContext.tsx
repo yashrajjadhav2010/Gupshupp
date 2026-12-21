@@ -546,6 +546,7 @@ interface AppContextValue {
     alert?: OfficialAlertRecord;
     error?: string;
   }>;
+  pushLocalNotification: (item: NotificationItem) => void;
   refreshWorkspaceData: () => Promise<void>;
 }
 
@@ -4899,6 +4900,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authUserId, isPreviewMode]);
 
+  const pushLocalNotification = useCallback((item: NotificationItem) => {
+    setNotifications((prev) => {
+      if (prev.some((n) => n.id === item.id || (n.entity_id === item.entity_id && n.message === item.message))) {
+        return prev;
+      }
+      return [item, ...prev];
+    });
+  }, []);
+
   const setVaultPin = useCallback(
     async (pin: string) => {
       const hashed = await hashPin(pin);
@@ -7124,6 +7134,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         fetchGroupJoinRequests,
         resolveGroupJoinRequest,
         sendOfficialAlertBroadcast,
+        pushLocalNotification,
         refreshWorkspaceData,
       }}
     >

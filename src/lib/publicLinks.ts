@@ -2,9 +2,11 @@ import { extractInviteCodeFromInput } from './groupInvites';
 
 export type PublicShareRoute =
   | { kind: 'profile'; handle: string }
-  | { kind: 'invite'; code: string };
+  | { kind: 'invite'; code: string }
+  | { kind: 'watch'; code: string };
 
 const HANDLE_RE = /^[a-z0-9_.-]{2,40}$/i;
+const WATCH_CODE_RE = /^[A-Z0-9]{4,12}$/;
 
 export function normalizePublicHandle(raw: string): string {
   const cleaned = raw.trim().replace(/^@+/, '').toLowerCase();
@@ -25,6 +27,13 @@ export function parsePublicShareRoute(
 ): PublicShareRoute | null {
   const cleanPath = (pathname || '/').trim();
 
+  // Support /watch/<code>
+  const watchPathMatch = /^\/watch\/([a-z0-9]{4,12})\/?$/i.exec(cleanPath);
+  if (watchPathMatch?.[1]) {
+    const code = watchPathMatch[1].trim().toUpperCase();
+    if (WATCH_CODE_RE.test(code)) return { kind: 'watch', code };
+  }
+
   // Support /join/<code>
   const joinPathMatch = /^\/join\/([a-z0-9_-]{6,24})\/?$/i.exec(cleanPath);
   if (joinPathMatch?.[1]) {
@@ -39,9 +48,14 @@ export function parsePublicShareRoute(
     if (handle) return { kind: 'profile', handle };
   }
 
-  // Backward-compatible query params: ?join=<code> and ?u=<handle>
+  // Backward-compatible query params: ?watch=<code>, ?join=<code> and ?u=<handle>
   if (search) {
     const params = new URLSearchParams(search);
+    const rawWatch = params.get('watch');
+    if (rawWatch) {
+      const code = rawWatch.trim().toUpperCase();
+      if (WATCH_CODE_RE.test(code)) return { kind: 'watch', code };
+    }
     const rawJoin = params.get('join');
     if (rawJoin) {
       const code = extractInviteCodeFromInput(rawJoin);

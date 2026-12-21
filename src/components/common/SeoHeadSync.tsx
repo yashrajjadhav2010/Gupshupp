@@ -14,6 +14,11 @@ const TAB_META: Record<AppTab, { title: string; description: string }> = {
     description:
       'Explore Sparks on Tashaan — share photos, multi-post threads, interactive polls, and reactions in real time.',
   },
+  watch: {
+    title: 'Watch Party — Watch YouTube Together on Tashaan',
+    description:
+      'Host or join synchronized TASHAN Watch Parties to watch YouTube videos together with live chat and real-time reactions.',
+  },
   explore: {
     title: 'Explore People & Channels — Tashaan',
     description:

@@ -11,12 +11,14 @@ import {
   Plus,
   Settings,
   ShieldCheck,
+  Tv,
   User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
+import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { AppTab } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -56,6 +58,7 @@ export function DesktopNav({
     setSoundEnabled,
   } = useApp();
   const { missedCallsCount } = useCall();
+  const { activeRoom, publicRooms } = useWatchParty();
 
   const totalUnreadChats = chats.reduce((sum, c) => {
     if (!currentUser) return sum;
@@ -87,6 +90,13 @@ export function DesktopNav({
       label: 'Explore',
       shortcut: '⌘3',
       icon: <Compass className="w-5 h-5" />,
+    },
+    {
+      id: 'watch',
+      label: 'Watch Party',
+      shortcut: '⌘5',
+      icon: <Tv className="w-5 h-5" />,
+      badge: activeRoom ? 1 : publicRooms.length > 0 ? publicRooms.length : undefined,
     },
     {
       id: 'profile',

@@ -13,15 +13,26 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { Chat, JamLoopMode, MusicJamSession, MusicJamTrack } from '../types';
 
 const MAX_QUEUE_SIZE = 25;
-const MAX_REACTION_BURSTS = 18;
-const REACTION_TTL_MS = 2400;
+const MAX_REACTION_BURSTS = 28;
+const REACTION_TTL_MS = 2700;
 
-export const JAM_REACTION_EMOJIS = ['❤️', '🔥', '🎧', '✨', '🎉'] as const;
-const ALLOWED_REACTION_SET = new Set<string>(['❤️', '🔥', '🎧', '✨', '🎉', '🕺', '💜']);
+export const JAM_REACTION_EMOJIS = [
+  '❤️',
+  '🔥',
+  '🎧',
+  '✨',
+  '🎉',
+  '🕺',
+  '🎸',
+  '👏',
+  '💜',
+] as const;
+const ALLOWED_REACTION_SET = new Set<string>(JAM_REACTION_EMOJIS);
 
 export interface JamReactionBurst {
   id: string;
   emoji: string;
+  combo: number;
   userId: string;
   senderName: string;
   createdAtMs: number;
@@ -63,7 +74,7 @@ export interface ChatMusicJamController {
   isListening: boolean;
   clockOffsetMs: number;
   recentReactions: JamReactionBurst[];
-  sendJamReaction: (emoji: string) => void;
+  sendJamReaction: (emoji: string, combo?: number) => void;
   joinJam: () => Promise<void>;
   leaveJam: () => Promise<void>;
   endJam: () => Promise<void>;
@@ -102,7 +113,13 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
   const lastEndedAtRef = useRef<number>(0);
 
   const pushReactionBurst = useCallback(
-    (incoming: { id?: string; emoji?: string; userId?: string; senderName?: string }) => {
+    (incoming: {
+      id?: string;
+      emoji?: string;
+      combo?: number;
+      userId?: string;
+      senderName?: string;
+    }) => {
       const emoji = typeof incoming.emoji === 'string' ? incoming.emoji.trim() : '';
       if (!ALLOWED_REACTION_SET.has(emoji)) return;
       const now = Date.now();
@@ -110,6 +127,8 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
         typeof incoming.id === 'string' && incoming.id
           ? incoming.id
           : `jr_${now}_${Math.random().toString(36).slice(2, 7)}`;
+      const rawCombo = Number(incoming.combo);
+      const combo = Number.isFinite(rawCombo) ? Math.min(10, Math.max(1, Math.round(rawCombo))) : 1;
 
       setRecentReactions((prev) => {
         if (prev.some((r) => r.id === id)) return prev;
@@ -117,11 +136,12 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
         const burst: JamReactionBurst = {
           id,
           emoji,
+          combo,
           userId: incoming.userId || '',
           senderName: (incoming.senderName || 'Friend').slice(0, 40),
           createdAtMs: now,
-          lanePct: 14 + Math.floor(Math.random() * 72),
-          swayPx: Math.round((Math.random() - 0.5) * 34),
+          lanePct: 10 + Math.floor(Math.random() * 80),
+          swayPx: Math.round((Math.random() - 0.5) * 42),
         };
         return [...fresh.slice(-(MAX_REACTION_BURSTS - 1)), burst];
       });
@@ -220,6 +240,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
       chatId?: string;
       id?: string;
       emoji?: string;
+      combo?: number;
       userId?: string;
       senderName?: string;
     }) => {
@@ -278,6 +299,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
           chatId?: string;
           id?: string;
           emoji?: string;
+          combo?: number;
           userId?: string;
           senderName?: string;
         };
@@ -300,15 +322,17 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
   const isListening = Boolean(hasActiveJam && currentUser && !optedOut);
 
   const sendJamReaction = useCallback(
-    (emoji: string) => {
+    (emoji: string, combo = 1) => {
       if (!currentUser || !ALLOWED_REACTION_SET.has(emoji)) return;
       const latestChatId = chatRef.current.id;
       const burstId = `jr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const senderName = (currentUser.display_name || 'Friend').slice(0, 40);
+      const clampedCombo = Math.min(10, Math.max(1, Math.round(combo || 1)));
 
       pushReactionBurst({
         id: burstId,
         emoji,
+        combo: clampedCombo,
         userId: currentUser.id,
         senderName,
       });
@@ -318,6 +342,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
         socket.emit('jam:react', {
           chatId: latestChatId,
           emoji,
+          combo: clampedCombo,
           senderName,
         });
       }
@@ -331,6 +356,7 @@ export function useChatMusicJam(chat: Chat): ChatMusicJamController {
             chatId: latestChatId,
             id: burstId,
             emoji,
+            combo: clampedCombo,
             userId: currentUser.id,
             senderName,
           },

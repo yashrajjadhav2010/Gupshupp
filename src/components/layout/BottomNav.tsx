@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Compass, Flame, MessageCircle, Plus, User } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 
 interface BottomNavProps {
@@ -10,9 +11,12 @@ interface BottomNavProps {
 
 export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
   const { activeTab, setActiveTab, activeChatId, chats, currentUser } = useApp();
+  const { activeRoom } = useWatchParty();
 
-  // Hide mobile bottom nav while inside an active full-screen chat
-  if (activeTab === 'chats' && activeChatId) return null;
+  // Hide mobile bottom nav while inside an active full-screen chat or active Watch Party room
+  if ((activeTab === 'chats' && activeChatId) || (activeTab === 'watch' && activeRoom)) {
+    return null;
+  }
 
   const totalUnread = chats.reduce((sum, c) => {
     if (!currentUser || c.deleted_by?.includes(currentUser.id)) return sum;

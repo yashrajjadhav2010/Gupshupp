@@ -71,6 +71,7 @@ interface CallContextValue {
   resumeRemoteAudio: () => void;
   remoteAudioRef: React.RefObject<HTMLAudioElement | null>;
   getSocket: () => Socket | null;
+  resolveAuthToken: () => Promise<string | null>;
 }
 
 const CallContext = createContext<CallContextValue | null>(null);
@@ -2449,6 +2450,7 @@ export function CallProvider({
     resumeRemoteAudio,
     remoteAudioRef,
     getSocket: () => socketRef.current,
+    resolveAuthToken: resolveCallAuthToken,
   };
 
   return (

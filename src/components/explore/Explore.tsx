@@ -14,6 +14,7 @@ import {
   Search,
   Sparkles,
   TrendingUp,
+  Tv,
   UserCheck,
   UserPlus,
   Users,
@@ -48,11 +49,12 @@ import { SparkVisualCard } from '../sparks/SparkVisualCard';
 interface ExploreProps {
   onViewProfile: (userId: string) => void;
   onHashtagClick?: (tag: string) => void;
+  onOpenWatchParty?: () => void;
 }
 
 type DiscoveryTab = 'all' | 'people' | 'sparks' | 'tags' | 'places' | 'audio';
 
-export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
+export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: ExploreProps) {
   const {
     currentUser,
     users,
@@ -383,6 +385,31 @@ export function Explore({ onViewProfile, onHashtagClick }: ExploreProps) {
             </button>
           )}
         </div>
+
+        {discoveryTab === 'all' && !query.trim() && onOpenWatchParty && (
+          <button
+            type="button"
+            onClick={onOpenWatchParty}
+            className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-violet-950/60 via-[#121320] to-fuchsia-950/55 border border-fuchsia-500/30 hover:border-fuchsia-400/50 flex items-center justify-between gap-3 text-left transition-all group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center shrink-0 shadow-md shadow-fuchsia-950/40">
+                <Tv className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-white">
+                  Tashaan Watch Party
+                </div>
+                <div className="text-[11px] text-zinc-300 truncate">
+                  Watch YouTube together in sync with live chat &amp; reactions
+                </div>
+              </div>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-white/10 group-hover:bg-fuchsia-500 text-xs font-bold text-white shrink-0 transition-colors">
+              Open
+            </span>
+          </button>
+        )}
 
         {/* 24h Notes Feed (All tab) */}
         {discoveryTab === 'all' && !query.trim() && (

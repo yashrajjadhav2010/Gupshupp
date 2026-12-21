@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { getPublicInviteByCode } from './inviteRoutes.ts';
+import { getWatchPartyShareMeta } from './watchParty.ts';
 
 export interface PublicProfileSnapshot {
   id: string;
@@ -364,15 +365,18 @@ export function createPublicShareHtmlMiddleware(options: {
       return;
     }
 
+    const watchMatch = /^\/watch\/([a-z0-9]{4,12})\/?$/i.exec(reqPath);
     const joinMatch = /^\/join\/([a-z0-9_-]{6,24})\/?$/i.exec(reqPath);
     const handleMatch = /^\/(?:@|u\/)([a-z0-9_.-]{2,40})\/?$/i.exec(reqPath);
+    const queryWatch = typeof req.query.watch === 'string' ? req.query.watch.trim() : '';
     const queryJoin = typeof req.query.join === 'string' ? req.query.join.trim() : '';
     const queryHandle = typeof req.query.u === 'string' ? req.query.u.trim() : '';
 
+    const watchCode = watchMatch?.[1] || queryWatch;
     const inviteCode = joinMatch?.[1] || queryJoin;
     const handleRaw = handleMatch?.[1] || queryHandle;
 
-    if (!inviteCode && !handleRaw) {
+    if (!watchCode && !inviteCode && !handleRaw) {
       next();
       return;
     }
@@ -390,7 +394,50 @@ export function createPublicShareHtmlMiddleware(options: {
           }
         | null = null;
 
-      if (inviteCode) {
+      if (watchCode) {
+        const cleanCode = watchCode.trim().toUpperCase();
+        const wpMeta = getWatchPartyShareMeta(cleanCode);
+        const canonicalUrl = baseUrl
+          ? `${baseUrl}/watch/${encodeURIComponent(cleanCode)}`
+          : `/watch/${encodeURIComponent(cleanCode)}`;
+
+        if (wpMeta) {
+          const title = wpMeta.isPublic
+            ? `${wpMeta.name} — Tashaan Watch Party`
+            : 'Private Watch Party — Tashaan';
+          const imageUrl =
+            wpMeta.thumbnail && wpMeta.thumbnail.startsWith('http')
+              ? wpMeta.thumbnail
+              : defaultOgImg;
+          meta = {
+            title,
+            description: wpMeta.description,
+            canonicalUrl,
+            imageUrl,
+            jsonLd: {
+              '@context': 'https://schema.org',
+              '@type': 'WatchAction',
+              name: title,
+              url: canonicalUrl,
+              description: wpMeta.description,
+            },
+          };
+        } else {
+          meta = {
+            title: 'Join Watch Party on Tashaan',
+            description:
+              'Watch YouTube videos together in real-time sync with live chat and animated reactions on Tashaan.',
+            canonicalUrl,
+            imageUrl: defaultOgImg,
+            jsonLd: {
+              '@context': 'https://schema.org',
+              '@type': 'WebPage',
+              name: 'Tashaan Watch Party',
+              url: canonicalUrl,
+            },
+          };
+        }
+      } else if (inviteCode) {
         const invite = getPublicInviteByCode(inviteCode);
         const canonicalUrl = baseUrl
           ? `${baseUrl}/join/${encodeURIComponent(inviteCode)}`

@@ -6,6 +6,7 @@ import {
   Keyboard,
   Lock,
   MessageSquarePlus,
+  Tv,
   Users,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -17,6 +18,7 @@ interface DesktopEmptyDashboardProps {
   onNewGroup: () => void;
   onNewBlink: () => void;
   onNewSpark: () => void;
+  onOpenWatchParty: () => void;
   onOpenShortcuts: () => void;
 }
 
@@ -25,6 +27,7 @@ export function DesktopEmptyDashboard({
   onNewGroup,
   onNewBlink,
   onNewSpark,
+  onOpenWatchParty,
   onOpenShortcuts,
 }: DesktopEmptyDashboardProps) {
   const {
@@ -188,6 +191,28 @@ export function DesktopEmptyDashboard({
             </button>
           ))}
         </div>
+
+        {/* Watch Party Feature Banner */}
+        <button
+          type="button"
+          onClick={onOpenWatchParty}
+          className="w-full p-4 rounded-2xl bg-gradient-to-r from-violet-950/60 via-[#11121A] to-fuchsia-950/50 border border-fuchsia-500/30 hover:border-fuchsia-400/55 flex items-center justify-between gap-4 text-left transition-all group"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center shrink-0 shadow-lg shadow-fuchsia-950/40">
+              <Tv className="w-5 h-5 text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold text-white">Tashaan Watch Party</div>
+              <div className="text-xs text-zinc-400 truncate">
+                Watch YouTube videos in real-time sync with live chat &amp; reactions
+              </div>
+            </div>
+          </div>
+          <span className="px-3.5 py-2 rounded-xl bg-white/10 group-hover:bg-fuchsia-600 text-xs font-bold text-white shrink-0 transition-colors">
+            Launch ⌘5
+          </span>
+        </button>
 
         {/* Keyboard Shortcut Hints */}
         <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-zinc-500 pt-1">

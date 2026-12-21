@@ -6,9 +6,19 @@ const MAX_QUEUE_SIZE = 25;
 const MAX_LISTENERS = 100;
 const MAX_ROOMS = 500;
 const MAX_POSITION_SEC = 86_400; // 24 hours
-const ALLOWED_JAM_REACTION_EMOJIS = new Set(['❤️', '🔥', '🎧', '✨', '🎉', '🕺', '💜']);
+const ALLOWED_JAM_REACTION_EMOJIS = new Set([
+  '❤️',
+  '🔥',
+  '🎧',
+  '✨',
+  '🎉',
+  '🕺',
+  '🎸',
+  '👏',
+  '💜',
+]);
 const REACTION_WINDOW_MS = 3000;
-const REACTION_MAX_PER_WINDOW = 12;
+const REACTION_MAX_PER_WINDOW = 24;
 
 interface ServerJamTrack {
   id: string;
@@ -292,10 +302,15 @@ export function attachMusicJamSync(io: SocketIOServer): void {
       });
     });
 
-    // Ephemeral live floating reactions over the Music Jam (heart/fire/vibe bursts)
+    // Ephemeral live floating reactions over the Music Jam (heart/fire/vibe bursts with combo)
     socket.on(
       'jam:react',
-      async (payload: { chatId?: unknown; emoji?: unknown; senderName?: unknown }) => {
+      async (payload: {
+        chatId?: unknown;
+        emoji?: unknown;
+        senderName?: unknown;
+        combo?: unknown;
+      }) => {
         const chatId = typeof payload?.chatId === 'string' ? payload.chatId.trim() : '';
         const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : '';
         if (!CHAT_ID_REGEX.test(chatId) || !ALLOWED_JAM_REACTION_EMOJIS.has(emoji)) return;
@@ -313,11 +328,16 @@ export function attachMusicJamSync(io: SocketIOServer): void {
           typeof payload?.senderName === 'string' && payload.senderName.trim()
             ? payload.senderName.trim().slice(0, 40)
             : 'Friend';
+        const rawCombo = Number(payload?.combo);
+        const combo = Number.isFinite(rawCombo)
+          ? Math.min(10, Math.max(1, Math.round(rawCombo)))
+          : 1;
 
         io.to(roomName(chatId)).emit('jam:reaction', {
           chatId,
           id: `jr_${now}_${Math.random().toString(36).slice(2, 6)}`,
           emoji,
+          combo,
           userId,
           senderName,
           createdAtMs: now,

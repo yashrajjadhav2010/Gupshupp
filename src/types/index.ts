@@ -206,6 +206,7 @@ export interface VaultSettings {
   pushCalls?: boolean;
   pushGamesAndStreaks?: boolean;
   pushSocial?: boolean;
+  watchPartyAlerts?: boolean;
   rewards?: UserRewardsData;
 }
 
@@ -357,6 +358,18 @@ export interface MusicJamInviteMeta {
   thumbnail: string;
   hostId?: string;
   hostName?: string;
+}
+
+export interface WatchPartyInviteMeta {
+  code: string;
+  roomName: string;
+  visibility: WatchPartyVisibility;
+  hasPassword?: boolean;
+  hostId: string;
+  hostName: string;
+  videoId?: string;
+  videoTitle?: string;
+  videoThumbnail?: string;
 }
 
 export interface ChatAmaQuestion {
@@ -610,8 +623,122 @@ export interface NoteTheme {
   accentClass: string;
 }
 
-export type AppTab = 'chats' | 'sparks' | 'explore' | 'profile';
+export type AppTab = 'chats' | 'sparks' | 'watch' | 'explore' | 'profile';
 export type ChatFilterTab = 'All' | 'Unread' | 'Streaks' | 'Groups' | 'Pinned';
+
+export type WatchPartyVisibility = 'public' | 'private';
+export type WatchPartyRoomStatus = 'active' | 'closed';
+
+export interface WatchPartyParticipant {
+  id: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string;
+  is_verified?: boolean;
+  isHost: boolean;
+  online: boolean;
+  joinedAt?: string;
+  lastSeenAt?: string;
+}
+
+export interface WatchPartyVideo {
+  videoId: string;
+  title: string;
+  channel: string;
+  thumbnail: string;
+  setById: string;
+  setByName: string;
+  setAt: string;
+}
+
+export interface WatchPartyPlaybackState {
+  isPlaying: boolean;
+  positionSec: number;
+  updatedAt: string;
+  updatedAtMs: number;
+  updatedById: string;
+  rev: number;
+}
+
+export interface WatchPartyChatReplyPreview {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+}
+
+export interface WatchPartyChatMessage {
+  id: string;
+  senderId: string;
+  senderHandle: string;
+  senderName: string;
+  senderAvatar: string;
+  senderVerified?: boolean;
+  text: string;
+  mentions: string[];
+  replyTo?: WatchPartyChatReplyPreview | null;
+  reactions: Record<string, string[]>;
+  isSystem?: boolean;
+  createdAt: string;
+}
+
+export interface WatchPartyRoom {
+  code: string;
+  name: string;
+  visibility: WatchPartyVisibility;
+  hasPassword: boolean;
+  allowParticipantControl: boolean;
+  maxParticipants: number;
+  hostId: string;
+  status: WatchPartyRoomStatus;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  closedAt: string | null;
+  currentVideo: WatchPartyVideo | null;
+  playback: WatchPartyPlaybackState;
+  participants: WatchPartyParticipant[];
+  messages: WatchPartyChatMessage[];
+}
+
+export interface WatchPartySummary {
+  code: string;
+  name: string;
+  visibility: WatchPartyVisibility;
+  hasPassword: boolean;
+  allowParticipantControl: boolean;
+  maxParticipants: number;
+  status: WatchPartyRoomStatus;
+  host: {
+    id: string;
+    handle: string;
+    display_name: string;
+    avatar_url: string;
+    is_verified?: boolean;
+  };
+  participantCount: number;
+  onlineCount: number;
+  participants: WatchPartyParticipant[];
+  currentVideo: WatchPartyVideo | null;
+  isPlaying: boolean;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  canRejoin?: boolean;
+}
+
+export interface WatchPartyLookupPreview extends WatchPartySummary {
+  alreadyJoined: boolean;
+  isFull: boolean;
+  isInvited: boolean;
+}
+
+export interface WatchPartyLobbyResponse {
+  publicRooms: WatchPartySummary[];
+  friendsWatching: WatchPartySummary[];
+  recentRooms: WatchPartySummary[];
+  serverNowMs: number;
+}
 
 export type CallStatus =
   | 'ringing'

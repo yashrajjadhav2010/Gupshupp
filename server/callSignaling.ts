@@ -332,7 +332,7 @@ async function supabaseFetch(
   return firstRes;
 }
 
-async function fetchSupabaseUserProfile(
+export async function fetchSupabaseUserProfile(
   userId: string,
   bearerToken?: string
 ): Promise<ServerCallParticipant | null> {
@@ -352,7 +352,7 @@ async function fetchSupabaseUserProfile(
   }
 }
 
-async function checkSupabaseBlockedPair(
+export async function checkSupabaseBlockedPair(
   userA: string,
   userB: string,
   bearerToken?: string
@@ -463,6 +463,19 @@ async function authenticateRequestToken(
   }
   const previewProfile = verifyPreviewSessionToken(token);
   return { userId: previewProfile.id, authMode: 'preview', profile: previewProfile };
+}
+
+export async function authenticateBearerRequest(req: Request): Promise<{
+  userId: string;
+  authMode: 'clerk' | 'preview';
+  profile?: ServerCallParticipant;
+  token: string;
+}> {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const liveMode = isLiveAuthConfigured();
+  const auth = await authenticateRequestToken(token, liveMode);
+  return { ...auth, token };
 }
 
 export function attachCallSignaling(app: Express, httpServer: HttpServer): SocketIOServer {

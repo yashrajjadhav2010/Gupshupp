@@ -28,6 +28,7 @@ import {
   JamPlaylistShareMeta,
   Message,
   UserProfile,
+  WatchPartyInviteMeta,
 } from '../../types';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
@@ -46,6 +47,7 @@ import { JamInviteMessageBubble } from './JamInviteMessageBubble';
 import { JamPlaylistMessageBubble } from './JamPlaylistMessageBubble';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
+import { WatchPartyInviteMessageBubble } from './WatchPartyInviteMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
 import {
   getReactionBubbleClasses,
@@ -113,6 +115,9 @@ interface MessageBubbleProps {
   onPlayJamPlaylist?: (tracks: YouTubeLookupResult[], name?: string) => void;
   onQueueJamPlaylist?: (tracks: YouTubeLookupResult[], name?: string) => void;
   onSaveSharedJamPlaylist?: (playlist: JamPlaylistShareMeta) => Promise<void> | void;
+  activeWatchPartyCode?: string | null;
+  onJoinWatchParty?: (code: string, hasPassword?: boolean) => void;
+  onOpenActiveWatchParty?: () => void;
   onSubmitChatAma?: (msg: Message, text: string) => Promise<boolean>;
   onAnswerChatAmaToBlink?: (msg: Message, q: ChatAmaQuestion) => void;
   activeReactionPulse?: { kind: ReactionEffectKind; key: number } | null;
@@ -417,6 +422,9 @@ export function MessageBubble({
   onPlayJamPlaylist,
   onQueueJamPlaylist,
   onSaveSharedJamPlaylist,
+  activeWatchPartyCode,
+  onJoinWatchParty,
+  onOpenActiveWatchParty,
   onSubmitChatAma,
   onAnswerChatAmaToBlink,
   activeReactionPulse = null,
@@ -588,6 +596,13 @@ export function MessageBubble({
     message.media_meta?.cardKind === 'jam_playlist'
       ? (message.media_meta?.jamPlaylist as JamPlaylistShareMeta | undefined)
       : undefined;
+  const watchPartyInvite =
+    !message.is_deleted &&
+    !message.is_view_once &&
+    isRevealed &&
+    message.media_meta?.cardKind === 'watch_party_invite'
+      ? (message.media_meta?.watchPartyInvite as WatchPartyInviteMeta | undefined)
+      : undefined;
   const amaBox =
     !message.is_deleted && !message.is_view_once && isRevealed
       ? parseChatAmaBox(message.media_meta)
@@ -601,7 +616,7 @@ export function MessageBubble({
       ? parseMentionChatCard(message.media_meta)
       : null;
   const isStandaloneRichCard =
-    Boolean(jamInvite || jamPlaylistShare || amaBox || officialAlert) &&
+    Boolean(jamInvite || jamPlaylistShare || watchPartyInvite || amaBox || officialAlert) &&
     !message.reply_to_preview &&
     !isPendingScheduled;
 
@@ -1137,6 +1152,13 @@ export function MessageBubble({
                   onQueueJamPlaylist ? (tracks, name) => onQueueJamPlaylist(tracks, name) : undefined
                 }
                 onSavePlaylist={onSaveSharedJamPlaylist}
+              />
+            ) : watchPartyInvite ? (
+              <WatchPartyInviteMessageBubble
+                invite={watchPartyInvite}
+                activeRoomCode={activeWatchPartyCode}
+                onJoinParty={(code, hasPassword) => onJoinWatchParty?.(code, hasPassword)}
+                onOpenActiveRoom={onOpenActiveWatchParty}
               />
             ) : amaBox ? (
               <AmaBoxMessageBubble

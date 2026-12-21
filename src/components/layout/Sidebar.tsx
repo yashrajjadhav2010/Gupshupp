@@ -13,12 +13,14 @@ import {
   ShieldCheck,
   Timer,
   Trash2,
+  Tv,
   Undo2,
   Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
+import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { ChatFilterTab } from '../../types';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { getChatStreakStatus } from '../../services/streakService';
@@ -96,6 +98,7 @@ export function Sidebar({
     vaultUnlocked,
   } = useApp();
   const { missedCallsCount } = useCall();
+  const { activeRoom: activeWatchRoom, publicRooms: publicWatchRooms } = useWatchParty();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [vaultTriggered, setVaultTriggered] = useState(false);
@@ -228,6 +231,18 @@ export function Sidebar({
               <ShieldCheck className="w-4 h-4" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setActiveTab('watch')}
+            title="Tashaan Watch Party"
+            aria-label="Open Watch Party"
+            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-fuchsia-500/15 text-zinc-300 hover:text-fuchsia-300 active:scale-95 transition-all"
+          >
+            <Tv className="w-4 h-4" />
+            {(activeWatchRoom || publicWatchRooms.length > 0) && (
+              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-fuchsia-400 animate-pulse" />
+            )}
+          </button>
           <button
             type="button"
             onClick={onOpenCallHistory}

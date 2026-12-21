@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react';
-import { Coffee, Loader2, Shield, Sparkles, X } from 'lucide-react';
+import { Coffee, Film, Loader2, Shield, Sparkles, Tv, X } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
@@ -43,9 +43,13 @@ import { SparkFeed } from './components/sparks/SparkFeed';
 import { ChatLockSettingsModal } from './components/vault/ChatLockSettingsModal';
 import { LockedChatsView } from './components/vault/LockedChatsView';
 import { PinPadModal } from './components/vault/PinPadModal';
+import { CreateWatchPartyModal } from './components/watch/CreateWatchPartyModal';
+import { JoinWatchPartyModal } from './components/watch/JoinWatchPartyModal';
+import { WatchPartyHub } from './components/watch/WatchPartyHub';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { CallProvider } from './contexts/CallContext';
 import { MusicPlayerProvider } from './contexts/MusicPlayerContext';
+import { useWatchParty, WatchPartyProvider } from './contexts/WatchPartyContext';
 import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
 import { canAccessAdminPanel } from './lib/admin';
 import { ensureSeedScreenTimeForPreview, recordActiveSeconds } from './lib/safetyFilters';
@@ -82,6 +86,15 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     lastRewardBanner,
     clearLastRewardBanner,
   } = useApp();
+  const {
+    activeRoom: activeWatchRoom,
+    createModalOpen: watchCreateModalOpen,
+    closeCreateModal: closeWatchCreateModal,
+    joinModalOpen: watchJoinModalOpen,
+    joinModalInitialCode: watchJoinModalInitialCode,
+    openJoinModal: openWatchJoinModal,
+    closeJoinModal: closeWatchJoinModal,
+  } = useWatchParty();
 
   const isOwnerAdmin = canAccessAdminPanel({
     isPreviewMode,
@@ -127,6 +140,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
   const handledDeepLinkRef = useRef(false);
   const handledJoinDeepLinkRef = useRef(false);
+  const handledWatchDeepLinkRef = useRef(false);
 
   const breakReminderMinutes = currentUser?.vault_settings?.breakReminderMinutes ?? 0;
 
@@ -213,6 +227,27 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     return () => window.removeEventListener('gupshup:open-invite', onOpenInvite);
   }, [currentUser]);
 
+  // Support /watch/<code> and ?watch=<code> deep links
+  useEffect(() => {
+    if (!currentUser || handledWatchDeepLinkRef.current) return;
+    handledWatchDeepLinkRef.current = true;
+    const shareRoute = parsePublicShareRoute(window.location.pathname, window.location.search);
+    if (shareRoute?.kind === 'watch') {
+      setActiveTab('watch');
+      openWatchJoinModal(shareRoute.code);
+      if (window.location.search.includes('watch=')) {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('watch');
+        const nextQuery = params.toString();
+        window.history.replaceState(
+          {},
+          '',
+          `/watch/${encodeURIComponent(shareRoute.code)}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+        );
+      }
+    }
+  }, [currentUser, openWatchJoinModal, setActiveTab]);
+
   useEffect(() => {
     if (!activeChatId && showChatSettings) {
       setShowChatSettings(false);
@@ -253,7 +288,13 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     const pushChat = params.get('pushChat')?.trim();
     const pushTab = params.get('pushTab')?.trim();
     if (pushChat || pushTab) {
-      if (pushTab === 'chats' || pushTab === 'sparks' || pushTab === 'explore' || pushTab === 'profile') {
+      if (
+        pushTab === 'chats' ||
+        pushTab === 'sparks' ||
+        pushTab === 'explore' ||
+        pushTab === 'watch' ||
+        pushTab === 'profile'
+      ) {
         setActiveTab(pushTab);
       }
       if (pushChat && chats.some((c) => c.id === pushChat)) {
@@ -271,7 +312,13 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; chatId?: string; tab?: string } | null;
       if (!data || data.type !== 'GUPSHUP_OPEN_TARGET') return;
-      if (data.tab === 'chats' || data.tab === 'sparks' || data.tab === 'explore' || data.tab === 'profile') {
+      if (
+        data.tab === 'chats' ||
+        data.tab === 'sparks' ||
+        data.tab === 'explore' ||
+        data.tab === 'watch' ||
+        data.tab === 'profile'
+      ) {
         setActiveTab(data.tab);
       }
       if (data.chatId && chats.some((c) => c.id === data.chatId)) {
@@ -314,11 +361,17 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && ['1', '2', '3', '4'].includes(e.key)) {
+      if ((e.metaKey || e.ctrlKey) && ['1', '2', '3', '4', '5'].includes(e.key)) {
         e.preventDefault();
-        const map = { '1': 'chats', '2': 'sparks', '3': 'explore', '4': 'profile' } as const;
+        const map = {
+          '1': 'chats',
+          '2': 'sparks',
+          '3': 'explore',
+          '4': 'profile',
+          '5': 'watch',
+        } as const;
         setViewProfileUserId(null);
-        setActiveTab(map[e.key as '1' | '2' | '3' | '4']);
+        setActiveTab(map[e.key as '1' | '2' | '3' | '4' | '5']);
         return;
       }
 
@@ -516,6 +569,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                 onNewGroup={() => setShowNewGroup(true)}
                 onNewBlink={() => setShowBlinkCreator(true)}
                 onNewSpark={() => setShowCreateSpark(true)}
+                onOpenWatchParty={() => setActiveTab('watch')}
                 onOpenShortcuts={() => setShowShortcuts(true)}
               />
             )}
@@ -536,8 +590,11 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           <Explore
             onViewProfile={(uid) => setViewProfileUserId(uid)}
             onHashtagClick={(tag) => setActiveHashtag(tag)}
+            onOpenWatchParty={() => setActiveTab('watch')}
           />
         )}
+
+        {activeTab === 'watch' && <WatchPartyHub />}
 
         {activeTab === 'profile' && (
           <Profile
@@ -601,6 +658,11 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           setActiveTab(tab);
         }}
         onViewProfile={(uid) => setViewProfileUserId(uid)}
+        onJoinWatchParty={(code) => {
+          setViewProfileUserId(null);
+          setActiveTab('watch');
+          openWatchJoinModal(code);
+        }}
       />
       <OfficialAlertModal
         isOpen={showOfficialAlert}
@@ -762,6 +824,41 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       />
       <CallOverlayModal />
 
+      {/* Watch Party Modals */}
+      <CreateWatchPartyModal
+        isOpen={watchCreateModalOpen}
+        onClose={closeWatchCreateModal}
+      />
+      <JoinWatchPartyModal
+        isOpen={watchJoinModalOpen}
+        initialCode={watchJoinModalInitialCode}
+        onClose={closeWatchJoinModal}
+      />
+
+      {/* Floating Watch Party Return Card when browsing other tabs while in a screening */}
+      {activeWatchRoom && activeTab !== 'watch' && (
+        <button
+          type="button"
+          onClick={() => {
+            setViewProfileUserId(null);
+            setActiveTab('watch');
+          }}
+          className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] md:bottom-5 left-4 md:left-[284px] z-[55] px-3.5 py-2.5 rounded-2xl bg-[#0e0b10]/95 backdrop-blur-xl border border-[#D4AF37]/40 shadow-xl shadow-black/60 flex items-center gap-2.5 text-left hover:border-[#D4AF37]/75 active:scale-95 transition-all"
+        >
+          <span className="w-8 h-8 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0 text-[#140E05]">
+            <Film className="w-4 h-4" />
+          </span>
+          <div className="min-w-0 max-w-[175px]">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#F5D061]">
+              Screening Live
+            </div>
+            <div className="text-xs font-semibold text-[#F7F3EA] truncate">
+              {activeWatchRoom.name}
+            </div>
+          </div>
+        </button>
+      )}
+
       {/* Take a Break Wellbeing Prompt */}
       {showBreakPrompt && (
         <div
@@ -886,6 +983,8 @@ function PreviewGate() {
           primaryActionLabel={
             publicRoute.kind === 'invite'
               ? 'Open Group Invite in Tashaan'
+              : publicRoute.kind === 'watch'
+              ? 'Join Watch Party in Tashaan'
               : `Open @${publicRoute.handle} in Tashaan`
           }
           onPrimaryAction={() => setEnteredFromLanding(true)}
@@ -905,22 +1004,24 @@ function PreviewGate() {
         <OnboardingFlow />
       ) : (
         <CallProvider>
-          <GupShupShell onOpenAuthSetup={() => setShowAuthModal(true)} />
-          {showAuthModal && (
-            <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md overflow-y-auto">
-              <div className="relative min-h-full flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAuthModal(false)}
-                  aria-label="Close setup modal"
-                  className="fixed top-4 right-4 z-[80] p-2.5 rounded-2xl bg-[#151721] border border-white/15 text-zinc-300 hover:text-white"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-                <AuthScreen onClose={() => setShowAuthModal(false)} />
+          <WatchPartyProvider>
+            <GupShupShell onOpenAuthSetup={() => setShowAuthModal(true)} />
+            {showAuthModal && (
+              <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md overflow-y-auto">
+                <div className="relative min-h-full flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAuthModal(false)}
+                    aria-label="Close setup modal"
+                    className="fixed top-4 right-4 z-[80] p-2.5 rounded-2xl bg-[#151721] border border-white/15 text-zinc-300 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                  <AuthScreen onClose={() => setShowAuthModal(false)} />
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </WatchPartyProvider>
         </CallProvider>
       )}
       <SplashScreen isAppReady />
@@ -1022,14 +1123,16 @@ function ClerkAuthenticatedGate() {
   } else {
     gateContent = (
       <CallProvider getAuthToken={getToken}>
-        <GupShupShell
-          onSignOut={() => {
-            void clearOfflineCache().finally(() => {
-              void signOut();
-            });
-          }}
-          authenticatedEmail={primaryEmail}
-        />
+        <WatchPartyProvider>
+          <GupShupShell
+            onSignOut={() => {
+              void clearOfflineCache().finally(() => {
+                void signOut();
+              });
+            }}
+            authenticatedEmail={primaryEmail}
+          />
+        </WatchPartyProvider>
       </CallProvider>
     );
   }

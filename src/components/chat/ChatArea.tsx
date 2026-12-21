@@ -73,6 +73,7 @@ import { DoodleModal } from './DoodleModal';
 import { EphemeralViewModal } from './EphemeralViewModal';
 import { ExpressiveDrawerTab, ExpressiveMediaDrawer } from './ExpressiveMediaDrawer';
 import { ForwardMessageModal } from './ForwardMessageModal';
+import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { useChatMusicJam } from '../../hooks/useChatMusicJam';
 import { parseChatAmaBox } from '../../lib/ama';
 import { YouTubeLookupResult } from '../../lib/musicJam';
@@ -212,6 +213,11 @@ export function ChatArea({
     prompt: string;
   } | null>(null);
   const musicJam = useChatMusicJam(chat);
+  const {
+    activeRoom: activeWatchRoom,
+    joinRoom: joinWatchPartyRoom,
+    openJoinModal: openWatchJoinModal,
+  } = useWatchParty();
 
   const handleShareJamInvite = async (track: YouTubeLookupResult) => {
     if (!currentUser || !canPostInMainFeed) return;
@@ -1409,6 +1415,18 @@ export function ChatArea({
                           tracks: pl.tracks,
                         });
                       }}
+                      activeWatchPartyCode={activeWatchRoom?.code || null}
+                      onJoinWatchParty={async (code, hasPassword) => {
+                        if (hasPassword) {
+                          openWatchJoinModal(code);
+                          return;
+                        }
+                        const res = await joinWatchPartyRoom(code);
+                        if (!res.ok) {
+                          openWatchJoinModal(code);
+                        }
+                      }}
+                      onOpenActiveWatchParty={() => onNavigateTab?.('watch')}
                       onSubmitChatAma={(m, qText) => submitChatAmaQuestion(m, qText)}
                       onAnswerChatAmaToBlink={(m, q) => {
                         const box = parseChatAmaBox(m.media_meta);

@@ -38,6 +38,8 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
         primaryActionLabel={
           publicRoute.kind === 'invite'
             ? 'Sign in to Join Group'
+            : publicRoute.kind === 'watch'
+            ? 'Sign in to Join Watch Party'
             : `Sign in to Message @${publicRoute.handle}`
         }
         onPrimaryAction={() => setProceedFromLanding(true)}
