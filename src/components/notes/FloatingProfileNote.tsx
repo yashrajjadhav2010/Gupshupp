@@ -53,10 +53,19 @@ export function FloatingProfileNote({
                 <span className="truncate">{note.musicTrack.title}</span>
               </div>
             )}
-            {(note.likes?.length || 0) > 0 && (
-              <div className="flex items-center gap-1 text-[10px] font-bold text-rose-300 font-mono-num">
-                <Heart className="w-2.5 h-2.5 fill-rose-500 text-rose-500 shrink-0" />
-                <span>{note.likes!.length}</span>
+            {((note.likes?.length || 0) > 0 || !isOwnProfile) && (
+              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
+                {(note.likes?.length || 0) > 0 ? (
+                  <span className="flex items-center gap-1 font-bold text-rose-300 font-mono-num">
+                    <Heart className="w-2.5 h-2.5 fill-rose-500 text-rose-500 shrink-0" />
+                    <span>{note.likes!.length}</span>
+                  </span>
+                ) : (
+                  <span />
+                )}
+                {!isOwnProfile && (
+                  <span className={`opacity-80 ${theme.textClass}`}>Tap to reply</span>
+                )}
               </div>
             )}
           </div>

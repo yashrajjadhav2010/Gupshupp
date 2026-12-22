@@ -1074,6 +1074,19 @@ export function MessageBubble({
                     : false;
                 const noteAuthorId =
                   typeof meta.noteAuthorId === 'string' ? meta.noteAuthorId : null;
+                const noteAuthor = noteAuthorId ? usersById[noteAuthorId] : undefined;
+                const noteId = typeof meta.noteId === 'string' ? meta.noteId : null;
+                const noteExpired =
+                  typeof meta.noteExpiresAt === 'string'
+                    ? Date.parse(meta.noteExpiresAt) <= Date.now()
+                    : Boolean(
+                        noteAuthorId &&
+                          noteId &&
+                          noteAuthor &&
+                          noteAuthor.active_note?.id !== noteId
+                      );
+                const noteMusicTitle =
+                  typeof meta.noteMusicTitle === 'string' ? meta.noteMusicTitle : null;
                 const noteTheme =
                   typeof meta.noteThemeId === 'string'
                     ? NOTE_THEMES.find((t) => t.id === meta.noteThemeId)
@@ -1081,10 +1094,14 @@ export function MessageBubble({
                 const canOpenStory = Boolean(
                   isStoryReply && blinkAuthorId && !blinkExpired && onOpenBlink
                 );
-                const canOpenNote = Boolean(!isStoryReply && noteAuthorId && onOpenNote);
-                const isSingleQuickEmoji =
-                  message.text.trim().length <= 4 &&
-                  /^[\p{Emoji}\u200d\ufe0f]+$/u.test(message.text.trim());
+                const canOpenNote = Boolean(
+                  !isStoryReply &&
+                    noteAuthorId &&
+                    !noteExpired &&
+                    noteAuthor?.active_note &&
+                    onOpenNote
+                );
+                const replyEmojiInfo = analyzeEmojiOnlyMessage(message.text);
 
                 return (
                   <div className="space-y-2">
@@ -1095,6 +1112,10 @@ export function MessageBubble({
                           ? blinkExpired
                             ? 'Replied to expired Blink'
                             : 'Replied to Blink'
+                          : noteExpired
+                          ? 'Replied to expired Note'
+                          : noteAuthor
+                          ? `Replied to @${noteAuthor.handle}'s 24h Note`
                           : 'Replied to 24h Note'}
                       </span>
                     </div>
@@ -1159,23 +1180,65 @@ export function MessageBubble({
                             onOpenNote?.(noteAuthorId);
                           }
                         }}
-                        className={`w-full text-left px-3 py-2 rounded-2xl border border-white/15 ${
+                        className={`w-full text-left px-3 py-2 rounded-2xl border border-white/15 space-y-1 ${
                           noteTheme ? noteTheme.cardClass : 'bg-black/25'
-                        } ${canOpenNote ? 'hover:brightness-110 cursor-pointer transition-all' : 'cursor-default'}`}
+                        } ${
+                          canOpenNote
+                            ? 'hover:brightness-110 active:scale-[0.99] cursor-pointer transition-all'
+                            : 'cursor-default opacity-85'
+                        }`}
                       >
-                        <p className={`text-xs line-clamp-2 font-medium ${noteTheme ? noteTheme.textClass : 'opacity-90 italic'}`}>
+                        <p
+                          className={`text-xs line-clamp-2 font-semibold ${
+                            noteTheme ? noteTheme.textClass : 'opacity-90 italic'
+                          }`}
+                        >
                           “{meta.quote}”
                         </p>
+                        {(noteMusicTitle || canOpenNote) && (
+                          <div className="flex items-center justify-between gap-2 text-[10px]">
+                            {noteMusicTitle ? (
+                              <span
+                                className={`inline-flex items-center gap-1 truncate font-semibold ${
+                                  noteTheme ? noteTheme.accentClass : 'text-fuchsia-300'
+                                }`}
+                              >
+                                <Music2 className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate">{noteMusicTitle}</span>
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+                            {canOpenNote && (
+                              <span className="inline-flex items-center gap-0.5 font-bold opacity-90 shrink-0">
+                                <span>View Note</span>
+                                <ArrowUpRight className="w-3 h-3" />
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </button>
                     )}
 
-                    <p
-                      className={`${
-                        isSingleQuickEmoji ? 'text-2xl leading-tight' : ''
-                      } whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
-                    >
-                      {message.text}
-                    </p>
+                    {replyEmojiInfo.isEmojiOnly ? (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {replyEmojiInfo.emojis.map((em, idx) => (
+                          <AnimatedEmoji
+                            key={`${message.id}-nre-${idx}`}
+                            emoji={em}
+                            size={replyEmojiInfo.count === 1 ? 'xl' : 'lg'}
+                            animate="always"
+                            showAmbient={replyEmojiInfo.count === 1}
+                            interactive
+                            delayMs={idx * 140}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                        <HighlightedMessageText text={message.text} query={searchHighlight} />
+                      </p>
+                    )}
                   </div>
                 );
               })()

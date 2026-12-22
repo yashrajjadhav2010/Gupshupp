@@ -1,13 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Clock,
   Edit3,
   Heart,
   Loader2,
+  MessageCircle,
   Music2,
   Send,
+  Smile,
   Trash2,
   X,
 } from 'lucide-react';
@@ -15,6 +18,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { NOTE_THEMES } from '../../lib/constants';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
+import { splitTextWithEmojis } from '../../lib/animatedEmojis';
 import {
   canViewerSeeNote,
   formatNoteAge,
@@ -25,8 +29,10 @@ import {
 } from '../../lib/notes';
 import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
-import { UserProfile } from '../../types';
+import { Message, UserProfile } from '../../types';
+import { AnimatedEmojiPicker } from '../chat/AnimatedEmojiPicker';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { AnimatedEmoji } from '../common/AnimatedEmoji';
 import { MentionSuggestionList, MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -54,8 +60,11 @@ export function NoteViewerModal({
     usersById,
     follows,
     notifications,
+    messagesByChat,
     openOrCreateDirectChat,
     sendMessage,
+    setActiveChatId,
+    setActiveTab,
     clearNote,
     toggleNoteLike,
   } = useApp();
@@ -66,9 +75,15 @@ export function NoteViewerModal({
   const [sending, setSending] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [showLikers, setShowLikers] = useState(false);
+  const [showReplies, setShowReplies] = useState(true);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [heartBurstKey, setHeartBurstKey] = useState<number | null>(null);
   const [localLikeBump, setLocalLikeBump] = useState<Record<string, boolean>>({});
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+    chatId?: string;
+  } | null>(null);
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const lastTapRef = useRef<number>(0);
 
@@ -93,8 +108,29 @@ export function NoteViewerModal({
     setReplyText('');
     setReplyCursor(0);
     setShowLikers(false);
+    setShowReplies(true);
+    setShowEmojiPicker(false);
     setHeartBurstKey(null);
   }, [freshUser?.id, note?.id]);
+
+  const noteReplies = useMemo<Message[]>(() => {
+    if (!note?.id) return [];
+    const matched: Message[] = [];
+    for (const msgs of Object.values(messagesByChat)) {
+      for (const m of msgs) {
+        if (
+          !m.is_deleted &&
+          m.type === 'note_reply' &&
+          m.media_meta?.noteId === note.id
+        ) {
+          matched.push(m);
+        }
+      }
+    }
+    return matched.sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  }, [messagesByChat, note?.id]);
 
   useEffect(() => {
     if (!note?.musicTrack?.previewUrl) return;
@@ -162,19 +198,11 @@ export function NoteViewerModal({
     if (!clean || isMe || sending) return;
     setSending(true);
     setFeedback(null);
+    setShowEmojiPicker(false);
     try {
       const res = await openOrCreateDirectChat(freshUser.id, clean, {
         stayOnCurrentScreen: stayOnScreen,
       });
-
-      if (res.requested) {
-        setReplyText('');
-        setFeedback({
-          type: 'ok',
-          text: `Message request sent to @${freshUser.handle}`,
-        });
-        return;
-      }
 
       if (res.chatId) {
         await sendMessage({
@@ -186,17 +214,40 @@ export function NoteViewerModal({
             noteId: note.id,
             noteAuthorId: freshUser.id,
             noteThemeId: note.themeId,
+            noteExpiresAt: note.expiresAt,
+            ...(note.musicTrack
+              ? {
+                  noteMusicTitle: note.musicTrack.title,
+                  noteMusicArtist: note.musicTrack.artist,
+                }
+              : {}),
           },
         });
         setReplyText('');
-        if (stayOnScreen) {
+        if (res.requested && stayOnScreen) {
           setFeedback({
             type: 'ok',
-            text: `Sent ${clean} to ${freshUser.display_name}`,
+            text: `Message request & reply sent to @${freshUser.handle}`,
+            chatId: res.chatId,
+          });
+        } else if (stayOnScreen) {
+          setFeedback({
+            type: 'ok',
+            text: `Replied ${clean} to ${freshUser.display_name}`,
+            chatId: res.chatId,
           });
         } else {
           onClose();
         }
+        return;
+      }
+
+      if (res.requested) {
+        setReplyText('');
+        setFeedback({
+          type: 'ok',
+          text: `Message request sent to @${freshUser.handle}`,
+        });
         return;
       }
 
@@ -393,19 +444,118 @@ export function NoteViewerModal({
 
         {feedback && (
           <div
-            className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+            className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${
               feedback.type === 'ok'
                 ? 'bg-emerald-500/20 border border-emerald-400/35 text-emerald-100'
                 : 'bg-rose-500/20 border border-rose-400/35 text-rose-100'
             }`}
           >
-            {feedback.text}
+            <span className="truncate">{feedback.text}</span>
+            {feedback.chatId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveChatId(feedback.chatId!);
+                  setActiveTab('chats');
+                  onClose();
+                }}
+                className="shrink-0 inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold text-white transition-colors"
+              >
+                <span>Open Chat</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
           </div>
         )}
 
-        {/* Own Note Management & Likers */}
+        {/* Own Note Management, Replies & Likers */}
         {isMe ? (
           <div className="pt-1 space-y-3">
+            {noteReplies.length > 0 && (
+              <div className="rounded-2xl bg-black/25 border border-white/15 p-2.5 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowReplies((s) => !s)}
+                  className="w-full flex items-center justify-between gap-2 text-left"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MessageCircle className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                    <span className={`text-xs font-semibold truncate ${theme.textClass}`}>
+                      {noteReplies.length === 1
+                        ? '1 reply to your note'
+                        : `${noteReplies.length} replies to your note`}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-white/75 shrink-0">
+                    {showReplies ? 'Hide' : 'View'}
+                  </span>
+                </button>
+
+                {showReplies && (
+                  <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1 border-t border-white/10">
+                    {noteReplies.map((replyMsg) => {
+                      const sender = usersById[replyMsg.sender_id];
+                      const segments = splitTextWithEmojis(replyMsg.text);
+                      return (
+                        <button
+                          key={replyMsg.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveChatId(replyMsg.chat_id);
+                            setActiveTab('chats');
+                            onClose();
+                          }}
+                          className="w-full flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-white/10 text-left transition-colors"
+                        >
+                          <img
+                            src={
+                              sender?.avatar_url ||
+                              getUserAvatarFallback(sender?.handle || 'u')
+                            }
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-7 h-7 rounded-full object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-bold text-white truncate flex items-center gap-1">
+                                <span className="truncate">
+                                  {sender?.display_name || 'Friend'}
+                                </span>
+                                <VerificationBadge
+                                  tier={getUserVerificationTier(sender)}
+                                  size="xs"
+                                />
+                              </span>
+                              <span className="text-[10px] text-white/60 font-mono-num shrink-0">
+                                {formatNoteAge(replyMsg.created_at)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-white/85 truncate">
+                              {segments.map((seg, idx) =>
+                                seg.type === 'emoji' ? (
+                                  <AnimatedEmoji
+                                    key={`${replyMsg.id}-e-${idx}`}
+                                    emoji={seg.value}
+                                    size="inline"
+                                    animate="always"
+                                  />
+                                ) : (
+                                  <React.Fragment key={`${replyMsg.id}-t-${idx}`}>
+                                    {seg.value}
+                                  </React.Fragment>
+                                )
+                              )}
+                            </p>
+                          </div>
+                          <ArrowUpRight className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {likerIds.length > 0 && (
               <div className="rounded-2xl bg-black/25 border border-white/15 p-2.5 space-y-2">
                 <button
@@ -517,7 +667,28 @@ export function NoteViewerModal({
           </div>
         ) : (
           <div className="pt-1 space-y-2.5">
-            {/* One-tap Quick Reactions */}
+            {noteReplies.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveChatId(noteReplies[0].chat_id);
+                  setActiveTab('chats');
+                  onClose();
+                }}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/25 hover:bg-black/40 border border-white/15 text-left transition-colors"
+              >
+                <span className="text-[11px] text-white/90 truncate">
+                  <span className="font-semibold text-fuchsia-300">Your reply:</span>{' '}
+                  {noteReplies[0].text}
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-fuchsia-200 shrink-0">
+                  <span>Open Chat</span>
+                  <ArrowUpRight className="w-3 h-3" />
+                </span>
+              </button>
+            )}
+
+            {/* One-tap Animated Quick Reactions */}
             <div className="flex items-center justify-between gap-1.5">
               {NOTE_QUICK_REACTIONS.map((emoji) => (
                 <button
@@ -526,12 +697,26 @@ export function NoteViewerModal({
                   disabled={sending}
                   onClick={() => void sendNoteResponse(emoji, true)}
                   aria-label={`React ${emoji} to note`}
-                  className="flex-1 min-h-[38px] rounded-xl bg-black/25 hover:bg-black/40 border border-white/15 text-base flex items-center justify-center active:scale-90 transition-transform disabled:opacity-50"
+                  className="flex-1 min-h-[42px] rounded-xl bg-black/25 hover:bg-black/40 border border-white/15 flex items-center justify-center active:scale-90 transition-transform disabled:opacity-50"
                 >
-                  {emoji}
+                  <AnimatedEmoji emoji={emoji} size="md" animate="hover" />
                 </button>
               ))}
             </div>
+
+            {showEmojiPicker && (
+              <div className="h-56 w-full">
+                <AnimatedEmojiPicker
+                  compact
+                  onSelect={(emoji) => {
+                    const next = `${replyText}${emoji}`;
+                    setReplyText(next);
+                    setReplyCursor(next.length);
+                    window.requestAnimationFrame(() => replyInputRef.current?.focus());
+                  }}
+                />
+              </div>
+            )}
 
             {(() => {
               const activeReplyMention = getActiveMentionQuery(replyText, replyCursor);
@@ -559,19 +744,34 @@ export function NoteViewerModal({
               );
             })()}
             <form onSubmit={handleReply} className="flex items-center gap-2">
-              <input
-                ref={replyInputRef}
-                type="text"
-                value={replyText}
-                onChange={(e) => {
-                  setReplyText(e.target.value);
-                  setReplyCursor(e.target.selectionStart ?? e.target.value.length);
-                }}
-                onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
-                onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
-                placeholder={`Reply to ${freshUser.display_name}'s note...`}
-                className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-black/35 border border-white/20 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/40"
-              />
+              <div className="relative flex-1 min-w-0 flex items-center">
+                <input
+                  ref={replyInputRef}
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => {
+                    setReplyText(e.target.value);
+                    setReplyCursor(e.target.selectionStart ?? e.target.value.length);
+                  }}
+                  onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                  onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
+                  placeholder={`Reply to ${freshUser.display_name}'s note...`}
+                  className="w-full min-w-0 pl-4 pr-10 py-3 rounded-2xl bg-black/35 border border-white/20 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/40"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowEmojiPicker((s) => !s)}
+                  aria-label="Toggle animated emoji picker"
+                  title="Animated emojis"
+                  className={`absolute right-1.5 w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
+                    showEmojiPicker
+                      ? 'bg-fuchsia-500/30 text-fuchsia-200'
+                      : 'text-white/70 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Smile className="w-4 h-4" />
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={sending || !replyText.trim()}

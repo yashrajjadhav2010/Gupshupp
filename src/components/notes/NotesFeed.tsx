@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, Heart, Music2, Plus, Sparkles } from 'lucide-react';
+import { Edit3, Heart, MessageCircle, Music2, Plus, Sparkles } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { NOTE_THEMES } from '../../lib/constants';
 import {
@@ -20,11 +20,24 @@ interface NotesFeedProps {
 }
 
 export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps) {
-  const { currentUser, users, follows, blockedUsers, notifications } = useApp();
+  const { currentUser, users, follows, blockedUsers, notifications, messagesByChat } = useApp();
   const [composerOpen, setComposerOpen] = useState(false);
 
   const myActiveNote = getActiveNote(currentUser);
   const localLikedIds = getLocallyLikedNoteIds(currentUser?.id);
+
+  const replyCountsByNoteId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const msgs of Object.values(messagesByChat)) {
+      for (const m of msgs) {
+        if (!m.is_deleted && m.type === 'note_reply') {
+          const nid = typeof m.media_meta?.noteId === 'string' ? m.media_meta.noteId : null;
+          if (nid) counts[nid] = (counts[nid] || 0) + 1;
+        }
+      }
+    }
+    return counts;
+  }, [messagesByChat]);
 
   const orderedFriendNotesUsers = useMemo(() => {
     if (!currentUser) return [];
@@ -226,22 +239,40 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
                   `🎵 ${myActiveNote.musicTrack?.title}`
                 )}
               </p>
-              {myActiveNote.musicTrack ? (
-                <div className={`text-[10px] truncate flex items-center gap-1 ${myTheme.accentClass}`}>
-                  <Music2 className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{myActiveNote.musicTrack.title}</span>
-                </div>
-              ) : (() => {
+              {(() => {
                 const myNotifLikes = notifications.filter(
                   (n) => n.type === 'blink_like' && n.entity_id === myActiveNote.id
                 ).length;
                 const myLikesCount = Math.max(myActiveNote.likes?.length || 0, myNotifLikes);
-                return myLikesCount > 0 ? (
-                  <div className="text-[10px] text-rose-300 font-semibold flex items-center gap-1 font-mono-num">
-                    <Heart className="w-3 h-3 fill-rose-500 text-rose-500 shrink-0" />
-                    <span>{myLikesCount}</span>
+                const myReplyCount = replyCountsByNoteId[myActiveNote.id] || 0;
+                return (
+                  <div className="space-y-1">
+                    {myActiveNote.musicTrack && (
+                      <div className={`text-[10px] truncate flex items-center gap-1 ${myTheme.accentClass}`}>
+                        <Music2 className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{myActiveNote.musicTrack.title}</span>
+                      </div>
+                    )}
+                    {(myLikesCount > 0 || myReplyCount > 0) && (
+                      <div className="flex items-center gap-2.5 text-[10px] font-semibold font-mono-num">
+                        {myLikesCount > 0 && (
+                          <span className="text-rose-300 flex items-center gap-1">
+                            <Heart className="w-3 h-3 fill-rose-500 text-rose-500 shrink-0" />
+                            <span>{myLikesCount}</span>
+                          </span>
+                        )}
+                        {myReplyCount > 0 && (
+                          <span className="text-fuchsia-200 flex items-center gap-1">
+                            <MessageCircle className="w-3 h-3 shrink-0" />
+                            <span>
+                              {myReplyCount} {myReplyCount === 1 ? 'reply' : 'replies'}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
-                ) : null;
+                );
               })()}
             </button>
             <button
@@ -322,11 +353,20 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
                 const likedByMe =
                   (note.likes || []).includes(currentUser.id) || localLikedIds.includes(note.id);
                 const count = Math.max(note.likes?.length || 0, likedByMe ? 1 : 0);
-                if (count <= 0) return null;
                 return (
-                  <div className={`text-[10px] font-semibold flex items-center gap-1 font-mono-num ${likedByMe ? 'text-rose-300' : nTheme.textClass}`}>
-                    <Heart className={`w-3 h-3 shrink-0 ${likedByMe ? 'fill-rose-500 text-rose-500' : ''}`} />
-                    <span>{count}</span>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold">
+                    {count > 0 ? (
+                      <span className={`flex items-center gap-1 font-mono-num ${likedByMe ? 'text-rose-300' : nTheme.textClass}`}>
+                        <Heart className={`w-3 h-3 shrink-0 ${likedByMe ? 'fill-rose-500 text-rose-500' : ''}`} />
+                        <span>{count}</span>
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <span className={`inline-flex items-center gap-1 opacity-80 ${nTheme.textClass}`}>
+                      <MessageCircle className="w-3 h-3 shrink-0" />
+                      <span>Reply</span>
+                    </span>
                   </div>
                 );
               })()}

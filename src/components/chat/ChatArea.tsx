@@ -311,6 +311,10 @@ export function ChatArea({
   }, [searchOpenTrigger]);
 
   useEffect(() => {
+    setShowHeaderMenu(false);
+  }, [chat.id]);
+
+  useEffect(() => {
     if (!showHeaderMenu) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
@@ -841,7 +845,7 @@ export function ChatArea({
       )}
 
       {/* Chat Header */}
-      <header className="relative z-10 px-2 sm:px-5 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/90 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
+      <header className="relative z-30 px-2 sm:px-5 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/90 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0">
           <button
             type="button"
