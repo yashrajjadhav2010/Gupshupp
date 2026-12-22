@@ -503,7 +503,7 @@ export function Sidebar({
               ? chat.group_avatar || getGroupAvatarFallback(title)
               : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
             const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
-            const isOfficialUpdates = isOfficialUpdatesThread(chat);
+            const isOfficialUpdates = isOfficialUpdatesThread(chat, usersById);
             const unread = currentUser ? chat.unread_counts?.[currentUser.id] || 0 : 0;
             const isRestrictedSender = Boolean(!chat.is_group && otherId && restrictedSet.has(otherId));
             const isPinned = currentUser ? chat.pinned_by?.includes(currentUser.id) : false;

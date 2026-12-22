@@ -138,6 +138,52 @@ export function ReactionWheelOverlay({
       >
         <div className="sm:hidden w-10 h-1 rounded-full bg-white/20 mx-auto mb-1" />
 
+        {/* Highlighted Message Context Snippet */}
+        <div className="px-3 py-2.5 rounded-2xl bg-[#151721]/95 border border-white/15 shadow-xl flex items-stretch gap-2.5">
+          <span
+            aria-hidden="true"
+            className={`w-[3px] rounded-full shrink-0 ${
+              isMine ? 'bg-fuchsia-400' : 'bg-violet-400'
+            }`}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              <span>{isMine ? 'Your message' : 'Selected message'}</span>
+              <span className="font-mono-num">
+                {new Date(message.created_at).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-100 mt-0.5 line-clamp-2 break-words">
+              {message.is_deleted
+                ? 'Deleted message'
+                : message.is_hidden && !message.revealed_by?.includes(currentUserId)
+                ? `${message.hidden_emoji || '👀'} Hidden spoiler message`
+                : message.is_view_once
+                ? '👁️ View-once message'
+                : message.text?.trim()
+                ? message.text
+                : message.type === 'voice'
+                ? '🎤 Voice note'
+                : message.type === 'music'
+                ? `🎵 ${message.music_track?.title || 'Shared song'}`
+                : message.type === 'sticker'
+                ? '✨ Sticker'
+                : message.type === 'gif'
+                ? 'GIF'
+                : message.type === 'doodle'
+                ? '🎨 Hand-drawn doodle'
+                : message.type === 'image'
+                ? '📷 Photo'
+                : message.type === 'poll'
+                ? `📊 ${message.poll_data?.question || 'Poll'}`
+                : 'Message'}
+            </p>
+          </div>
+        </div>
+
         {/* Customizable Quick Reactions Bar */}
         <div className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-2xl bg-[#151721] border border-white/15 shadow-2xl overflow-x-auto no-scrollbar">
           {quickItems.map((key) => (

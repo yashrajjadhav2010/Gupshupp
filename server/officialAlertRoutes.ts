@@ -422,6 +422,15 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         }
 
         const effectiveSenderId = requestedSenderId || actorUserId;
+        const senderIsOfficialPreview =
+          effectiveSenderId === 'u_gupshup' || Boolean(body.senderHasOfficialBadge);
+        if (!senderIsOfficialPreview) {
+          res.status(403).json({
+            error:
+              'Official alerts can only be sent from an account with our special Tashaan Official badge (blue-tick verified IDs cannot be used as official senders).',
+          });
+          return;
+        }
         const previewRecipients = Array.isArray(body.previewRecipientIds)
           ? Array.from(
               new Set(
@@ -505,6 +514,12 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         return;
       }
 
+      const hasSpecialOfficialBadge = (row: SupabaseUserRow): boolean =>
+        Array.isArray(row.badges) &&
+        (row.badges.includes(TASHAAN_BADGE_MARKER) ||
+          row.badges.includes(LEGACY_TASHAN_BADGE_MARKER) ||
+          row.badges.includes(LEGACY_GUPSHUP_BADGE_MARKER));
+
       let senderRow: SupabaseUserRow = actorRow;
       if (requestedSenderId && requestedSenderId !== actorRow.id) {
         if (!actorIsOwner) {
@@ -519,6 +534,14 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
           return;
         }
         senderRow = chosen;
+      }
+
+      if (!hasSpecialOfficialBadge(senderRow)) {
+        res.status(403).json({
+          error:
+            'This account only has a regular verified/user status and does not hold our special Tashaan Official badge. Assign the special Tashaan Official badge before broadcasting.',
+        });
+        return;
       }
 
       const allUsers = await fetchAllSupabaseUsers(cfg);
@@ -539,8 +562,9 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
             c.participants.includes(recipient.id) &&
             c.participants.length === 2
         );
-        const existingThread =
-          matches.find((c) => c.nicknames?.[OFFICIAL_UPDATES_THREAD_KEY] === '1') || matches[0];
+        const existingThread = matches.find(
+          (c) => c.nicknames?.[OFFICIAL_UPDATES_THREAD_KEY] === '1'
+        );
 
         const mergedNicknames: Record<string, string> = {
           ...(existingThread?.nicknames || {}),

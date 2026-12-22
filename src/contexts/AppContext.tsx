@@ -98,6 +98,7 @@ import {
   encodeOfficialAlertNotification,
   getAlertPollReactionKey,
   isAlertPollReactionKey,
+  isOfficialAlertSenderEligible,
   normalizeOfficialHighlights,
   normalizeOfficialPollOptions,
   OfficialAlertActionTab,
@@ -6750,6 +6751,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const senderUser =
         (payload.senderUserId && users.find((u) => u.id === payload.senderUserId)) || actor;
+      const senderHasOfficialBadge = isOfficialAlertSenderEligible(senderUser);
+
+      if (!senderHasOfficialBadge) {
+        return {
+          ok: false,
+          error:
+            'Official alerts can only be sent from an account with our special Tashaan Official badge (regular blue-tick verified IDs cannot send official alerts).',
+        };
+      }
 
       try {
         const previewRecipients = isPreviewMode
@@ -6780,6 +6790,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             actionTab: payload.actionTab,
             ctaLabel: cleanCta,
             sendPush: payload.sendPush !== false,
+            senderHasOfficialBadge,
             ...(previewRecipients ? { previewRecipientIds: previewRecipients } : {}),
           }),
         });
@@ -6829,7 +6840,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 !c.is_group &&
                 c.participants.length === 2 &&
                 c.participants.includes(senderUser.id) &&
-                c.participants.includes(recipientId)
+                c.participants.includes(recipientId) &&
+                c.nicknames?.[OFFICIAL_UPDATES_THREAD_KEY] === '1'
             );
             const chatId =
               existing?.id || `chat_official_${senderUser.id}_${recipientId}`;

@@ -382,12 +382,18 @@ export function getOfficialAlertMeta(
   };
 }
 
+export function isOfficialAlertSenderEligible(
+  user?: { is_verified?: boolean; badges?: string[] } | null
+): boolean {
+  return getUserVerificationTier(user) === 'gupshup';
+}
+
 export function canUserSendOfficialAlert(
   user?: UserProfile | null,
   authenticatedEmail?: string | null
 ): boolean {
   if (!user) return false;
-  if (getUserVerificationTier(user) === 'gupshup') return true;
+  if (isOfficialAlertSenderEligible(user)) return true;
   return Boolean(user.is_admin || isOwnerAdminEmail(authenticatedEmail || user.email));
 }
 

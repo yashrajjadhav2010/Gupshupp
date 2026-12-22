@@ -17,9 +17,18 @@ export function isElevatedVerificationTier(tier: VerificationTier): boolean {
 }
 
 export function isOfficialUpdatesThread(
-  chat?: Pick<Chat, 'is_group' | 'nicknames'> | null
+  chat?: Pick<Chat, 'is_group' | 'nicknames' | 'participants'> | null,
+  usersById?: Record<string, { is_verified?: boolean; badges?: string[] }> | null
 ): boolean {
-  return Boolean(chat && !chat.is_group && chat.nicknames?.[OFFICIAL_UPDATES_THREAD_KEY] === '1');
+  if (!chat || chat.is_group || chat.nicknames?.[OFFICIAL_UPDATES_THREAD_KEY] !== '1') {
+    return false;
+  }
+  if (usersById) {
+    return chat.participants.some(
+      (pid) => getUserVerificationTier(usersById[pid]) === 'gupshup'
+    );
+  }
+  return true;
 }
 
 export function isChatOfficialChannel(
@@ -50,10 +59,11 @@ export function isChatAdmin(
 }
 
 export function canUserPostToChannel(
-  chat?: Pick<Chat, 'is_group' | 'admins' | 'nicknames'> | null,
-  userId?: string | null
+  chat?: Pick<Chat, 'is_group' | 'admins' | 'nicknames' | 'participants'> | null,
+  userId?: string | null,
+  usersById?: Record<string, { is_verified?: boolean; badges?: string[] }> | null
 ): boolean {
-  if (isOfficialUpdatesThread(chat)) {
+  if (isOfficialUpdatesThread(chat, usersById)) {
     return Boolean(userId && chat?.admins?.includes(userId));
   }
   if (!isChatBroadcastMode(chat)) return true;

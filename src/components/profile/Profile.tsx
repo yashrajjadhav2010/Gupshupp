@@ -34,7 +34,6 @@ import {
   Trophy,
   UserMinus,
   UserPlus,
-  Wand2,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -339,24 +338,6 @@ export function Profile({
             </button>
             <button
               type="button"
-              onClick={() => setShowTimeSpent(true)}
-              title="Time Spent & Activity"
-              aria-label="Time Spent and Activity"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
-            >
-              <Clock className="w-4 h-4 text-emerald-300" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowArchive(true)}
-              title="Sparks & Blink Archive"
-              aria-label="Sparks and Blink Archive"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-200 hover:bg-white/10 active:scale-95 transition-all"
-            >
-              <Archive className="w-4 h-4 text-amber-300" />
-            </button>
-            <button
-              type="button"
               onClick={() => setShowQrModal(true)}
               title="QR & Share Link"
               aria-label="QR and Share Link"
@@ -367,8 +348,8 @@ export function Profile({
             <button
               type="button"
               onClick={() => setShowSettings(true)}
-              title="Settings and activity"
-              aria-label="Settings and activity"
+              title="Settings, archive and activity"
+              aria-label="Settings, archive and activity"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-[#11121A] border border-white/10 text-zinc-100 hover:bg-white/10 active:scale-95 transition-all"
             >
               <Menu className="w-5 h-5" />
@@ -492,7 +473,7 @@ export function Profile({
                   <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                     <span className="font-semibold text-white/90 truncate">@{currentUser.handle}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Verified</span>
+                    <span>Tashaan Official</span>
                   </div>
                 </div>
               </div>
@@ -753,132 +734,113 @@ export function Profile({
               </div>
             )}
 
-            {/* Mobile-First Thumb-Friendly Action Row */}
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={onOpenEditProfile}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-fuchsia-950/30 hover:opacity-95 active:scale-[0.98] transition-all"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>Edit Profile</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowQrModal(true)}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Share Profile</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowInsights(true)}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400" />
-                <span>Creator Insights</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCloseFriends(true)}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
-              >
-                <Star className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
-                <span>
-                  Close Friends
-                  {(currentUser.vault_settings?.closeFriendsIds?.length || 0) > 0
-                    ? ` (${currentUser.vault_settings?.closeFriendsIds?.length})`
-                    : ''}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAvatarStudio(true)}
-                className="col-span-2 min-h-[50px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-fuchsia-600/20 via-violet-600/15 to-indigo-600/20 hover:from-fuchsia-600/30 hover:to-indigo-600/30 border border-fuchsia-400/35 text-fuchsia-100 text-xs font-bold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className="w-8 h-8 rounded-full overflow-hidden border border-white/25 shrink-0">
-                    <CustomAvatarSvg
-                      config={currentUser.vault_settings?.customAvatar || loadCustomAvatarConfig(currentUser.id)}
-                      size={32}
-                    />
-                  </span>
-                  <span className="text-left min-w-0">
-                    <span className="block font-extrabold text-white truncate">3D Avatar Studio</span>
-                    <span className="block text-[10px] text-fuchsia-200/80 font-medium truncate">
-                      Swipe your profile pic anytime to switch between Photo &amp; 3D Avatar
-                    </span>
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-fuchsia-600 text-[11px] font-bold text-white shrink-0">
-                  <Wand2 className="w-3 h-3" />
-                  <span>Edit</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowRewardsHub(true)}
-                className="col-span-2 min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/25 text-amber-200 text-xs font-bold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>Streak &amp; Lounge Rewards</span>
-                </span>
-                <span className="text-[11px] text-amber-300/90 font-mono-num">
-                  {userRewards.xp} XP · {userRewards.streakShields} Shields
-                </span>
-              </button>
-              {isGupShupOfficial && (
+            {/* Streamlined Primary Action Row + Compact Quick Tools Strip */}
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowOfficialAlertModal(true)}
-                  className="col-span-2 min-h-[46px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-teal-500/15 to-violet-600/20 hover:from-emerald-500/30 hover:to-violet-600/30 border border-emerald-400/40 text-emerald-100 text-xs font-extrabold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
+                  onClick={onOpenEditProfile}
+                  className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-fuchsia-950/30 hover:opacity-95 active:scale-[0.98] transition-all whitespace-nowrap"
                 >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <Megaphone className="w-4 h-4 text-emerald-300 shrink-0" />
-                    <span className="truncate">Broadcast Official Update Alert</span>
+                  <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Edit Profile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(true)}
+                  className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-zinc-100 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Share</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAvatarStudio(true)}
+                  title="Open 3D Avatar Studio"
+                  className="min-h-[44px] px-3 py-2 rounded-2xl bg-fuchsia-500/12 hover:bg-fuchsia-500/22 border border-fuchsia-400/35 text-fuchsia-100 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+                >
+                  <span className="w-5 h-5 rounded-full overflow-hidden border border-white/25 shrink-0">
+                    <CustomAvatarSvg
+                      config={
+                        currentUser.vault_settings?.customAvatar ||
+                        loadCustomAvatarConfig(currentUser.id)
+                      }
+                      size={20}
+                    />
                   </span>
-                  <span className="text-[11px] text-emerald-300 font-semibold shrink-0 whitespace-nowrap">
-                    All Users
+                  <span>3D Avatar</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAmaInbox(true)}
+                  title={amaPrompt}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all border ${
+                    unansweredAmaCount > 0
+                      ? 'bg-gradient-to-r from-rose-500/25 via-fuchsia-600/25 to-violet-600/25 border-fuchsia-400/45 text-white'
+                      : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-zinc-200'
+                  }`}
+                >
+                  <EyeOff className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                  <span>Anon Q&amp;A</span>
+                  {unansweredAmaCount > 0 ? (
+                    <span className="px-1.5 py-0.5 rounded-md bg-fuchsia-500 text-white text-[10px] font-mono-num leading-none">
+                      {unansweredAmaCount}
+                    </span>
+                  ) : !amaEnabled ? (
+                    <span className="text-[10px] text-zinc-500">Paused</span>
+                  ) : null}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowRewardsHub(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/25 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>Rewards</span>
+                  <span className="text-[10px] text-amber-300/90 font-mono-num">
+                    {userRewards.xp} XP
                   </span>
                 </button>
-              )}
-            </div>
 
-            {/* Anonymous Q&A Box Entry */}
-            <button
-              type="button"
-              onClick={() => setShowAmaInbox(true)}
-              className="w-full min-h-[54px] px-4 py-3 rounded-2xl bg-gradient-to-r from-rose-500/15 via-fuchsia-600/15 to-violet-600/15 hover:from-rose-500/20 hover:via-fuchsia-600/20 hover:to-violet-600/20 border border-fuchsia-500/30 flex items-center justify-between gap-3 text-left active:scale-[0.99] transition-all"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-rose-500 via-fuchsia-600 to-amber-500 flex items-center justify-center shrink-0">
-                  <EyeOff className="w-4 h-4 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-white truncate">
-                    Anonymous Q&amp;A Box
-                  </div>
-                  <div className="text-[11px] text-zinc-300 truncate">{amaPrompt}</div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInsights(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                  <span>Insights</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowCloseFriends(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
+                >
+                  <Star className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400 shrink-0" />
+                  <span>
+                    Close Friends
+                    {(currentUser.vault_settings?.closeFriendsIds?.length || 0) > 0
+                      ? ` (${currentUser.vault_settings?.closeFriendsIds?.length})`
+                      : ''}
+                  </span>
+                </button>
+
+                {isGupShupOfficial && (
+                  <button
+                    type="button"
+                    onClick={() => setShowOfficialAlertModal(true)}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-violet-600/20 hover:from-emerald-500/30 hover:to-violet-600/30 border border-emerald-400/40 text-emerald-100 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
+                  >
+                    <Megaphone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>Official Alert</span>
+                  </button>
+                )}
               </div>
-              <span
-                className={`text-[11px] font-bold px-2.5 py-1 rounded-xl shrink-0 ${
-                  unansweredAmaCount > 0
-                    ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
-                    : amaEnabled
-                    ? 'bg-white/10 text-zinc-200'
-                    : 'bg-white/[0.05] text-zinc-400'
-                }`}
-              >
-                {unansweredAmaCount > 0
-                  ? `${unansweredAmaCount} new`
-                  : amaEnabled
-                  ? 'Inbox'
-                  : 'Paused'}
-              </span>
-            </button>
+            </div>
           </div>
         </div>
 

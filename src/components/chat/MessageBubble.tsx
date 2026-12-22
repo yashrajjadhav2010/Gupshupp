@@ -1635,8 +1635,21 @@ export function MessageBubble({
             reactionEntries.length > 0;
           if (!shouldShowFooter) return null;
 
+          const needsFooterPill =
+            isJumboEmojiMessage ||
+            message.type === 'sticker' ||
+            isStandaloneMusicCard ||
+            isStandaloneRichCard ||
+            Boolean(theme.liveType);
+
           return (
-            <div className="flex items-center gap-1 mt-0.5 px-1 text-[10px] text-zinc-400/90 font-mono-num">
+            <div
+              className={`flex items-center gap-1 mt-0.5 text-[10px] font-mono-num ${
+                needsFooterPill
+                  ? 'px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/[0.08] text-zinc-200/95 shadow-sm'
+                  : 'px-1 text-zinc-400/90'
+              }`}
+            >
               {expAt && (() => {
                 const rem = formatDisappearingRemaining(expAt);
                 return (

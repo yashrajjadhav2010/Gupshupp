@@ -52,7 +52,7 @@ export function OfficialBannerDecor({ vibe }: OfficialBannerDecorProps) {
             ·
           </span>
           <span className="hidden sm:inline text-violet-200/75 truncate">
-            Verified Tashaan Account
+            Official Tashaan Account
           </span>
         </div>
 

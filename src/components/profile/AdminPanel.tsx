@@ -620,7 +620,7 @@ export function AdminPanel({
       }
       if (filter === 'gupshup' && getUserVerificationTier(u) !== 'gupshup') return false;
       if (filter === 'official' && getUserVerificationTier(u) !== 'official') return false;
-      if (filter === 'verified' && !u.is_verified) return false;
+      if (filter === 'verified' && getUserVerificationTier(u) !== 'verified') return false;
       if (filter === 'pending' && u.onboarding_completed) return false;
       if (filter === 'private' && !u.is_private) return false;
 
@@ -800,8 +800,8 @@ export function AdminPanel({
     { id: 'online', label: 'Online', count: overview.onlineCount },
     { id: 'active24h', label: '24h Active', count: overview.active24hCount },
     { id: 'gupshup', label: 'Tashaan Official', count: overview.gupshupCount },
-    { id: 'official', label: 'Official', count: overview.officialCount },
-    { id: 'verified', label: 'Verified', count: overview.verifiedCount },
+    { id: 'official', label: 'Official Main', count: overview.officialCount },
+    { id: 'verified', label: 'Blue Tick', count: overview.blueOnlyCount },
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
     { id: 'private', label: 'Private', count: overview.privateCount },
   ];
@@ -884,7 +884,7 @@ export function AdminPanel({
             option === 'none'
               ? 'None'
               : option === 'verified'
-              ? 'Verified'
+              ? 'Blue Tick'
               : option === 'official'
               ? 'Official'
               : 'Tashaan';
@@ -1003,8 +1003,8 @@ export function AdminPanel({
                 label: 'Tashaan Official',
                 count: overview.gupshupCount,
               },
-              { id: 'official' as UserFilter, label: 'Official Tier', count: overview.officialCount },
-              { id: 'verified' as UserFilter, label: 'All Verified', count: overview.verifiedCount },
+              { id: 'official' as UserFilter, label: 'Official Main', count: overview.officialCount },
+              { id: 'verified' as UserFilter, label: 'Blue Tick Only', count: overview.blueOnlyCount },
               {
                 id: 'pending' as UserFilter,
                 label: 'Setup Pending',
@@ -1819,7 +1819,7 @@ export function AdminPanel({
                                       {option === 'none'
                                         ? 'None'
                                         : option === 'verified'
-                                        ? 'Verified'
+                                        ? 'Blue Tick'
                                         : option === 'official'
                                         ? 'Official'
                                         : 'Tashaan'}
@@ -2334,7 +2334,7 @@ export function AdminPanel({
                               {t === 'none'
                                 ? 'No Badge'
                                 : t === 'verified'
-                                ? 'Verified'
+                                ? 'Blue Tick'
                                 : t === 'official'
                                 ? 'Official Main'
                                 : 'Tashaan Official'}

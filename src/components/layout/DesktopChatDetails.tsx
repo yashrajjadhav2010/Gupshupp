@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import {
+  ArrowUpRight,
   Ban,
+  BarChart2,
   Crown,
+  ExternalLink,
   Flame,
   Hourglass,
   Image as ImageIcon,
+  Link2,
   Lock,
   Megaphone,
+  Music2,
   Palette,
   Phone,
   Pin,
@@ -28,6 +33,7 @@ import {
   isMessageDisappeared,
 } from '../../lib/disappearingMessages';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import { splitTextWithUrls } from '../../services/linkPreviewService';
 import { formatStreakPromptText, getChatStreakStatus } from '../../services/streakService';
 import { Chat } from '../../types';
 import {
@@ -69,6 +75,7 @@ export function DesktopChatDetails({
     updateChatSettings,
     toggleBlockUser,
     blockedUsers,
+    jumpToChatMessage,
   } = useApp();
   const { startCall, activeCall } = useCall();
 
@@ -76,6 +83,7 @@ export function DesktopChatDetails({
   const [editingNicknameFor, setEditingNicknameFor] = useState<string | null>(null);
   const [nicknameDraft, setNicknameDraft] = useState('');
   const [savingTimer, setSavingTimer] = useState(false);
+  const [sharedTab, setSharedTab] = useState<'media' | 'songs' | 'links' | 'polls'>('media');
 
   if (!currentUser) return null;
 
@@ -109,13 +117,69 @@ export function DesktopChatDetails({
     ? chat.group_avatar || getGroupAvatarFallback(title)
     : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
 
-  const mediaMessages = (messagesByChat[chat.id] || []).filter(
-    (m) =>
-      !m.is_deleted &&
-      !isMessageDisappeared(m) &&
-      (m.type === 'image' || m.type === 'doodle') &&
-      m.media_url
+  const activeChatMessages = (messagesByChat[chat.id] || []).filter(
+    (m) => !m.is_deleted && !isMessageDisappeared(m)
   );
+
+  const mediaMessages = activeChatMessages
+    .filter((m) => (m.type === 'image' || m.type === 'doodle') && Boolean(m.media_url))
+    .slice()
+    .reverse();
+
+  const songMessages = activeChatMessages
+    .filter(
+      (m) =>
+        (m.type === 'music' && Boolean(m.music_track)) ||
+        (m.media_meta?.cardKind === 'jam_invite' && Boolean(m.media_meta?.jamInvite))
+    )
+    .slice()
+    .reverse();
+
+  const linkItems: {
+    id: string;
+    messageId: string;
+    href: string;
+    domain: string;
+    senderName: string;
+  }[] = [];
+  for (let i = activeChatMessages.length - 1; i >= 0; i -= 1) {
+    const m = activeChatMessages[i];
+    if (!m.text) continue;
+    if (m.is_hidden && m.sender_id !== currentUser.id && !m.revealed_by.includes(currentUser.id)) {
+      continue;
+    }
+    const segments = splitTextWithUrls(m.text);
+    for (let j = 0; j < segments.length; j += 1) {
+      const seg = segments[j];
+      if (seg.type === 'url' && seg.href) {
+        let domain = seg.href;
+        try {
+          domain = new URL(seg.href).hostname.replace(/^www\./i, '');
+        } catch {
+          // keep raw href fallback
+        }
+        linkItems.push({
+          id: `${m.id}-${j}`,
+          messageId: m.id,
+          href: seg.href,
+          domain,
+          senderName: usersById[m.sender_id]?.display_name || 'Member',
+        });
+      }
+    }
+  }
+
+  const pollMessages = activeChatMessages
+    .filter((m) => m.type === 'poll' && Boolean(m.poll_data))
+    .slice()
+    .reverse();
+
+  const handleJumpFromHub = (messageId: string) => {
+    jumpToChatMessage(chat.id, messageId);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      onClose();
+    }
+  };
 
   const nonMembers = users.filter(
     (u) => !chat.participants.includes(u.id) && u.onboarding_completed
@@ -524,28 +588,189 @@ export function DesktopChatDetails({
           </div>
         </div>
 
-        {/* Shared Media Grid */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-300">
-            <ImageIcon className="w-3.5 h-3.5 text-fuchsia-400" />
-            <span>Shared Photos & Doodles ({mediaMessages.length})</span>
+        {/* Shared in Chat Hub */}
+        <div className="rounded-2xl bg-[#151721] border border-white/10 p-3 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white">Shared in Chat</span>
+            <span className="text-[11px] text-zinc-500">Tap to jump</span>
           </div>
-          {mediaMessages.length === 0 ? (
-            <div className="rounded-xl bg-[#151721] border border-white/5 p-4 text-center text-xs text-zinc-500">
-              No shared media yet
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-1.5">
-              {mediaMessages.slice(-9).reverse().map((m) => (
-                <img
-                  key={m.id}
-                  src={m.media_url!}
-                  alt="Shared media"
-                  referrerPolicy="no-referrer"
-                  className="w-full aspect-square rounded-lg object-cover border border-white/10"
-                />
-              ))}
-            </div>
+
+          <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0c0e14] border border-white/10">
+            {[
+              { id: 'media' as const, label: 'Media', count: mediaMessages.length, icon: ImageIcon },
+              { id: 'songs' as const, label: 'Songs', count: songMessages.length, icon: Music2 },
+              { id: 'links' as const, label: 'Links', count: linkItems.length, icon: Link2 },
+              { id: 'polls' as const, label: 'Polls', count: pollMessages.length, icon: BarChart2 },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = sharedTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSharedTab(tab.id)}
+                  className={`min-h-[34px] px-1.5 py-1 rounded-lg text-[10px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                    active
+                      ? 'bg-gradient-to-br from-fuchsia-500/25 to-violet-500/25 text-white border border-fuchsia-400/35'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1">
+                    <Icon className="w-3 h-3 shrink-0" />
+                    <span>{tab.count}</span>
+                  </div>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {sharedTab === 'media' && (
+            mediaMessages.length === 0 ? (
+              <div className="rounded-xl bg-[#0c0e14]/70 border border-white/5 p-4 text-center text-xs text-zinc-500">
+                No shared photos or doodles yet
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+                {mediaMessages.slice(0, 18).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleJumpFromHub(m.id)}
+                    className="group relative aspect-square rounded-xl overflow-hidden border border-white/10 hover:border-fuchsia-400/50 active:scale-95 transition-all"
+                  >
+                    <img
+                      src={m.media_url!}
+                      alt={m.type === 'doodle' ? 'Shared doodle' : 'Shared media'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    {m.type === 'doodle' && (
+                      <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md bg-black/70 text-[9px] font-semibold text-white">
+                        Doodle
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )
+          )}
+
+          {sharedTab === 'songs' && (
+            songMessages.length === 0 ? (
+              <div className="rounded-xl bg-[#0c0e14]/70 border border-white/5 p-4 text-center text-xs text-zinc-500">
+                No shared songs or jams yet
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                {songMessages.slice(0, 15).map((m) => {
+                  const jam = m.media_meta?.jamInvite as
+                    | { title?: string; channel?: string; thumbnail?: string }
+                    | undefined;
+                  const titleText = m.music_track?.title || jam?.title || 'Shared Track';
+                  const artistText = m.music_track?.artist || jam?.channel || 'Music Jam';
+                  const artwork = m.music_track?.artworkUrl || jam?.thumbnail;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleJumpFromHub(m.id)}
+                      className="w-full min-h-[48px] flex items-center gap-2.5 p-2 rounded-xl bg-[#0c0e14]/80 hover:bg-white/[0.06] border border-white/5 text-left transition-colors"
+                    >
+                      {artwork ? (
+                        <img
+                          src={artwork}
+                          alt={titleText}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-lg object-cover shrink-0 border border-white/10"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-lg bg-fuchsia-500/15 border border-fuchsia-500/30 flex items-center justify-center shrink-0">
+                          <Music2 className="w-4 h-4 text-fuchsia-300" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-white truncate">{titleText}</div>
+                        <div className="text-[11px] text-zinc-400 truncate">{artistText}</div>
+                      </div>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          )}
+
+          {sharedTab === 'links' && (
+            linkItems.length === 0 ? (
+              <div className="rounded-xl bg-[#0c0e14]/70 border border-white/5 p-4 text-center text-xs text-zinc-500">
+                No shared links yet
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                {linkItems.slice(0, 15).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-2 p-2 rounded-xl bg-[#0c0e14]/80 border border-white/5 hover:border-white/15 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleJumpFromHub(item.messageId)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="text-[11px] font-bold text-sky-300 truncate">{item.domain}</div>
+                      <div className="text-[10px] text-zinc-400 truncate">{item.href}</div>
+                      <div className="text-[10px] text-zinc-500 truncate mt-0.5">
+                        Shared by {item.senderName}
+                      </div>
+                    </button>
+                    <a
+                      href={item.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${item.domain}`}
+                      className="min-w-[34px] min-h-[34px] rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {sharedTab === 'polls' && (
+            pollMessages.length === 0 ? (
+              <div className="rounded-xl bg-[#0c0e14]/70 border border-white/5 p-4 text-center text-xs text-zinc-500">
+                No polls in this chat yet
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
+                {pollMessages.slice(0, 15).map((m) => {
+                  const poll = m.poll_data!;
+                  const totalVotes = poll.options.reduce((acc, opt) => acc + opt.votes.length, 0);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleJumpFromHub(m.id)}
+                      className="w-full p-2.5 rounded-xl bg-[#0c0e14]/80 hover:bg-white/[0.06] border border-white/5 text-left transition-colors space-y-1"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-semibold text-white line-clamp-2">
+                          {poll.question}
+                        </span>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {poll.options.length} options · {totalVotes}{' '}
+                        {totalVotes === 1 ? 'vote' : 'votes'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )
           )}
         </div>
 

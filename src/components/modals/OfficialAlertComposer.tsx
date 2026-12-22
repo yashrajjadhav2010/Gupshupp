@@ -12,15 +12,18 @@ import {
   Plus,
   RefreshCw,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { isOwnerAdminEmail } from '../../lib/admin';
 import {
   getAlertPollReactionKey,
   isAlertPollReactionKey,
+  isOfficialAlertSenderEligible,
   OFFICIAL_ALERT_CATEGORIES,
   OFFICIAL_ALERT_TEMPLATES,
   OfficialAlertActionTab,
@@ -60,44 +63,57 @@ export function OfficialAlertComposer({
   onSent,
   compact = false,
 }: OfficialAlertComposerProps) {
-  const { currentUser, users, sendOfficialAlertBroadcast } = useApp();
+  const { currentUser, users, sendOfficialAlertBroadcast, setUserVerificationTier } = useApp();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const isOwner = isOwnerAdminEmail(authenticatedEmail || currentUser?.email);
+
   const officialSenders = useMemo(() => {
-    const tagged = users.filter((u) => getUserVerificationTier(u) === 'gupshup');
-    if (mode === 'admin') {
-      if (currentUser && !tagged.some((u) => u.id === currentUser.id)) {
-        return [...tagged, currentUser];
-      }
-      return tagged;
+    const tagged = users.filter((u) => isOfficialAlertSenderEligible(u));
+    if (
+      currentUser &&
+      isOfficialAlertSenderEligible(currentUser) &&
+      !tagged.some((u) => u.id === currentUser.id)
+    ) {
+      return [currentUser, ...tagged];
     }
-    return currentUser ? [currentUser] : tagged;
-  }, [currentUser, mode, users]);
+    return tagged;
+  }, [currentUser, users]);
 
   const [selectedSenderId, setSelectedSenderId] = useState<string>(() => {
-    if (mode === 'official' && currentUser) return currentUser.id;
-    const primaryOfficial = users.find((u) => getUserVerificationTier(u) === 'gupshup');
-    return primaryOfficial?.id || currentUser?.id || '';
+    if (mode === 'official' && currentUser && isOfficialAlertSenderEligible(currentUser)) {
+      return currentUser.id;
+    }
+    const primaryOfficial = users.find((u) => isOfficialAlertSenderEligible(u));
+    return primaryOfficial?.id || '';
   });
+  const [promoteCandidateId, setPromoteCandidateId] = useState<string>('');
+  const [promotingSender, setPromotingSender] = useState(false);
 
   useEffect(() => {
-    if (mode === 'official' && currentUser) {
+    if (mode === 'official' && currentUser && isOfficialAlertSenderEligible(currentUser)) {
       setSelectedSenderId(currentUser.id);
       return;
     }
-    if (!officialSenders.some((u) => u.id === selectedSenderId) && officialSenders[0]) {
-      setSelectedSenderId(officialSenders[0].id);
+    if (!officialSenders.some((u) => u.id === selectedSenderId)) {
+      setSelectedSenderId(officialSenders[0]?.id || '');
     }
   }, [currentUser, mode, officialSenders, selectedSenderId]);
 
+  useEffect(() => {
+    if (officialSenders.length === 0 && !promoteCandidateId && users.length > 0) {
+      const preferred =
+        users.find((u) => /tashaan|gupshup/i.test(u.handle) || /tashaan|gupshup/i.test(u.display_name)) ||
+        users[0];
+      if (preferred) setPromoteCandidateId(preferred.id);
+    }
+  }, [officialSenders.length, promoteCandidateId, users]);
+
   const activeSender: UserProfile | null = useMemo(
-    () =>
-      officialSenders.find((u) => u.id === selectedSenderId) ||
-      officialSenders[0] ||
-      currentUser ||
-      null,
-    [currentUser, officialSenders, selectedSenderId]
+    () => officialSenders.find((u) => u.id === selectedSenderId) || officialSenders[0] || null,
+    [officialSenders, selectedSenderId]
   );
+  const hasEligibleSender = Boolean(activeSender && isOfficialAlertSenderEligible(activeSender));
 
   const defaultTemplate = OFFICIAL_ALERT_TEMPLATES[0];
   const [category, setCategory] = useState<OfficialAlertCategory>(defaultTemplate?.category || 'feature');
@@ -283,6 +299,13 @@ export function OfficialAlertComposer({
     setErrorMsg(null);
     setSuccessBanner(null);
 
+    if (!activeSender || !isOfficialAlertSenderEligible(activeSender)) {
+      setErrorMsg(
+        'Select an account with our special Tashaan Official badge. Regular blue-tick verified IDs cannot send official alerts.'
+      );
+      return;
+    }
+
     if (!title.trim() || !message.trim()) {
       setErrorMsg('Please enter both a headline and an announcement message.');
       return;
@@ -296,7 +319,7 @@ export function OfficialAlertComposer({
     setSending(true);
     try {
       const res = await sendOfficialAlertBroadcast({
-        senderUserId: activeSender?.id,
+        senderUserId: activeSender.id,
         category,
         title: title.trim(),
         message: message.trim(),
@@ -379,39 +402,91 @@ export function OfficialAlertComposer({
           </div>
         </div>
 
-        {/* Sender Picker */}
-        {mode === 'admin' && officialSenders.length > 0 && (
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-zinc-400">
-              Send From Official Account
-            </label>
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-              {officialSenders.map((u) => {
-                const selected = activeSender?.id === u.id;
-                return (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => setSelectedSenderId(u.id)}
-                    className={`min-h-[42px] px-3 py-1.5 rounded-xl border flex items-center gap-2 shrink-0 transition-all ${
-                      selected
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-white'
-                        : 'bg-[#06070c] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <img
-                      src={u.avatar_url || getUserAvatarFallback(u.handle)}
-                      alt={u.display_name}
-                      referrerPolicy="no-referrer"
-                      className="w-6 h-6 rounded-full object-cover shrink-0"
-                    />
-                    <span className="text-xs font-bold whitespace-nowrap">{u.display_name}</span>
-                    <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
-                  </button>
-                );
-              })}
+        {/* Sender Picker / Special Badge Guard */}
+        {officialSenders.length === 0 ? (
+          <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-3.5 space-y-2.5">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <div className="text-xs font-bold text-amber-200">
+                  Special Tashaan Official Badge Required
+                </div>
+                <p className="text-[11px] text-amber-100/80 leading-relaxed">
+                  Only accounts holding our special Tashaan Official badge can send official alerts.
+                  Regular blue-tick accounts are verified users only and cannot be used as official
+                  senders.
+                </p>
+              </div>
             </div>
+            {isOwner && users.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                <select
+                  value={promoteCandidateId}
+                  onChange={(e) => setPromoteCandidateId(e.target.value)}
+                  className="flex-1 min-h-[38px] px-2.5 rounded-lg bg-[#06070c] border border-white/15 text-xs text-white focus:outline-none focus:border-fuchsia-400"
+                >
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.display_name} (@{u.handle})
+                      {u.is_verified ? ' · Blue Tick' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!promoteCandidateId || promotingSender}
+                  onClick={async () => {
+                    if (!promoteCandidateId || promotingSender) return;
+                    setPromotingSender(true);
+                    setErrorMsg(null);
+                    try {
+                      await setUserVerificationTier(promoteCandidateId, 'gupshup');
+                      setSelectedSenderId(promoteCandidateId);
+                    } finally {
+                      setPromotingSender(false);
+                    }
+                  }}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                >
+                  {promotingSender ? 'Assigning...' : 'Grant Special Official Badge'}
+                </button>
+              </div>
+            )}
           </div>
+        ) : (
+          mode === 'admin' && (
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-zinc-400">
+                Send From Official Account (Special Badge Only)
+              </label>
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {officialSenders.map((u) => {
+                  const selected = activeSender?.id === u.id;
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => setSelectedSenderId(u.id)}
+                      className={`min-h-[42px] px-3 py-1.5 rounded-xl border flex items-center gap-2 shrink-0 transition-all ${
+                        selected
+                          ? 'bg-emerald-500/15 border-emerald-400/50 text-white'
+                          : 'bg-[#06070c] border-white/[0.08] text-zinc-300 hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <img
+                        src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                        alt={u.display_name}
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-full object-cover shrink-0"
+                      />
+                      <span className="text-xs font-bold whitespace-nowrap">{u.display_name}</span>
+                      <VerificationBadge tier={getUserVerificationTier(u)} size="xs" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )
         )}
 
         {/* Quick Templates */}
@@ -813,7 +888,7 @@ export function OfficialAlertComposer({
 
         <button
           type="submit"
-          disabled={sending || !title.trim() || !message.trim()}
+          disabled={!hasEligibleSender || sending || !title.trim() || !message.trim()}
           className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-105 text-zinc-950 text-xs font-extrabold flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] transition-all"
         >
           {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -848,7 +923,10 @@ export function OfficialAlertComposer({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-white truncate flex items-center gap-1.5">
                   <span className="truncate">{activeSender?.display_name || 'Tashaan'}</span>
-                  <VerificationBadge tier="gupshup" size="xs" />
+                  <VerificationBadge
+                    tier={activeSender ? getUserVerificationTier(activeSender) : 'gupshup'}
+                    size="xs"
+                  />
                 </span>
                 <span className="text-[11px] font-mono tabular-nums text-emerald-400 font-semibold shrink-0">
                   {formatOfficialInboxDate(new Date().toISOString())}

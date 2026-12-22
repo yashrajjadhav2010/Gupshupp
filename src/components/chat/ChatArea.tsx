@@ -16,7 +16,7 @@ import {
   Loader2,
   Megaphone,
   Mic,
-  Music2,
+  MoreVertical,
   Palette,
   PanelLeft,
   Phone,
@@ -25,6 +25,7 @@ import {
   Radio,
   Search,
   Send,
+  Settings,
   Smile,
   Sparkles,
   Star,
@@ -101,6 +102,7 @@ import {
   isOfficialUpdatesThread,
   VerificationBadge,
 } from '../common/VerificationBadge';
+import { AnimatedEmoji } from '../common/AnimatedEmoji';
 import { canUserPostInOfficialThread } from '../../lib/officialAlerts';
 
 interface ChatAreaProps {
@@ -195,6 +197,8 @@ export function ChatArea({
   const [showDrawer, setShowDrawer] = useState(false);
   const [drawerTab, setDrawerTab] = useState<ExpressiveDrawerTab>('emoji');
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [showPollModal, setShowPollModal] = useState(false);
   const [showEventModal, setShowEventModal] = useState(false);
@@ -306,6 +310,26 @@ export function ChatArea({
     }
   }, [searchOpenTrigger]);
 
+  useEffect(() => {
+    if (!showHeaderMenu) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setShowHeaderMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHeaderMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showHeaderMenu]);
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const prevChatIdRef = useRef<string | null>(null);
@@ -324,7 +348,7 @@ export function ChatArea({
 
   const messages = messagesByChat[chat.id] || [];
   const hasMore = Boolean(hasMoreMessagesByChat[chat.id]);
-  const isOfficialUpdates = isOfficialUpdatesThread(chat);
+  const isOfficialUpdates = isOfficialUpdatesThread(chat, usersById);
   const isBroadcastMode = isChatBroadcastMode(chat) || isOfficialUpdates;
   const disappearingSec = getChatDisappearingSeconds(chat);
   const isChannelAdmin = isOfficialUpdates
@@ -919,7 +943,7 @@ export function ChatArea({
                   : 'View Daily Chat Streak'
               }
               aria-label="Daily Chat Streak"
-              className={`min-w-[38px] min-h-[38px] px-1.5 sm:px-2 rounded-xl text-xs font-bold font-mono-num flex items-center justify-center gap-1 active:scale-95 transition-all ${
+              className={`${streakStatus.count > 0 ? 'flex' : 'hidden sm:flex'} min-w-[38px] min-h-[38px] px-1.5 sm:px-2 rounded-xl text-xs font-bold font-mono-num items-center justify-center gap-1 active:scale-95 transition-all ${
                 streakStatus.count > 0
                   ? `bg-gradient-to-r ${streakStatus.tier.badgeBg} border ${streakStatus.tier.accentText}`
                   : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/10'
@@ -959,14 +983,14 @@ export function ChatArea({
               onClick={() => setPunchBoardMode((s) => !s)}
               title="Toggle Pinboard Grid"
               aria-label="Toggle Pinboard Grid"
-              className={`min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors ${
+              className={`hidden sm:flex min-w-[40px] min-h-[40px] px-2 rounded-xl text-xs font-semibold items-center justify-center gap-1 transition-colors ${
                 punchBoardMode
                   ? 'bg-amber-400 text-zinc-950'
                   : 'text-zinc-300 hover:bg-white/10'
               }`}
             >
               <LayoutGrid className="w-4 h-4" />
-              <span className="hidden sm:inline">Board</span>
+              <span className="hidden md:inline">Board</span>
             </button>
           )}
           {!isOfficialUpdates && (
@@ -999,7 +1023,7 @@ export function ChatArea({
               onClick={() => setShowGamesModal(true)}
               title="Mini-Games"
               aria-label="Mini-Games"
-              className="hidden sm:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+              className="hidden md:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
             >
               <Gamepad2 className="w-4 h-4" />
             </button>
@@ -1022,7 +1046,7 @@ export function ChatArea({
             onClick={() => setShowChatDetails((s) => !s)}
             title="Chat Details"
             aria-label="Chat Details"
-            className={`flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl active:scale-95 transition-all ${
+            className={`hidden sm:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-xl active:scale-95 transition-all ${
               showChatDetails
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/10'
@@ -1030,6 +1054,118 @@ export function ChatArea({
           >
             <Info className="w-4 h-4" />
           </button>
+
+          {/* Compact Chat Overflow Menu (mobile & quick actions) */}
+          <div className="relative" ref={headerMenuRef}>
+            <button
+              type="button"
+              onClick={() => setShowHeaderMenu((s) => !s)}
+              title="Chat actions & tools"
+              aria-label="Chat actions and tools"
+              aria-expanded={showHeaderMenu}
+              aria-haspopup="menu"
+              className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl active:scale-95 transition-all ${
+                showHeaderMenu
+                  ? 'bg-white/15 text-white'
+                  : 'text-zinc-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {showHeaderMenu && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-[#11121A]/98 backdrop-blur-2xl border border-white/15 shadow-2xl p-1.5 space-y-0.5 z-50"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    setInChatSearchOpen((s) => !s);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                >
+                  <Search className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>{inChatSearchOpen ? 'Hide Chat Search' : 'Search Messages'}</span>
+                </button>
+                {!isOfficialUpdates && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      setShowGamesModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                  >
+                    <Gamepad2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>In-Chat Mini-Games</span>
+                  </button>
+                )}
+                {!isOfficialUpdates && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      setShowStreakModal(true);
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+                      <span>Daily Chat Streak</span>
+                    </span>
+                    {streakStatus.count > 0 && (
+                      <span className="font-mono-num text-[11px] text-orange-300">
+                        {streakStatus.count}d
+                      </span>
+                    )}
+                  </button>
+                )}
+                {theme.id === 'punch-board' && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      setPunchBoardMode((s) => !s);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                  >
+                    <LayoutGrid className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{punchBoardMode ? 'Standard Chat View' : 'Pinboard Grid View'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    onOpenSettings();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                >
+                  <Settings className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                  <span>Themes &amp; Chat Settings</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    setShowChatDetails((s) => !s);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                >
+                  <Info className="w-4 h-4 text-violet-400 shrink-0" />
+                  <span>Chat Info &amp; Shared Media</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1167,7 +1303,7 @@ export function ChatArea({
             <Megaphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="text-emerald-100 truncate">
               {isOfficialUpdates
-                ? 'Verified Official Account · Feature releases, security notices & product updates'
+                ? 'Tashaan Official Account · Feature releases, security notices & product updates'
                 : isChannelAdmin
                 ? `Broadcast Mode · Your updates reach ${chat.participants.length} members`
                 : 'Broadcast Channel · Only admins post updates. React, vote, or reply in comments.'}
@@ -1292,8 +1428,8 @@ export function ChatArea({
           ) : (
             groupedByDate.map((group) => (
               <div key={group.dateLabel} className="space-y-0.5 min-w-0">
-                <div className="flex justify-center my-3">
-                  <span className="px-3 py-1 rounded-full bg-[#0d0f18]/80 backdrop-blur-md border border-white/[0.08] text-[11px] font-medium text-zinc-400">
+                <div className="sticky top-1.5 z-10 flex justify-center my-3 pointer-events-none">
+                  <span className="px-3 py-1 rounded-full bg-[#0d0f18]/85 backdrop-blur-xl border border-white/10 shadow-md text-[11px] font-semibold text-zinc-300">
                     {group.dateLabel}
                   </span>
                 </div>
@@ -1557,7 +1693,7 @@ export function ChatArea({
                 </div>
                 <div className="text-[11px] text-zinc-400 truncate">
                   {isOfficialUpdates
-                    ? `Verified announcements from @${otherUser?.handle || 'tashaan'}. You can react or comment.`
+                    ? `Official announcements from @${otherUser?.handle || 'tashaan'}. You can react or comment.`
                     : 'React to updates, vote in polls, or tap Comment on any post.'}
                 </div>
               </div>
@@ -1699,9 +1835,9 @@ export function ChatArea({
           </div>
         )}
 
-        {/* Composer Tools Popover */}
+        {/* Composer Tools Popover (focused non-duplicated composer tools) */}
         {showToolsMenu && (
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 sm:gap-2 p-2 rounded-2xl bg-[#11121A] border border-white/10">
+          <div className="grid grid-cols-4 gap-1.5 sm:gap-2 p-2.5 rounded-2xl bg-[#11121A]/98 backdrop-blur-2xl border border-white/12 shadow-2xl">
             <button
               type="button"
               disabled={uploadingImage}
@@ -1709,51 +1845,29 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 fileInputRef.current?.click();
               }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap disabled:opacity-50"
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap disabled:opacity-50"
             >
-              {uploadingImage ? (
-                <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
-              ) : (
-                <ImagePlus className="w-4 h-4 text-pink-400" />
-              )}
+              <span className="w-8 h-8 rounded-xl bg-pink-500/15 border border-pink-400/25 flex items-center justify-center">
+                {uploadingImage ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
+                ) : (
+                  <ImagePlus className="w-4 h-4 text-pink-400" />
+                )}
+              </span>
               <span>Photo</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 setShowToolsMenu(false);
-                setDrawerTab('avatar');
-                setShowDrawer(true);
+                setShowDoodleModal(true);
               }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4 text-fuchsia-400" />
-              <span>Avatar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setDrawerTab('music');
-                setShowDrawer(true);
-              }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
-            >
-              <Music2 className="w-4 h-4 text-rose-400" />
-              <span>Music</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setJamSaveTrackTarget(null);
-                setJamPickerTab(musicJam.hasActiveJam ? 'queue' : 'add');
-                setShowJamPicker(true);
-              }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
-            >
-              <Radio className="w-4 h-4 text-fuchsia-400" />
-              <span>Jam</span>
+              <span className="w-8 h-8 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/25 flex items-center justify-center">
+                <Palette className="w-4 h-4 text-fuchsia-400" />
+              </span>
+              <span>Doodle</span>
             </button>
             <button
               type="button"
@@ -1761,9 +1875,11 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowPollModal(true);
               }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
             >
-              <BarChart3 className="w-4 h-4 text-violet-400" />
+              <span className="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center">
+                <BarChart3 className="w-4 h-4 text-violet-400" />
+              </span>
               <span>Poll</span>
             </button>
             <button
@@ -1772,21 +1888,25 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowEventModal(true);
               }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
             >
-              <CalendarClock className="w-4 h-4 text-amber-400" />
+              <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center">
+                <CalendarClock className="w-4 h-4 text-amber-400" />
+              </span>
               <span>Event</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 setShowToolsMenu(false);
-                setShowDoodleModal(true);
+                setShowScheduleModal(true);
               }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
             >
-              <Palette className="w-4 h-4 text-fuchsia-400" />
-              <span>Doodle</span>
+              <span className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center">
+                <Clock className="w-4 h-4 text-sky-400" />
+              </span>
+              <span>Schedule</span>
             </button>
             <button
               type="button"
@@ -1794,13 +1914,15 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsHiddenMode((s) => !s);
               }}
-              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl active:scale-95 transition-all text-xs whitespace-nowrap ${
+              className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl active:scale-95 transition-all text-[11px] font-semibold whitespace-nowrap ${
                 isHiddenMode
                   ? 'bg-amber-500/20 border border-amber-400/40 text-amber-200'
-                  : 'hover:bg-white/5 text-zinc-200'
+                  : 'hover:bg-white/[0.06] text-zinc-200'
               }`}
             >
-              <span className="text-base leading-none">{hiddenEmoji}</span>
+              <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center">
+                <AnimatedEmoji emoji={hiddenEmoji} size="sm" />
+              </span>
               <span>Spoiler</span>
             </button>
             <button
@@ -1809,36 +1931,16 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setIsViewOnceMode((s) => !s);
               }}
-              className={`min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl active:scale-95 transition-all text-xs whitespace-nowrap ${
+              className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl active:scale-95 transition-all text-[11px] font-semibold whitespace-nowrap ${
                 isViewOnceMode
                   ? 'bg-rose-500/20 border border-rose-400/40 text-rose-200'
-                  : 'hover:bg-white/5 text-zinc-200'
+                  : 'hover:bg-white/[0.06] text-zinc-200'
               }`}
             >
-              <EyeOff className="w-4 h-4 text-amber-400" />
+              <span className="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-400/25 flex items-center justify-center">
+                <EyeOff className="w-4 h-4 text-rose-400" />
+              </span>
               <span>View Once</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowScheduleModal(true);
-              }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
-            >
-              <Clock className="w-4 h-4 text-sky-400" />
-              <span>Schedule</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowGamesModal(true);
-              }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
-            >
-              <Gamepad2 className="w-4 h-4 text-emerald-400" />
-              <span>Games</span>
             </button>
             <button
               type="button"
@@ -1846,9 +1948,11 @@ export function ChatArea({
                 setShowToolsMenu(false);
                 setShowAmaBoxModal(true);
               }}
-              className="min-h-[54px] flex flex-col items-center justify-center gap-1 px-2 py-2 rounded-xl hover:bg-white/5 active:scale-95 transition-all text-xs text-zinc-200 whitespace-nowrap"
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
             >
-              <EyeOff className="w-4 h-4 text-rose-400" />
+              <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center">
+                <Sparkles className="w-4 h-4 text-emerald-400" />
+              </span>
               <span>Anon Q&amp;A</span>
             </button>
           </div>

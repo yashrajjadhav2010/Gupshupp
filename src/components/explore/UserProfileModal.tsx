@@ -389,7 +389,7 @@ export function UserProfileModal({
                 }`}
               >
                 {isGupShupOfficial
-                  ? `Verified Official · ${formatPresenceLabel(isOnline, user.last_seen)}`
+                  ? `Tashaan Official · ${formatPresenceLabel(isOnline, user.last_seen)}`
                   : formatPresenceLabel(isOnline, user.last_seen)}
               </div>
             </div>
@@ -760,7 +760,7 @@ export function UserProfileModal({
                     <div className="text-xs text-violet-200/80 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <span className="font-semibold text-white/90 truncate">@{user.handle}</span>
                       <span aria-hidden="true">·</span>
-                      <span>Verified</span>
+                      <span>Tashaan Official</span>
                       {followsMe && !isMe && (
                         <>
                           <span aria-hidden="true">·</span>
