@@ -34,11 +34,13 @@ import {
   Trophy,
   UserMinus,
   UserPlus,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { loadCustomAvatarConfig, saveCustomAvatarConfig } from '../../services/avatarStickerService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkCommentPolicy, SparkPost } from '../../types';
 import { CloseFriendsModal } from '../blinks/CloseFriendsModal';
@@ -87,6 +89,9 @@ import { SettingsModal } from './SettingsModal';
 import { TimeSpentModal } from './TimeSpentModal';
 import { VibeRecapModal } from './VibeRecapModal';
 import { OfficialAlertModal } from '../modals/OfficialAlertModal';
+import { AvatarCreatorModal } from '../avatar/AvatarCreatorModal';
+import { CustomAvatarSvg } from '../avatar/CustomAvatarSvg';
+import { SwipeableProfileAvatar } from '../avatar/SwipeableProfileAvatar';
 
 interface ProfileProps {
   onOpenEditProfile: () => void;
@@ -131,6 +136,8 @@ export function Profile({
     toggleArchiveSpark,
     updateSparkControls,
     deleteSpark,
+    updateCurrentUser,
+    updateVaultSettings,
     userRewards,
   } = useApp();
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
@@ -161,6 +168,7 @@ export function Profile({
   const [showNoteComposer, setShowNoteComposer] = useState(false);
   const [showNoteViewer, setShowNoteViewer] = useState(false);
   const [showOfficialAlertModal, setShowOfficialAlertModal] = useState(false);
+  const [showAvatarStudio, setShowAvatarStudio] = useState(false);
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
     : null;
@@ -379,8 +387,23 @@ export function Profile({
             {isGupShupOfficial ? (
               <>
               {/* Flagship Portrait + Editorial Identity Lockup */}
-              <div className="flex items-end gap-3.5 sm:gap-5">
-                <div className="relative w-20 h-20 sm:w-28 sm:h-28 shrink-0">
+              <div className="flex items-start gap-3.5 sm:gap-5">
+                <SwipeableProfileAvatar
+                  photoUrl={optimizeCloudinaryUrl(
+                    currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                    { width: 280 }
+                  )}
+                  avatarConfig={currentUser.vault_settings?.customAvatar || loadCustomAvatarConfig(currentUser.id)}
+                  alt={currentUser.display_name}
+                  displayName={currentUser.display_name}
+                  handle={currentUser.handle}
+                  isOwnProfile
+                  sizeClass="w-20 h-20 sm:w-28 sm:h-28"
+                  ringWrapperClass="p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)]"
+                  innerBorderClass="border-[3px] sm:border-4 border-[#131024]"
+                  onEditAvatar={() => setShowAvatarStudio(true)}
+                  onEditPhoto={onOpenEditProfile}
+                >
                   <FloatingProfileNote
                     note={getActiveNote(currentUser)}
                     isOwnProfile
@@ -392,21 +415,10 @@ export function Profile({
                       }
                     }}
                   />
-                  <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)]">
-                    <img
-                      src={optimizeCloudinaryUrl(
-                        currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
-                        { width: 280 }
-                      )}
-                      alt={currentUser.display_name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full rounded-full object-cover border-[3px] sm:border-4 border-[#131024]"
-                    />
-                  </div>
-                  <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
+                  <span className="absolute -bottom-0.5 -right-0.5 z-20 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
                     <VerificationBadge tier="gupshup" size="sm" />
                   </span>
-                </div>
+                </SwipeableProfileAvatar>
 
                 <div className="min-w-0 flex-1 pt-10 sm:pt-14 pb-0.5 space-y-0.5 sm:space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -518,8 +530,27 @@ export function Profile({
             ) : (
               <>
               {/* Avatar + Floating Note + Inline Stats Row (Instagram Style) */}
-              <div className="flex items-center gap-4 sm:gap-6">
-                <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0">
+              <div className="flex items-start gap-4 sm:gap-6">
+                <SwipeableProfileAvatar
+                  photoUrl={optimizeCloudinaryUrl(
+                    currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                    { width: 240 }
+                  )}
+                  avatarConfig={currentUser.vault_settings?.customAvatar || loadCustomAvatarConfig(currentUser.id)}
+                  alt={currentUser.display_name}
+                  displayName={currentUser.display_name}
+                  handle={currentUser.handle}
+                  isOwnProfile
+                  sizeClass="w-20 h-20 sm:w-24 sm:h-24"
+                  ringWrapperClass={
+                    userRewards.equippedFrame && userRewards.equippedFrame !== 'none'
+                      ? getAvatarFrameRingClass(userRewards.equippedFrame)
+                      : 'p-[2px] bg-gradient-to-tr from-fuchsia-500 via-violet-500 to-indigo-400'
+                  }
+                  innerBorderClass="border-4 border-[#11121A]"
+                  onEditAvatar={() => setShowAvatarStudio(true)}
+                  onEditPhoto={onOpenEditProfile}
+                >
                   <FloatingProfileNote
                     note={getActiveNote(currentUser)}
                     isOwnProfile
@@ -531,21 +562,8 @@ export function Profile({
                       }
                     }}
                   />
-                  <img
-                    src={optimizeCloudinaryUrl(
-                      currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
-                      { width: 240 }
-                    )}
-                    alt={currentUser.display_name}
-                    referrerPolicy="no-referrer"
-                    className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl ${
-                      userRewards.equippedFrame && userRewards.equippedFrame !== 'none'
-                        ? getAvatarFrameRingClass(userRewards.equippedFrame)
-                        : 'ring-2 ring-fuchsia-500/60'
-                    }`}
-                  />
-                  <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
-                </div>
+                  <span className="absolute bottom-1 right-1 z-20 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A] pointer-events-none" />
+                </SwipeableProfileAvatar>
 
                 {/* Stats cleanly aligned beside avatar on mobile & desktop */}
                 <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
@@ -710,6 +728,30 @@ export function Profile({
                   {(currentUser.vault_settings?.closeFriendsIds?.length || 0) > 0
                     ? ` (${currentUser.vault_settings?.closeFriendsIds?.length})`
                     : ''}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAvatarStudio(true)}
+                className="col-span-2 min-h-[50px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-fuchsia-600/20 via-violet-600/15 to-indigo-600/20 hover:from-fuchsia-600/30 hover:to-indigo-600/30 border border-fuchsia-400/35 text-fuchsia-100 text-xs font-bold flex items-center justify-between gap-2 active:scale-[0.98] transition-all"
+              >
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-full overflow-hidden border border-white/25 shrink-0">
+                    <CustomAvatarSvg
+                      config={currentUser.vault_settings?.customAvatar || loadCustomAvatarConfig(currentUser.id)}
+                      size={32}
+                    />
+                  </span>
+                  <span className="text-left min-w-0">
+                    <span className="block font-extrabold text-white truncate">3D Avatar Studio</span>
+                    <span className="block text-[10px] text-fuchsia-200/80 font-medium truncate">
+                      Swipe your profile pic anytime to switch between Photo &amp; 3D Avatar
+                    </span>
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-fuchsia-600 text-[11px] font-bold text-white shrink-0">
+                  <Wand2 className="w-3 h-3" />
+                  <span>Edit</span>
                 </span>
               </button>
               <button
@@ -1731,6 +1773,27 @@ export function Profile({
       <OfficialAlertModal
         isOpen={showOfficialAlertModal}
         onClose={() => setShowOfficialAlertModal(false)}
+      />
+
+      <AvatarCreatorModal
+        isOpen={showAvatarStudio}
+        userId={currentUser.id}
+        initialConfig={currentUser.vault_settings?.customAvatar || loadCustomAvatarConfig(currentUser.id)}
+        onClose={() => setShowAvatarStudio(false)}
+        onSaveConfig={async (cfg) => {
+          saveCustomAvatarConfig(currentUser.id, cfg);
+          await updateVaultSettings({ customAvatar: cfg });
+        }}
+        onSetProfileAvatarUrl={async (nextAvatarUrl, cfg) => {
+          saveCustomAvatarConfig(currentUser.id, cfg);
+          await updateCurrentUser({
+            avatar_url: nextAvatarUrl,
+            vault_settings: {
+              ...(currentUser.vault_settings || {}),
+              customAvatar: cfg,
+            },
+          });
+        }}
       />
     </div>
   );

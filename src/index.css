@@ -937,6 +937,198 @@
   animation: gmBubbleThud 0.56s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Snapchat Bitmoji Animated Avatar Stickers */
+@keyframes avatarArmWave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(15deg);
+  }
+  50% {
+    transform: rotate(-10deg);
+  }
+  75% {
+    transform: rotate(16deg);
+  }
+}
+
+@keyframes stickerWaveMotion {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(-4px) rotate(-3deg);
+  }
+  65% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+
+@keyframes stickerBounceMotion {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-6px) scale(1.04, 0.97);
+  }
+  75% {
+    transform: translateY(1px) scale(0.98, 1.02);
+  }
+}
+
+@keyframes stickerHeartPulseMotion {
+  0%, 100% {
+    transform: scale(1) rotate(-1deg);
+  }
+  20% {
+    transform: scale(1.08) rotate(2deg);
+  }
+  38% {
+    transform: scale(0.99) rotate(-1deg);
+  }
+  56% {
+    transform: scale(1.06) rotate(1.5deg);
+  }
+}
+
+@keyframes stickerLaughShakeMotion {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translateY(-4px) rotate(-4deg) scale(1.03);
+  }
+  40% {
+    transform: translateY(1px) rotate(4deg) scale(0.99);
+  }
+  60% {
+    transform: translateY(-4px) rotate(-3deg) scale(1.03);
+  }
+  80% {
+    transform: translateY(0px) rotate(3deg) scale(1);
+  }
+}
+
+@keyframes stickerVibeGrooveMotion {
+  0%, 100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(3deg);
+  }
+}
+
+@keyframes stickerHypeJumpMotion {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-8px) scale(1.06);
+  }
+  65% {
+    transform: translateY(-2px) scale(0.97, 1.03);
+  }
+}
+
+@keyframes stickerWinkSparkleMotion {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  35% {
+    transform: rotate(-4deg) scale(1.05);
+  }
+  70% {
+    transform: rotate(3deg) scale(1.02);
+  }
+}
+
+@keyframes stickerSleepyFloatMotion {
+  0%, 100% {
+    transform: translateY(0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(1.5deg);
+  }
+}
+
+@keyframes stickerBadgeOrbit {
+  0%, 100% {
+    transform: translateY(0) scale(1) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.16) rotate(8deg);
+  }
+}
+
+@keyframes stickerFloatParticle {
+  0% {
+    transform: translateY(6px) scale(0.5);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-24px) scale(1.08);
+    opacity: 0;
+  }
+}
+
+.animate-avatar-arm-wave {
+  animation: avatarArmWave 1.15s ease-in-out infinite;
+}
+
+.animate-sticker-wave {
+  animation: stickerWaveMotion 1.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-bounce {
+  animation: stickerBounceMotion 1.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+.animate-sticker-pulse_heart {
+  animation: stickerHeartPulseMotion 1.65s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-laugh_shake {
+  animation: stickerLaughShakeMotion 1.3s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-vibe_groove {
+  animation: stickerVibeGrooveMotion 1.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-hype_jump {
+  animation: stickerHypeJumpMotion 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+.animate-sticker-wink_sparkle {
+  animation: stickerWinkSparkleMotion 1.85s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-sleepy_float {
+  animation: stickerSleepyFloatMotion 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-badge {
+  animation: stickerBadgeOrbit 1.7s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-sticker-particle {
+  animation: stickerFloatParticle 1.9s ease-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-spin-slow,
   .animate-float-burst,
@@ -976,7 +1168,18 @@
   .animate-gm-bubble-thud,
   .animate-float-burst-rich,
   .animate-reaction-sparkle,
-  .animate-stage-mood-glow {
+  .animate-stage-mood-glow,
+  .animate-avatar-arm-wave,
+  .animate-sticker-wave,
+  .animate-sticker-bounce,
+  .animate-sticker-pulse_heart,
+  .animate-sticker-laugh_shake,
+  .animate-sticker-vibe_groove,
+  .animate-sticker-hype_jump,
+  .animate-sticker-wink_sparkle,
+  .animate-sticker-sleepy_float,
+  .animate-sticker-badge,
+  .animate-sticker-particle {
     animation: none !important;
   }
 }

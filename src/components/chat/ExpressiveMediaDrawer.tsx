@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
 import { Gamepad2, Music2, Smile, Sparkles, Sticker, X } from 'lucide-react';
 import { GameType, MusicTrack } from '../../types';
+import type { AnimatedAvatarStickerMeta } from '../../types/avatar';
 import { GiphyItem } from '../../services/giphyService';
 import { AvatarStickerStudio } from './AvatarStickerStudio';
 import { GifPicker } from './GifPicker';
@@ -17,7 +18,7 @@ interface ExpressiveMediaDrawerProps {
   onClose: () => void;
   onSelectEmoji: (emoji: string) => void;
   onSelectGif: (item: GiphyItem, kind: 'gif' | 'sticker') => void;
-  onSendCustomSticker: (blob: Blob) => Promise<void>;
+  onSendCustomSticker: (blob: Blob, animatedMeta?: AnimatedAvatarStickerMeta) => Promise<void>;
   onSelectMusic: (track: MusicTrack) => void;
   onStartGame: (gameType: GameType) => void;
 }
@@ -137,8 +138,8 @@ export function ExpressiveMediaDrawer({
           <AvatarStickerStudio
             userId={currentUserId}
             userPhotoUrl={currentUserAvatarUrl}
-            onSendStickerBlob={async (blob) => {
-              await onSendCustomSticker(blob);
+            onSendStickerBlob={async (blob, animatedMeta) => {
+              await onSendCustomSticker(blob, animatedMeta);
               onClose();
             }}
           />

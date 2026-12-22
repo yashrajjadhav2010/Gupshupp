@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, CheckCircle2, Loader2, Music2, X, XCircle } from 'lucide-react';
+import { Camera, CheckCircle2, Loader2, Music2, Wand2, X, XCircle } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { INTEREST_OPTIONS, RESERVED_USERNAMES, VIBE_OPTIONS } from '../../lib/constants';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { loadCustomAvatarConfig, saveCustomAvatarConfig } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { MusicTrack } from '../../types';
+import { AvatarCreatorModal } from '../avatar/AvatarCreatorModal';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
 
 interface EditProfileModalProps {
@@ -13,7 +15,7 @@ interface EditProfileModalProps {
 }
 
 export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
-  const { currentUser, checkUsernameAvailable, updateCurrentUser } = useApp();
+  const { currentUser, checkUsernameAvailable, updateCurrentUser, updateVaultSettings } = useApp();
 
   const [handle, setHandle] = useState('');
   const [handleValid, setHandleValid] = useState<'same' | 'checking' | 'ok' | 'bad'>('same');
@@ -26,6 +28,7 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
   const [isPrivate, setIsPrivate] = useState(false);
   const [profileSong, setProfileSong] = useState<MusicTrack | null>(null);
   const [musicModalOpen, setMusicModalOpen] = useState(false);
+  const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -141,11 +144,21 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
                 </div>
               )}
             </div>
-            <label className="cursor-pointer px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5">
-              <Camera className="w-4 h-4 text-fuchsia-400" />
-              <span>Change Photo</span>
-              <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="cursor-pointer min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-fuchsia-400" />
+                <span>Change Photo</span>
+                <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+              </label>
+              <button
+                type="button"
+                onClick={() => setAvatarStudioOpen(true)}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600/30 to-fuchsia-600/30 hover:from-violet-600/45 hover:to-fuchsia-600/45 border border-fuchsia-400/40 text-xs font-bold text-fuchsia-100 inline-flex items-center gap-1.5"
+              >
+                <Wand2 className="w-4 h-4 text-fuchsia-300" />
+                <span>Create / Edit Avatar</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -314,6 +327,22 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
         onClose={() => setMusicModalOpen(false)}
         onSelect={(track) => setProfileSong(track)}
         selectedTrackId={profileSong?.id}
+      />
+
+      <AvatarCreatorModal
+        isOpen={avatarStudioOpen}
+        userId={currentUser.id}
+        initialConfig={currentUser.vault_settings?.customAvatar || loadCustomAvatarConfig(currentUser.id)}
+        onClose={() => setAvatarStudioOpen(false)}
+        onSaveConfig={async (cfg) => {
+          saveCustomAvatarConfig(currentUser.id, cfg);
+          await updateVaultSettings({ customAvatar: cfg });
+        }}
+        onSetProfileAvatarUrl={async (nextUrl, cfg) => {
+          saveCustomAvatarConfig(currentUser.id, cfg);
+          setAvatarUrl(nextUrl);
+          await updateVaultSettings({ customAvatar: cfg });
+        }}
       />
     </div>
   );

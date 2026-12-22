@@ -1,3 +1,6 @@
+import type { CustomAvatarConfig } from './avatar';
+export type { CustomAvatarConfig } from './avatar';
+
 export interface MusicTrack {
   id: string;
   title: string;
@@ -208,6 +211,7 @@ export interface VaultSettings {
   pushSocial?: boolean;
   watchPartyAlerts?: boolean;
   rewards?: UserRewardsData;
+  customAvatar?: CustomAvatarConfig;
 }
 
 export type AvatarFrameId =

@@ -40,6 +40,8 @@ import {
   isTagReactionKey,
   loadCustomAvatarConfig,
 } from '../../services/avatarStickerService';
+import type { AnimatedAvatarStickerMeta } from '../../types/avatar';
+import { AnimatedAvatarSticker } from '../avatar/AnimatedAvatarSticker';
 import { CustomAvatarSvg } from './AvatarStickerStudio';
 import { AmaBoxMessageBubble } from './AmaBoxMessageBubble';
 import { EventMessageBubble } from './EventMessageBubble';
@@ -919,18 +921,30 @@ export function MessageBubble({
                   </p>
                 )}
               </div>
-            ) : (message.type === 'gif' || message.type === 'sticker') && message.media_url ? (
+            ) : (message.type === 'gif' || message.type === 'sticker') &&
+              (message.media_url || message.media_meta?.animatedAvatarSticker) ? (
               <div className="space-y-1">
-                <img
-                  src={message.media_url}
-                  alt={message.type}
-                  referrerPolicy="no-referrer"
-                  className={`${
-                    message.type === 'sticker'
-                      ? 'w-36 h-36 sm:w-40 sm:h-40 object-contain drop-shadow-[0_10px_20px_rgba(0,0,0,0.45)]'
-                      : 'max-h-60 rounded-xl object-cover'
-                  }`}
-                />
+                {message.type === 'sticker' && message.media_meta?.animatedAvatarSticker ? (
+                  <div className="p-1">
+                    <AnimatedAvatarSticker
+                      meta={message.media_meta.animatedAvatarSticker as AnimatedAvatarStickerMeta}
+                      photoUrl={message.media_url}
+                      animated
+                      size="lg"
+                    />
+                  </div>
+                ) : (
+                  <img
+                    src={message.media_url || ''}
+                    alt={message.type}
+                    referrerPolicy="no-referrer"
+                    className={`${
+                      message.type === 'sticker'
+                        ? 'w-36 h-36 sm:w-40 sm:h-40 object-contain drop-shadow-[0_10px_20px_rgba(0,0,0,0.45)]'
+                        : 'max-h-60 rounded-xl object-cover'
+                    }`}
+                  />
+                )}
                 {message.text && (
                   <p className="text-xs pt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                     {message.text}
@@ -1478,11 +1492,13 @@ export function MessageBubble({
                       <span className="flex items-center -space-x-1.5">
                         {userIds.slice(0, 3).map((uid) => {
                           const reactor = usersById[uid];
-                          const useCustomVector = uid === currentUserId || !reactor?.avatar_url;
+                          const syncedCustom = reactor?.vault_settings?.customAvatar;
+                          const useCustomVector = Boolean(syncedCustom) || uid === currentUserId || !reactor?.avatar_url;
                           const cfg =
-                            uid === currentUserId
+                            syncedCustom ||
+                            (uid === currentUserId
                               ? loadCustomAvatarConfig(uid)
-                              : getDefaultAvatarConfig(uid);
+                              : getDefaultAvatarConfig(uid));
                           return useCustomVector ? (
                             <span
                               key={uid}

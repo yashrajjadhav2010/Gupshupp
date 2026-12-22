@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { QUICK_REACTION_EMOJIS } from '../../lib/constants';
+import { useApp } from '../../contexts/AppContext';
 import {
   AVATAR_REACTION_MOODS,
   AvatarStickerPreset,
@@ -93,9 +94,14 @@ export function ReactionWheelOverlay({
     setShowFullPicker(false);
   }, [currentUserId, message?.id]);
 
+  const { currentUser } = useApp();
+
   if (!message) return null;
 
-  const avatarConfig = loadCustomAvatarConfig(currentUserId);
+  const avatarConfig =
+    currentUser?.id === currentUserId && currentUser.vault_settings?.customAvatar
+      ? currentUser.vault_settings.customAvatar
+      : loadCustomAvatarConfig(currentUserId);
 
   const addQuickBarItem = (key: string) => {
     setQuickItems((prev) => {

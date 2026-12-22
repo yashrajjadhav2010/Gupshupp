@@ -558,7 +558,10 @@ export function ChatArea({
     const isTagReact = isTagReactionKey(emoji);
     const avatarMood = isAvatarReact ? getAvatarReactionMood(emoji) : null;
     const reactorId = actorUserId || currentUser.id;
-    const avatarCfg = isAvatarReact ? loadCustomAvatarConfig(reactorId) : undefined;
+    const reactorProfile = reactorId === currentUser.id ? currentUser : usersById[reactorId];
+    const avatarCfg = isAvatarReact
+      ? reactorProfile?.vault_settings?.customAvatar || loadCustomAvatarConfig(reactorId)
+      : undefined;
     const tagLabel = isTagReact ? getTagReactionText(emoji) : undefined;
     const displayEmoji = avatarMood ? avatarMood.emoji : isTagReact ? '✨' : emoji;
     const kind = classifyReactionEmoji(emoji);
@@ -1503,7 +1506,7 @@ export function ChatArea({
               mediaUrl: item.gifUrl,
             });
           }}
-          onSendCustomSticker={async (blob) => {
+          onSendCustomSticker={async (blob, animatedMeta) => {
             setUploadingImage(true);
             setUploadError('');
             try {
@@ -1516,6 +1519,7 @@ export function ChatArea({
                 text: '',
                 type: 'sticker',
                 mediaUrl: url,
+                mediaMeta: animatedMeta ? { animatedAvatarSticker: animatedMeta } : undefined,
               });
             } catch (err) {
               setUploadError(

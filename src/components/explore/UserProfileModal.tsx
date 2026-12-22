@@ -42,8 +42,10 @@ import { getActiveNote } from '../../lib/notes';
 import { buildPublicProfileUrl } from '../../lib/publicLinks';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { loadCustomAvatarConfig } from '../../services/avatarStickerService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost, UserProfile } from '../../types';
+import { SwipeableProfileAvatar } from '../avatar/SwipeableProfileAvatar';
 import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
 import {
@@ -655,49 +657,98 @@ export function UserProfileModal({
               {isGupShupOfficial ? (
                 <>
                 {/* Flagship Portrait + Editorial Identity Lockup */}
-                <div className="flex items-end gap-3.5 sm:gap-5">
-                  <div className="relative shrink-0 w-fit">
-                    {canViewPrivate && (
-                      <FloatingProfileNote
-                        note={activeUserNote}
-                        isOwnProfile={isMe}
-                        onClick={() => {
-                          if (activeUserNote) {
-                            setShowNoteViewer(true);
-                          } else if (isMe) {
-                            setShowNoteComposer(true);
+                <div className="flex items-start gap-3.5 sm:gap-5">
+                  {(() => {
+                    const userCustomAvatar =
+                      user.vault_settings?.customAvatar || (isMe ? loadCustomAvatarConfig(user.id) : null);
+                    if (userCustomAvatar) {
+                      return (
+                        <SwipeableProfileAvatar
+                          photoUrl={optimizeCloudinaryUrl(
+                            user.avatar_url || getUserAvatarFallback(user.handle),
+                            { width: 280 }
+                          )}
+                          avatarConfig={userCustomAvatar}
+                          alt={user.display_name}
+                          displayName={user.display_name}
+                          handle={user.handle}
+                          isOwnProfile={isMe}
+                          sizeClass="w-20 h-20 sm:w-28 sm:h-28"
+                          ringWrapperClass="p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)]"
+                          innerBorderClass="border-[3px] sm:border-4 border-[#131024]"
+                          onAvatarTap={
+                            hasActiveBlink && onOpenBlink
+                              ? () => {
+                                  onClose();
+                                  onOpenBlink(user.id);
+                                }
+                              : undefined
                           }
-                        }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      disabled={!hasActiveBlink || !onOpenBlink}
-                      onClick={() => {
-                        if (hasActiveBlink && onOpenBlink) {
-                          onClose();
-                          onOpenBlink(user.id);
-                        }
-                      }}
-                      className={`relative block rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)] ${
-                        hasActiveBlink ? 'cursor-pointer active:scale-95 transition-transform' : 'cursor-default'
-                      }`}
-                      title={hasActiveBlink ? 'View active Blink story' : undefined}
-                    >
-                      <img
-                        src={optimizeCloudinaryUrl(
-                          user.avatar_url || getUserAvatarFallback(user.handle),
-                          { width: 280 }
+                        >
+                          {canViewPrivate && (
+                            <FloatingProfileNote
+                              note={activeUserNote}
+                              isOwnProfile={isMe}
+                              onClick={() => {
+                                if (activeUserNote) {
+                                  setShowNoteViewer(true);
+                                } else if (isMe) {
+                                  setShowNoteComposer(true);
+                                }
+                              }}
+                            />
+                          )}
+                          <span className="absolute -bottom-0.5 -right-0.5 z-20 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
+                            <VerificationBadge tier="gupshup" size="sm" />
+                          </span>
+                        </SwipeableProfileAvatar>
+                      );
+                    }
+                    return (
+                      <div className="relative shrink-0 w-fit">
+                        {canViewPrivate && (
+                          <FloatingProfileNote
+                            note={activeUserNote}
+                            isOwnProfile={isMe}
+                            onClick={() => {
+                              if (activeUserNote) {
+                                setShowNoteViewer(true);
+                              } else if (isMe) {
+                                setShowNoteComposer(true);
+                              }
+                            }}
+                          />
                         )}
-                        alt={user.display_name}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 sm:w-28 sm:h-28 rounded-full object-cover border-[3px] sm:border-4 border-[#131024]"
-                      />
-                    </button>
-                    <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
-                      <VerificationBadge tier="gupshup" size="sm" />
-                    </span>
-                  </div>
+                        <button
+                          type="button"
+                          disabled={!hasActiveBlink || !onOpenBlink}
+                          onClick={() => {
+                            if (hasActiveBlink && onOpenBlink) {
+                              onClose();
+                              onOpenBlink(user.id);
+                            }
+                          }}
+                          className={`relative block rounded-full p-[3px] bg-gradient-to-tr from-fuchsia-300 via-violet-500 to-indigo-400 shadow-[0_0_24px_rgba(168,85,247,0.35)] ${
+                            hasActiveBlink ? 'cursor-pointer active:scale-95 transition-transform' : 'cursor-default'
+                          }`}
+                          title={hasActiveBlink ? 'View active Blink story' : undefined}
+                        >
+                          <img
+                            src={optimizeCloudinaryUrl(
+                              user.avatar_url || getUserAvatarFallback(user.handle),
+                              { width: 280 }
+                            )}
+                            alt={user.display_name}
+                            referrerPolicy="no-referrer"
+                            className="w-20 h-20 sm:w-28 sm:h-28 rounded-full object-cover border-[3px] sm:border-4 border-[#131024]"
+                          />
+                        </button>
+                        <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#131024] p-0.5 sm:p-1 border border-violet-400/35 shadow-lg pointer-events-none">
+                          <VerificationBadge tier="gupshup" size="sm" />
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   <div className="min-w-0 flex-1 pt-10 sm:pt-14 pb-0.5 space-y-0.5 sm:space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -833,59 +884,114 @@ export function UserProfileModal({
               ) : (
                 <>
                 {/* Avatar + Floating Note + Stats Row */}
-                <div className="flex items-center gap-4 sm:gap-6">
-                  <div className="relative shrink-0">
-                    {canViewPrivate && (
-                      <FloatingProfileNote
-                        note={activeUserNote}
-                        isOwnProfile={isMe}
-                        onClick={() => {
-                          if (activeUserNote) {
-                            setShowNoteViewer(true);
-                          } else if (isMe) {
-                            setShowNoteComposer(true);
+                <div className="flex items-start gap-4 sm:gap-6">
+                  {(() => {
+                    const userCustomAvatar =
+                      user.vault_settings?.customAvatar || (isMe ? loadCustomAvatarConfig(user.id) : null);
+                    if (userCustomAvatar) {
+                      return (
+                        <SwipeableProfileAvatar
+                          photoUrl={optimizeCloudinaryUrl(
+                            user.avatar_url || getUserAvatarFallback(user.handle),
+                            { width: 240 }
+                          )}
+                          avatarConfig={userCustomAvatar}
+                          alt={user.display_name}
+                          displayName={user.display_name}
+                          handle={user.handle}
+                          isOwnProfile={isMe}
+                          sizeClass="w-20 h-20 sm:w-24 sm:h-24"
+                          ringWrapperClass={
+                            hasActiveBlink
+                              ? hasCloseFriendsBlink
+                                ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300'
+                                : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400'
+                              : ''
                           }
-                        }}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      disabled={!hasActiveBlink || !onOpenBlink}
-                      onClick={() => {
-                        if (hasActiveBlink && onOpenBlink) {
-                          onClose();
-                          onOpenBlink(user.id);
-                        }
-                      }}
-                      className={`relative block rounded-full ${
-                        hasActiveBlink
-                          ? hasCloseFriendsBlink
-                            ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300 cursor-pointer active:scale-95 transition-transform'
-                            : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
-                          : 'cursor-default'
-                      }`}
-                      title={
-                        hasActiveBlink
-                          ? hasCloseFriendsBlink
-                            ? 'View Close Friends Blink'
-                            : 'View active Blink story'
-                          : undefined
-                      }
-                    >
-                      <img
-                        src={optimizeCloudinaryUrl(
-                          user.avatar_url || getUserAvatarFallback(user.handle),
-                          { width: 240 }
+                          innerBorderClass="border-4 border-[#11121A]"
+                          onAvatarTap={
+                            hasActiveBlink && onOpenBlink
+                              ? () => {
+                                  onClose();
+                                  onOpenBlink(user.id);
+                                }
+                              : undefined
+                          }
+                        >
+                          {canViewPrivate && (
+                            <FloatingProfileNote
+                              note={activeUserNote}
+                              isOwnProfile={isMe}
+                              onClick={() => {
+                                if (activeUserNote) {
+                                  setShowNoteViewer(true);
+                                } else if (isMe) {
+                                  setShowNoteComposer(true);
+                                }
+                              }}
+                            />
+                          )}
+                          {isOnline && (
+                            <span className="absolute bottom-1 right-1 z-20 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A] pointer-events-none" />
+                          )}
+                        </SwipeableProfileAvatar>
+                      );
+                    }
+                    return (
+                      <div className="relative shrink-0">
+                        {canViewPrivate && (
+                          <FloatingProfileNote
+                            note={activeUserNote}
+                            isOwnProfile={isMe}
+                            onClick={() => {
+                              if (activeUserNote) {
+                                setShowNoteViewer(true);
+                              } else if (isMe) {
+                                setShowNoteComposer(true);
+                              }
+                            }}
+                          />
                         )}
-                        alt={user.display_name}
-                        referrerPolicy="no-referrer"
-                        className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl"
-                      />
-                      {isOnline && (
-                        <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
-                      )}
-                    </button>
-                  </div>
+                        <button
+                          type="button"
+                          disabled={!hasActiveBlink || !onOpenBlink}
+                          onClick={() => {
+                            if (hasActiveBlink && onOpenBlink) {
+                              onClose();
+                              onOpenBlink(user.id);
+                            }
+                          }}
+                          className={`relative block rounded-full ${
+                            hasActiveBlink
+                              ? hasCloseFriendsBlink
+                                ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300 cursor-pointer active:scale-95 transition-transform'
+                                : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
+                              : 'cursor-default'
+                          }`}
+                          title={
+                            hasActiveBlink
+                              ? hasCloseFriendsBlink
+                                ? 'View Close Friends Blink'
+                                : 'View active Blink story'
+                              : undefined
+                          }
+                        >
+                          <img
+                            src={optimizeCloudinaryUrl(
+                              user.avatar_url || getUserAvatarFallback(user.handle),
+                              { width: 240 }
+                            )}
+                            alt={user.display_name}
+                            referrerPolicy="no-referrer"
+                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-4 border-[#11121A] shadow-xl"
+                          />
+                          {isOnline && (
+                            <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex-1 grid grid-cols-3 gap-1 pt-6 sm:pt-8 text-center">
                     <div className="py-1.5 rounded-xl">
