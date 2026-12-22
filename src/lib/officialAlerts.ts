@@ -114,6 +114,31 @@ export const OFFICIAL_ALERT_TEMPLATES: {
   ctaLabel?: string;
 }[] = [
   {
+    id: 'tpl_avatar_swipe',
+    category: 'feature',
+    title: 'Swipe Your Profile Photo to Flip Into 3D Avatar',
+    message:
+      'Keep both your **Profile Photo** and **Live 3D Avatar** side by side on your profile:\n- **Swipe left or right** on your profile circle (or tap **Photo / 3D**) to reveal your 3D character\n- Tap your portrait anytime to open the **360° Interactive Viewer**\n- Customize outfits, 10 animated poses & chat stickers in **3D Avatar Studio**',
+    highlights: [
+      {
+        id: 'hl_swipe_dual',
+        title: 'Photo & 3D Avatar Together',
+        detail: 'Saving your 3D avatar never replaces your photo—swipe anytime to switch.',
+        actionTab: 'profile',
+      },
+      {
+        id: 'hl_avatar_studio',
+        title: 'Outfits, Poses & Animated Stickers',
+        detail: 'Pick from 10 animated poses, tailored outfits & send 3D stickers in chats.',
+        actionTab: 'chats',
+      },
+    ],
+    pollQuestion: 'Which avatar feature is your favorite?',
+    pollOptions: ['Swipe Photo ↔ 3D on Profile', '10 Poses & Outfits', 'Animated Chat Stickers'],
+    actionTab: 'profile',
+    ctaLabel: 'Try It on Your Profile',
+  },
+  {
     id: 'tpl_notes',
     category: 'feature',
     title: '24h Music Notes & Floating Profile Vibes are here',

@@ -99,17 +99,26 @@ export function OfficialAlertComposer({
     [currentUser, officialSenders, selectedSenderId]
   );
 
-  const [category, setCategory] = useState<OfficialAlertCategory>('feature');
-  const [title, setTitle] = useState('');
-  const [message, setMessage] = useState('');
+  const defaultTemplate = OFFICIAL_ALERT_TEMPLATES[0];
+  const [category, setCategory] = useState<OfficialAlertCategory>(defaultTemplate?.category || 'feature');
+  const [title, setTitle] = useState(defaultTemplate?.title || '');
+  const [message, setMessage] = useState(defaultTemplate?.message || '');
   const [bannerUrl, setBannerUrl] = useState('');
   const [uploadingBanner, setUploadingBanner] = useState(false);
-  const [highlights, setHighlights] = useState<OfficialAlertHighlight[]>([]);
-  const [pollEnabled, setPollEnabled] = useState(false);
-  const [pollQuestion, setPollQuestion] = useState('');
-  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
-  const [actionTab, setActionTab] = useState<'' | OfficialAlertActionTab>('explore');
-  const [ctaLabel, setCtaLabel] = useState('Open Explore');
+  const [highlights, setHighlights] = useState<OfficialAlertHighlight[]>(
+    () => defaultTemplate?.highlights?.map((h) => ({ ...h })) || []
+  );
+  const [pollEnabled, setPollEnabled] = useState(
+    Boolean(defaultTemplate?.pollQuestion && (defaultTemplate?.pollOptions?.length || 0) >= 2)
+  );
+  const [pollQuestion, setPollQuestion] = useState(defaultTemplate?.pollQuestion || '');
+  const [pollOptions, setPollOptions] = useState<string[]>(
+    () => (defaultTemplate?.pollOptions?.length ? [...defaultTemplate.pollOptions] : ['', ''])
+  );
+  const [actionTab, setActionTab] = useState<'' | OfficialAlertActionTab>(
+    defaultTemplate?.actionTab || 'profile'
+  );
+  const [ctaLabel, setCtaLabel] = useState(defaultTemplate?.ctaLabel || 'Open Profile');
   const [sendPush, setSendPush] = useState(true);
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

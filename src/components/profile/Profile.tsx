@@ -169,6 +169,22 @@ export function Profile({
   const [showNoteViewer, setShowNoteViewer] = useState(false);
   const [showOfficialAlertModal, setShowOfficialAlertModal] = useState(false);
   const [showAvatarStudio, setShowAvatarStudio] = useState(false);
+  const [showSwipeAvatarAlert, setShowSwipeAvatarAlert] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tashaan_avatar_swipe_alert_dismissed_v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const dismissSwipeAvatarAlert = () => {
+    setShowSwipeAvatarAlert(false);
+    try {
+      window.localStorage.setItem('tashaan_avatar_swipe_alert_dismissed_v1', '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const activeSelectedSpark = selectedSpark
     ? sparks.find((s) => s.id === selectedSpark.id) || selectedSpark
     : null;
@@ -359,6 +375,52 @@ export function Profile({
             </button>
           </div>
         </div>
+
+        {showSwipeAvatarAlert && (
+          <div
+            role="status"
+            className="rounded-2xl bg-gradient-to-r from-fuchsia-950/75 via-violet-950/65 to-[#131424] border border-fuchsia-400/35 px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 shadow-lg shadow-fuchsia-950/20"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-600 text-white flex items-center justify-center shrink-0 shadow">
+                <Sparkles className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#FFFC00] text-zinc-950 text-[10px] font-black uppercase tracking-wide">
+                    New
+                  </span>
+                  <span className="text-xs sm:text-sm font-extrabold text-white truncate">
+                    Swipe Profile Photo ↔ 3D Avatar
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-300 leading-snug mt-0.5">
+                  Swipe left on your profile picture—or tap Photo / 3D—to reveal your live 3D avatar anytime!
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  dismissSwipeAvatarAlert();
+                  setShowAvatarStudio(true);
+                }}
+                className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-white text-zinc-950 hover:bg-zinc-100 text-[11px] font-extrabold whitespace-nowrap transition-colors"
+              >
+                Try 3D Studio
+              </button>
+              <button
+                type="button"
+                onClick={dismissSwipeAvatarAlert}
+                aria-label="Dismiss feature alert"
+                className="w-8 h-8 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         <div
           className={
