@@ -1,4 +1,5 @@
 import {
+  HostedWatchPartyRecord,
   NotificationItem,
   UserProfile,
   WatchPartyLobbyResponse,
@@ -9,6 +10,12 @@ import {
   WatchPartyVideo,
   WatchPartyVisibility,
 } from '../types';
+import {
+  serverlessCreateRoom,
+  serverlessFetchLobby,
+  serverlessJoinRoom,
+  serverlessLookupRoom,
+} from './watchPartyServerless';
 
 export const WATCH_PARTY_NOTIF_ENTITY_ID = 'tashan:watch_party:v1';
 export const WATCH_PARTY_NOTIF_PREFIX = 'tashan:watch_party:v1:';
@@ -470,27 +477,68 @@ function buildAuthHeaders(token: string, currentUser?: UserProfile | null): Reco
   return headers;
 }
 
+let expressDisabledUntilMs = 0;
+
+function isExpressWatchPartyUnavailable(): boolean {
+  return Date.now() < expressDisabledUntilMs;
+}
+
+function markExpressWatchPartyUnavailable(): void {
+  expressDisabledUntilMs = Date.now() + 5 * 60 * 1000;
+}
+
+function isMissingBackendResponse(res: Response): boolean {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) return true;
+  return res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502;
+}
+
 export async function fetchWatchPartyLobby(params: {
-  token: string;
+  token: string | null;
   currentUser?: UserProfile | null;
   friendIds: string[];
-}): Promise<WatchPartyLobbyResponse> {
-  const query = params.friendIds.length
-    ? `?friendIds=${encodeURIComponent(params.friendIds.slice(0, 150).join(','))}`
-    : '';
-  const res = await fetch(`/api/watch-party/rooms${query}`, {
-    headers: buildAuthHeaders(params.token, params.currentUser),
-    cache: 'no-store',
-  });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error || `Could not load Watch Party rooms (${res.status}).`);
+  blockedUserIds?: string[];
+}): Promise<WatchPartyLobbyResponse & { transport?: 'express' | 'serverless' }> {
+  if (!isExpressWatchPartyUnavailable() && params.token) {
+    try {
+      const query = params.friendIds.length
+        ? `?friendIds=${encodeURIComponent(params.friendIds.slice(0, 150).join(','))}`
+        : '';
+      const res = await fetch(`/api/watch-party/rooms${query}`, {
+        headers: buildAuthHeaders(params.token, params.currentUser),
+        cache: 'no-store',
+      });
+      if (!isMissingBackendResponse(res)) {
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error || `Could not load Watch Party rooms (${res.status}).`);
+        }
+        const json = (await res.json()) as WatchPartyLobbyResponse;
+        return { ...json, transport: 'express' };
+      }
+      markExpressWatchPartyUnavailable();
+    } catch (err) {
+      if (err instanceof TypeError) {
+        markExpressWatchPartyUnavailable();
+      } else {
+        throw err;
+      }
+    }
   }
-  return (await res.json()) as WatchPartyLobbyResponse;
+
+  if (!params.currentUser) {
+    return { publicRooms: [], friendsWatching: [], recentRooms: [], serverNowMs: Date.now(), transport: 'serverless' };
+  }
+  const res = await serverlessFetchLobby({
+    currentUserId: params.currentUser.id,
+    friendIds: params.friendIds,
+    blockedUserIds: params.blockedUserIds || [],
+  });
+  return { ...res, transport: 'serverless' };
 }
 
 export async function createWatchPartyRoomApi(params: {
-  token: string;
+  token: string | null;
   currentUser?: UserProfile | null;
   name: string;
   visibility: WatchPartyVisibility;
@@ -499,46 +547,86 @@ export async function createWatchPartyRoomApi(params: {
   initialVideo?: Pick<WatchPartyVideo, 'videoId' | 'title' | 'channel' | 'thumbnail'> | null;
   inviteUserIds: string[];
   publicAlertFriendIds: string[];
-}): Promise<{ room: WatchPartyRoom; serverNowMs: number }> {
-  const res = await fetch('/api/watch-party/create', {
-    method: 'POST',
-    headers: buildAuthHeaders(params.token, params.currentUser),
-    body: JSON.stringify({
-      name: params.name,
-      visibility: params.visibility,
-      password: params.password || '',
-      allowParticipantControl: params.allowParticipantControl,
-      initialVideo: params.initialVideo || null,
-      inviteUserIds: params.inviteUserIds,
-      publicAlertFriendIds: params.publicAlertFriendIds,
-      profile: params.currentUser
-        ? {
-            id: params.currentUser.id,
-            handle: params.currentUser.handle,
-            display_name: params.currentUser.display_name,
-            avatar_url: sanitizeHeaderAvatarUrl(params.currentUser.avatar_url),
-            is_verified: params.currentUser.is_verified,
-          }
-        : undefined,
-    }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    room?: WatchPartyRoom;
-    serverNowMs?: number;
-    error?: string;
-  };
-  if (!res.ok || !data.room) {
-    throw new Error(data.error || `Could not create Watch Party room (${res.status}).`);
+}): Promise<{
+  room: WatchPartyRoom;
+  record?: HostedWatchPartyRecord;
+  serverNowMs: number;
+  transport: 'express' | 'serverless';
+}> {
+  if (!isExpressWatchPartyUnavailable() && params.token) {
+    try {
+      const res = await fetch('/api/watch-party/create', {
+        method: 'POST',
+        headers: buildAuthHeaders(params.token, params.currentUser),
+        body: JSON.stringify({
+          name: params.name,
+          visibility: params.visibility,
+          password: params.password || '',
+          allowParticipantControl: params.allowParticipantControl,
+          initialVideo: params.initialVideo || null,
+          inviteUserIds: params.inviteUserIds,
+          publicAlertFriendIds: params.publicAlertFriendIds,
+          profile: params.currentUser
+            ? {
+                id: params.currentUser.id,
+                handle: params.currentUser.handle,
+                display_name: params.currentUser.display_name,
+                avatar_url: sanitizeHeaderAvatarUrl(params.currentUser.avatar_url),
+                is_verified: params.currentUser.is_verified,
+              }
+            : undefined,
+        }),
+      });
+      if (!isMissingBackendResponse(res)) {
+        const data = (await res.json().catch(() => ({}))) as {
+          room?: WatchPartyRoom;
+          serverNowMs?: number;
+          error?: string;
+        };
+        if (!res.ok || !data.room) {
+          throw new Error(data.error || `Could not create Watch Party room (${res.status}).`);
+        }
+        return {
+          room: data.room,
+          serverNowMs: data.serverNowMs || Date.now(),
+          transport: 'express',
+        };
+      }
+      markExpressWatchPartyUnavailable();
+    } catch (err) {
+      if (err instanceof TypeError) {
+        markExpressWatchPartyUnavailable();
+      } else {
+        throw err;
+      }
+    }
   }
+
+  if (!params.currentUser) {
+    throw new Error('You must be signed in to host a Watch Party.');
+  }
+  const created = await serverlessCreateRoom({
+    currentUser: params.currentUser,
+    name: params.name,
+    visibility: params.visibility,
+    password: params.password,
+    allowParticipantControl: params.allowParticipantControl,
+    initialVideo: params.initialVideo,
+    inviteUserIds: params.inviteUserIds,
+    publicAlertFriendIds: params.publicAlertFriendIds,
+  });
   return {
-    room: data.room,
-    serverNowMs: data.serverNowMs || Date.now(),
+    room: created.room,
+    record: created.record,
+    serverNowMs: created.serverNowMs,
+    transport: 'serverless',
   };
 }
 
 export async function lookupWatchPartyApi(params: {
   code: string;
   token?: string | null;
+  viewerId?: string | null;
 }): Promise<{ preview?: WatchPartyLookupPreview; errorCode?: string; error?: string }> {
   const cleanCode = extractWatchPartyCodeFromInput(params.code);
   if (!cleanCode) {
@@ -547,91 +635,160 @@ export async function lookupWatchPartyApi(params: {
       error: 'Enter a valid Watch Party room code or link.',
     };
   }
-  const headers: Record<string, string> = {};
-  if (params.token) {
-    headers.Authorization = `Bearer ${params.token}`;
+
+  if (!isExpressWatchPartyUnavailable()) {
+    try {
+      const headers: Record<string, string> = {};
+      if (params.token) {
+        headers.Authorization = `Bearer ${params.token}`;
+      }
+      const res = await fetch(`/api/watch-party/lookup/${encodeURIComponent(cleanCode)}`, {
+        headers,
+        cache: 'no-store',
+      });
+      if (!isMissingBackendResponse(res)) {
+        const data = (await res.json().catch(() => ({}))) as {
+          preview?: WatchPartyLookupPreview;
+          errorCode?: string;
+          error?: string;
+        };
+        if (res.ok && data.preview) {
+          return data;
+        }
+        // If not found on Express, still verify serverless rooms before returning NOT_FOUND
+        if (res.status !== 404) {
+          return {
+            errorCode: data.errorCode || 'NOT_FOUND',
+            error: data.error || 'Watch Party room unavailable.',
+          };
+        }
+      } else {
+        markExpressWatchPartyUnavailable();
+      }
+    } catch {
+      markExpressWatchPartyUnavailable();
+    }
   }
-  const res = await fetch(`/api/watch-party/lookup/${encodeURIComponent(cleanCode)}`, {
-    headers,
-    cache: 'no-store',
+
+  return serverlessLookupRoom({
+    code: cleanCode,
+    viewerId: params.viewerId,
   });
-  const data = (await res.json().catch(() => ({}))) as {
-    preview?: WatchPartyLookupPreview;
-    errorCode?: string;
-    error?: string;
-  };
-  if (!res.ok) {
-    return {
-      errorCode: data.errorCode || 'NOT_FOUND',
-      error: data.error || 'Watch Party room unavailable.',
-    };
-  }
-  return data;
 }
 
 export async function joinWatchPartyApi(params: {
   code: string;
   password?: string;
-  token: string;
+  token: string | null;
   currentUser?: UserProfile | null;
+  blockedUserIds?: string[];
 }): Promise<
-  | { ok: true; room: WatchPartyRoom; serverNowMs: number }
+  | {
+      ok: true;
+      room: WatchPartyRoom;
+      record?: HostedWatchPartyRecord;
+      serverNowMs: number;
+      transport: 'express' | 'serverless';
+    }
   | { ok: false; errorCode?: string; error: string }
 > {
   const cleanCode = extractWatchPartyCodeFromInput(params.code);
   if (!cleanCode) {
     return { ok: false, errorCode: 'INVALID_CODE', error: 'Invalid Watch Party room code.' };
   }
-  const res = await fetch(`/api/watch-party/${encodeURIComponent(cleanCode)}/join`, {
-    method: 'POST',
-    headers: buildAuthHeaders(params.token, params.currentUser),
-    body: JSON.stringify({
-      password: params.password || '',
-      profile: params.currentUser
-        ? {
-            id: params.currentUser.id,
-            handle: params.currentUser.handle,
-            display_name: params.currentUser.display_name,
-            avatar_url: sanitizeHeaderAvatarUrl(params.currentUser.avatar_url),
-            is_verified: params.currentUser.is_verified,
-          }
-        : undefined,
-    }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    room?: WatchPartyRoom;
-    serverNowMs?: number;
-    errorCode?: string;
-    error?: string;
-  };
-  if (!res.ok || !data.room) {
-    return {
-      ok: false,
-      errorCode: data.errorCode,
-      error: data.error || `Unable to join this Watch Party (${res.status}).`,
-    };
+
+  if (!isExpressWatchPartyUnavailable() && params.token) {
+    try {
+      const res = await fetch(`/api/watch-party/${encodeURIComponent(cleanCode)}/join`, {
+        method: 'POST',
+        headers: buildAuthHeaders(params.token, params.currentUser),
+        body: JSON.stringify({
+          password: params.password || '',
+          profile: params.currentUser
+            ? {
+                id: params.currentUser.id,
+                handle: params.currentUser.handle,
+                display_name: params.currentUser.display_name,
+                avatar_url: sanitizeHeaderAvatarUrl(params.currentUser.avatar_url),
+                is_verified: params.currentUser.is_verified,
+              }
+            : undefined,
+        }),
+      });
+      if (!isMissingBackendResponse(res)) {
+        const data = (await res.json().catch(() => ({}))) as {
+          room?: WatchPartyRoom;
+          serverNowMs?: number;
+          errorCode?: string;
+          error?: string;
+        };
+        if (res.ok && data.room) {
+          return {
+            ok: true,
+            room: data.room,
+            serverNowMs: data.serverNowMs || Date.now(),
+            transport: 'express',
+          };
+        }
+        // Only fall back to serverless on NOT_FOUND if Express didn't host it, else return Express error
+        if (data.errorCode !== 'NOT_FOUND') {
+          return {
+            ok: false,
+            errorCode: data.errorCode,
+            error: data.error || `Unable to join this Watch Party (${res.status}).`,
+          };
+        }
+      } else {
+        markExpressWatchPartyUnavailable();
+      }
+    } catch {
+      markExpressWatchPartyUnavailable();
+    }
   }
+
+  if (!params.currentUser) {
+    return { ok: false, error: 'Please sign in to join a Watch Party.' };
+  }
+  const joined = await serverlessJoinRoom({
+    code: cleanCode,
+    password: params.password,
+    currentUser: params.currentUser,
+    blockedUserIds: params.blockedUserIds || [],
+  });
+  if (!joined.ok) return joined;
   return {
     ok: true,
-    room: data.room,
-    serverNowMs: data.serverNowMs || Date.now(),
+    room: joined.room,
+    record: joined.record,
+    serverNowMs: joined.serverNowMs,
+    transport: 'serverless',
   };
 }
 
 export async function inviteFriendsToWatchPartyApi(params: {
   code: string;
   userIds: string[];
-  token: string;
+  token: string | null;
   currentUser?: UserProfile | null;
 }): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch(`/api/watch-party/${encodeURIComponent(params.code)}/invite`, {
-    method: 'POST',
-    headers: buildAuthHeaders(params.token, params.currentUser),
-    body: JSON.stringify({ userIds: params.userIds }),
-  });
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (!res.ok) {
-    return { ok: false, error: data.error || `Could not send invites (${res.status}).` };
+  if (!isExpressWatchPartyUnavailable() && params.token) {
+    try {
+      const res = await fetch(`/api/watch-party/${encodeURIComponent(params.code)}/invite`, {
+        method: 'POST',
+        headers: buildAuthHeaders(params.token, params.currentUser),
+        body: JSON.stringify({ userIds: params.userIds }),
+      });
+      if (!isMissingBackendResponse(res)) {
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok) {
+          return { ok: false, error: data.error || `Could not send invites (${res.status}).` };
+        }
+        return { ok: true };
+      }
+      markExpressWatchPartyUnavailable();
+    } catch {
+      markExpressWatchPartyUnavailable();
+    }
   }
   return { ok: true };
 }

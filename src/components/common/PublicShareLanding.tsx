@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { PublicGroupInvitePreview } from '../../lib/groupInvites';
+import { lookupWatchPartyApi } from '../../lib/watchParty';
 import { WatchPartyLookupPreview } from '../../types';
 import {
   buildPublicProfileUrl,
@@ -96,14 +97,10 @@ export function PublicShareLanding({
           setLoading(false);
         });
     } else if (route.kind === 'watch') {
-      fetch(`/api/watch-party/lookup/${encodeURIComponent(route.code)}`)
-        .then(async (res) => {
-          const data = (await res.json()) as {
-            preview?: WatchPartyLookupPreview;
-            error?: string;
-          };
+      lookupWatchPartyApi({ code: route.code })
+        .then((data) => {
           if (cancelled) return;
-          if (!res.ok || !data.preview) {
+          if (!data.preview) {
             setError(data.error || 'This Watch Party room is unavailable or has ended.');
           } else {
             setWatchPreview(data.preview);

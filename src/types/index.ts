@@ -210,6 +210,7 @@ export interface VaultSettings {
   pushGamesAndStreaks?: boolean;
   pushSocial?: boolean;
   watchPartyAlerts?: boolean;
+  hostedWatchParty?: HostedWatchPartyRecord | null;
   rewards?: UserRewardsData;
   customAvatar?: CustomAvatarConfig;
 }
@@ -742,6 +743,13 @@ export interface WatchPartyLobbyResponse {
   friendsWatching: WatchPartySummary[];
   recentRooms: WatchPartySummary[];
   serverNowMs: number;
+}
+
+export interface HostedWatchPartyRecord {
+  room: WatchPartyRoom;
+  passwordHash: string | null;
+  invitedUserIds: string[];
+  kickedUserIds: string[];
 }
 
 export type CallStatus =
