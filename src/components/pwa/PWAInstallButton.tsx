@@ -3,10 +3,14 @@ import { Download, PlusSquare, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'rail' | 'card' | 'icon';
+  variant?: 'rail' | 'card' | 'icon' | 'menu';
+  onAction?: () => void;
 }
 
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'rail' }) => {
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
+  variant = 'rail',
+  onAction,
+}) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -15,6 +19,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
   }
 
   const handleClick = () => {
+    onAction?.();
     if (isInstallable) {
       void install();
     } else if (isIOS) {
@@ -33,6 +38,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'r
           className="md:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-300 hover:bg-fuchsia-500/25 active:scale-95 transition-all"
         >
           <Download className="w-4 h-4" />
+        </button>
+      ) : variant === 'menu' ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-500/15 transition-colors"
+        >
+          <span className="flex items-center gap-2.5">
+            <Download className="w-4 h-4 text-fuchsia-400 shrink-0" />
+            <span>{isIOS ? 'Install on iOS' : 'Install Tashaan App'}</span>
+          </span>
         </button>
       ) : variant === 'card' ? (
         <button

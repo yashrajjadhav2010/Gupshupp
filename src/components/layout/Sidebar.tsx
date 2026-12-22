@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Edit,
@@ -7,6 +7,7 @@ import {
   Inbox,
   Lock,
   Megaphone,
+  MoreVertical,
   Phone,
   Pin,
   Search,
@@ -103,7 +104,29 @@ export function Sidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const [vaultTriggered, setVaultTriggered] = useState(false);
   const [swipedChatId, setSwipedChatId] = useState<string | null>(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number>(0);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHeaderMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [headerMenuOpen]);
 
   const pendingIncomingRequests = messageRequests.filter(
     (r) => r.recipient_id === currentUser?.id && r.status === 'pending'
@@ -184,8 +207,8 @@ export function Sidebar({
       }`}
     >
       {/* Top Header */}
-      <div className="px-4 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="relative z-30 px-3 sm:px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
@@ -199,48 +222,25 @@ export function Sidebar({
               }
               alt="Profile"
               referrerPolicy="no-referrer"
-              className="w-10 h-10 rounded-full object-cover border border-white/15"
+              className="w-9 h-9 rounded-full object-cover border border-white/15"
             />
           </button>
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-white">Chats</h1>
-          </div>
+          <h1 className="text-xl font-extrabold tracking-tight text-white whitespace-nowrap">
+            Chats
+          </h1>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <PWAInstallButton variant="icon" />
-          {getUserVerificationTier(currentUser) === 'gupshup' && onOpenOfficialAlert && (
-            <button
-              type="button"
-              onClick={onOpenOfficialAlert}
-              title="Send Official Update Alert"
-              aria-label="Send Official Update Alert"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 active:scale-95 transition-all"
-            >
-              <Megaphone className="w-4 h-4" />
-            </button>
-          )}
-          {canOpenAdminPanel && onOpenAdminPanel && (
-            <button
-              type="button"
-              onClick={onOpenAdminPanel}
-              title="Admin Panel"
-              aria-label="Admin Panel"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 hover:bg-blue-500/25 active:scale-95 transition-all"
-            >
-              <ShieldCheck className="w-4 h-4" />
-            </button>
-          )}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('watch')}
             title="Tashaan Watch Party"
             aria-label="Open Watch Party"
-            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-fuchsia-500/15 text-zinc-300 hover:text-fuchsia-300 active:scale-95 transition-all"
+            className="relative w-9 h-9 sm:w-[38px] sm:h-[38px] flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-fuchsia-500/15 text-zinc-300 hover:text-fuchsia-300 active:scale-95 transition-all"
           >
             <Tv className="w-4 h-4" />
             {(activeWatchRoom || publicWatchRooms.length > 0) && (
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-fuchsia-400 animate-pulse" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-fuchsia-400 animate-pulse" />
             )}
           </button>
           <button
@@ -248,55 +248,128 @@ export function Sidebar({
             onClick={onOpenCallHistory}
             title="Voice Calls & History"
             aria-label="Voice Calls & History"
-            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-emerald-500/15 text-zinc-300 hover:text-emerald-300 active:scale-95 transition-all"
+            className="relative w-9 h-9 sm:w-[38px] sm:h-[38px] flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-emerald-500/15 text-zinc-300 hover:text-emerald-300 active:scale-95 transition-all"
           >
             <Phone className="w-4 h-4" />
             {missedCallsCount > 0 && (
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
             )}
           </button>
           <button
             type="button"
             onClick={onOpenNotifications}
             aria-label="Notifications"
-            className="md:hidden relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 active:scale-95 transition-all"
+            className="md:hidden relative w-9 h-9 flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-white/10 text-zinc-300 active:scale-95 transition-all"
           >
             <Bell className="w-4 h-4" />
             {unreadNotifs > 0 && (
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenLockedVault(false)}
-            title={
-              currentUser?.vault_pin_hash
-                ? 'Open Secret Vault'
-                : 'Secret Vault (Default PIN: 1234)'
-            }
-            aria-label="Locked Vault"
-            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-amber-500/15 text-zinc-300 hover:text-amber-300 active:scale-95 transition-all"
-          >
-            <Lock className="w-4 h-4" />
-            {lockedChatsCount > 0 && (
-              <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-amber-400" />
+
+          {/* More Chat Tools Menu (Vault, New Group, Admin, Official Alert, Install) */}
+          <div className="relative" ref={headerMenuRef}>
+            <button
+              type="button"
+              onClick={() => setHeaderMenuOpen((v) => !v)}
+              title="More chat options"
+              aria-label="More chat options"
+              aria-expanded={headerMenuOpen}
+              aria-haspopup="menu"
+              className={`relative w-9 h-9 sm:w-[38px] sm:h-[38px] flex items-center justify-center rounded-xl border active:scale-95 transition-all ${
+                headerMenuOpen
+                  ? 'bg-white/12 border-white/20 text-white'
+                  : 'bg-white/[0.05] border-transparent hover:bg-white/10 text-zinc-300'
+              }`}
+            >
+              <MoreVertical className="w-4 h-4" />
+              {lockedChatsCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+              )}
+            </button>
+
+            {headerMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 w-56 rounded-2xl bg-[#11121A]/98 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-0.5 z-50"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    onOpenNewGroup();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-white/[0.07] transition-colors"
+                >
+                  <Users className="w-4 h-4 text-violet-400 shrink-0" />
+                  <span>New Group Chat</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    onOpenLockedVault(false);
+                  }}
+                  className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-zinc-200 hover:bg-amber-500/10 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Secret Vault</span>
+                  </span>
+                  {lockedChatsCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-mono-num">
+                      {lockedChatsCount}
+                    </span>
+                  )}
+                </button>
+
+                {getUserVerificationTier(currentUser) === 'gupshup' && onOpenOfficialAlert && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onOpenOfficialAlert();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-emerald-200 hover:bg-emerald-500/15 transition-colors"
+                  >
+                    <Megaphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>Send Official Alert</span>
+                  </button>
+                )}
+
+                {canOpenAdminPanel && onOpenAdminPanel && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onOpenAdminPanel();
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-blue-200 hover:bg-blue-500/15 transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                      <span>Admin Panel</span>
+                    </span>
+                    <span className="text-[10px] font-mono-num text-blue-400/80">OWNER</span>
+                  </button>
+                )}
+
+                <PWAInstallButton variant="menu" onAction={() => setHeaderMenuOpen(false)} />
+              </div>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenNewGroup}
-            title="Create Group Chat"
-            aria-label="Create Group Chat"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/10 text-zinc-300 active:scale-95 transition-all"
-          >
-            <Users className="w-4 h-4" />
-          </button>
+          </div>
+
           <button
             type="button"
             onClick={onOpenNewChat}
             title="New Message"
             aria-label="New Message"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all"
+            className="w-9 h-9 sm:w-[38px] sm:h-[38px] flex items-center justify-center rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all shadow-sm shadow-fuchsia-900/30"
           >
             <Edit className="w-4 h-4" />
           </button>

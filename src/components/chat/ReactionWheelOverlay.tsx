@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
 import {
   Copy,
   Flag,
@@ -28,6 +27,8 @@ import {
   saveCustomQuickReactions,
 } from '../../services/avatarStickerService';
 import { Message } from '../../types';
+import { AnimatedEmoji } from '../common/AnimatedEmoji';
+import { AnimatedEmojiPicker } from './AnimatedEmojiPicker';
 import { CustomAvatarSvg } from './AvatarStickerStudio';
 
 const MOOD_TO_EXPRESSION: Record<
@@ -156,11 +157,12 @@ export function ReactionWheelOverlay({
               {isTagReactionKey(key) ? (
                 <span>{getTagReactionText(key)}</span>
               ) : isAvatarReactionKey(key) ? (
-                <span className="text-base">
-                  {AVATAR_REACTION_MOODS.find((m) => `avatar:${m.id}` === key)?.emoji || '😎'}
-                </span>
+                <AnimatedEmoji
+                  emoji={AVATAR_REACTION_MOODS.find((m) => `avatar:${m.id}` === key)?.emoji || '😎'}
+                  size="sm"
+                />
               ) : (
-                key
+                <AnimatedEmoji emoji={key} size="md" />
               )}
             </button>
           ))}
@@ -204,8 +206,8 @@ export function ReactionWheelOverlay({
                     size={32}
                     className="rounded-full"
                   />
-                  <span className="absolute -bottom-0.5 -right-0.5 text-xs leading-none drop-shadow">
-                    {mood.emoji}
+                  <span className="absolute -bottom-0.5 -right-0.5 leading-none drop-shadow">
+                    <AnimatedEmoji emoji={mood.emoji} size="xs" />
                   </span>
                 </button>
               );
@@ -262,16 +264,12 @@ export function ReactionWheelOverlay({
               </label>
             </form>
 
-            <div className="h-[250px] sm:h-[290px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl">
-              <EmojiPicker
-                theme={Theme.DARK}
-                emojiStyle={EmojiStyle.NATIVE}
-                previewConfig={{ showPreview: false }}
-                width="100%"
-                height="100%"
-                onEmojiClick={(data: EmojiClickData) => {
-                  if (pinNewToQuickBar) addQuickBarItem(data.emoji);
-                  onReact(data.emoji);
+            <div className="h-[260px] sm:h-[295px] rounded-2xl overflow-hidden shadow-2xl">
+              <AnimatedEmojiPicker
+                compact
+                onSelect={(emoji) => {
+                  if (pinNewToQuickBar) addQuickBarItem(emoji);
+                  onReact(emoji);
                   onClose();
                 }}
               />

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
 import { Gamepad2, Music2, Smile, Sparkles, Sticker, X } from 'lucide-react';
 import { GameType, MusicTrack } from '../../types';
 import type { AnimatedAvatarStickerMeta } from '../../types/avatar';
 import { GiphyItem } from '../../services/giphyService';
+import { AnimatedEmojiPicker } from './AnimatedEmojiPicker';
 import { AvatarStickerStudio } from './AvatarStickerStudio';
 import { GifPicker } from './GifPicker';
 import { MusicPickerContent } from './MusicPickerModal';
@@ -121,17 +121,7 @@ export function ExpressiveMediaDrawer({
       {/* Tab Content */}
       <div className="flex-1 min-h-0 p-3 overflow-hidden">
         {tab === 'emoji' && (
-          <div className="h-full w-full overflow-hidden rounded-2xl">
-            <EmojiPicker
-              theme={Theme.DARK}
-              emojiStyle={EmojiStyle.NATIVE}
-              previewConfig={{ showPreview: false }}
-              searchPlaceholder="Search emojis..."
-              width="100%"
-              height="100%"
-              onEmojiClick={(data: EmojiClickData) => onSelectEmoji(data.emoji)}
-            />
-          </div>
+          <AnimatedEmojiPicker onSelect={onSelectEmoji} />
         )}
 
         {tab === 'avatar' && (

@@ -63,6 +63,7 @@ import {
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { WatchPartyChatMessage, WatchPartyParticipant } from '../../types';
 import { LiveReactionDock, LiveReactionOverlay } from '../common/LiveReactionStage';
+import { AnimatedEmoji } from '../common/AnimatedEmoji';
 import {
   getUserVerificationTier,
   isChatBroadcastMode,
@@ -1792,7 +1793,7 @@ export function WatchPartyRoom() {
                                         : 'bg-[#09070b] border-white/10 text-[#C7BEB2] hover:bg-white/10'
                                     }`}
                                   >
-                                    <span>{emoji}</span>
+                                    <AnimatedEmoji emoji={emoji} size="xs" />
                                     <span className="font-mono-num text-[10px]">{uids.length}</span>
                                   </button>
                                 );
@@ -1812,7 +1813,7 @@ export function WatchPartyRoom() {
                                   }}
                                   className="px-2 py-1 rounded-lg bg-[#09070b] hover:bg-[#D4AF37]/20 border border-white/10 text-sm"
                                 >
-                                  {emoji}
+                                  <AnimatedEmoji emoji={emoji} size="sm" />
                                 </button>
                               ))}
                             </div>

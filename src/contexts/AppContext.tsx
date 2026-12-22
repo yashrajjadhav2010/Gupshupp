@@ -6765,7 +6765,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             senderUserId: senderUser.id,
             senderHandle: senderUser.handle,
             senderName: senderUser.display_name,
-            senderAvatar: senderUser.avatar_url || '',
+            senderAvatar:
+              senderUser.avatar_url && !senderUser.avatar_url.startsWith('data:')
+                ? senderUser.avatar_url.slice(0, 400)
+                : '',
             category: payload.category,
             title: cleanTitle,
             message: cleanMessage,
@@ -6937,7 +6940,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setNotifications((prev) => [...newNotifs, ...prev]);
           }
         } else {
-          await refreshWorkspaceData();
+          try {
+            await refreshWorkspaceData();
+          } catch (refreshErr) {
+            console.warn('Official alert delivered, workspace refresh failed:', refreshErr);
+          }
         }
 
         return {

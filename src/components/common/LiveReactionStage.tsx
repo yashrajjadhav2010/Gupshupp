@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Flame, Sparkles } from 'lucide-react';
+import { AnimatedEmoji } from './AnimatedEmoji';
 
 export interface LiveReactionBurstItem {
   id: string;
@@ -215,18 +216,12 @@ export function LiveReactionOverlay({
               )}
 
               <div className="relative flex items-center justify-center">
-                <span
-                  style={{
-                    filter: `drop-shadow(0 6px 14px ${mood.glowRgba}) drop-shadow(0 2px 6px rgba(0,0,0,0.85))`,
-                  }}
-                  className={
-                    compact
-                      ? 'text-2xl leading-none select-none'
-                      : 'text-3xl sm:text-4xl leading-none select-none'
-                  }
-                >
-                  {burst.emoji}
-                </span>
+                <AnimatedEmoji
+                  emoji={burst.emoji}
+                  size={compact ? 'lg' : 'xl'}
+                  showAmbient={!compact}
+                  className="leading-none"
+                />
 
                 {combo >= 2 && (
                   <span
@@ -355,7 +350,7 @@ export function LiveReactionDock({
                   : ''
               } ${isPopping ? 'scale-110' : ''}`}
             >
-              <span className="leading-none">{emoji}</span>
+              <AnimatedEmoji emoji={emoji} size={compact ? 'sm' : 'md'} />
               {count >= 2 && (
                 <span
                   className={`text-[10px] font-mono-num font-bold leading-none ${

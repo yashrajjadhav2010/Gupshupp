@@ -465,27 +465,40 @@ async function resolveAuthenticatedUser(req: Request): Promise<{
   const auth = await authenticateBearerRequest(req);
   const liveMode = isLiveAuthConfigured();
   let resolved = sanitizeProfileSummary(auth.userId, auth.profile);
+  const readFallbackProfile = (): Partial<ServerCallParticipant> | null => {
+    const bodyProfile = (req.body as Record<string, unknown> | undefined)?.profile as
+      | Partial<ServerCallParticipant>
+      | undefined;
+    if (bodyProfile && typeof bodyProfile === 'object') {
+      return bodyProfile;
+    }
+    const headerProfileRaw = req.headers['x-tashan-profile'];
+    if (typeof headerProfileRaw === 'string' && headerProfileRaw.trim()) {
+      try {
+        const raw = headerProfileRaw.trim();
+        const decoded = raw.startsWith('{') ? raw : decodeURIComponent(raw);
+        return JSON.parse(decoded) as Partial<ServerCallParticipant>;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+
   if (liveMode) {
     const dbProfile = await fetchSupabaseUserProfile(auth.userId, auth.token);
     if (dbProfile) {
       resolved = sanitizeProfileSummary(auth.userId, dbProfile);
     } else {
-      const headerProfileRaw = req.headers['x-tashan-profile'];
-      if (typeof headerProfileRaw === 'string' && headerProfileRaw.trim()) {
-        try {
-          const parsed = JSON.parse(headerProfileRaw) as Partial<ServerCallParticipant>;
-          resolved = sanitizeProfileSummary(auth.userId, parsed);
-        } catch {
-          // Ignore invalid fallback header
-        }
+      const fallback = readFallbackProfile();
+      if (fallback) {
+        resolved = sanitizeProfileSummary(auth.userId, fallback);
       }
     }
   } else {
-    const bodyProfile = (req.body as Record<string, unknown> | undefined)?.profile as
-      | Partial<ServerCallParticipant>
-      | undefined;
-    if (bodyProfile) {
-      resolved = sanitizeProfileSummary(auth.userId, { ...resolved, ...bodyProfile });
+    const fallback = readFallbackProfile();
+    if (fallback) {
+      resolved = sanitizeProfileSummary(auth.userId, { ...resolved, ...fallback });
     }
   }
   return {
@@ -733,8 +746,17 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
 
   // Lobby: discoverable public rooms + friends currently watching + recently joined rooms
   app.get('/api/watch-party/rooms', async (req: Request, res: Response) => {
+    let auth: Awaited<ReturnType<typeof resolveAuthenticatedUser>>;
     try {
-      const auth = await resolveAuthenticatedUser(req);
+      auth = await resolveAuthenticatedUser(req);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Authentication required';
+      console.warn('[watch-party] Lobby auth failed:', msg);
+      res.status(401).json({ error: 'Authentication required to browse Watch Parties.' });
+      return;
+    }
+
+    try {
       const rawFriends = typeof req.query.friendIds === 'string' ? req.query.friendIds : '';
       const friendSet = new Set(
         rawFriends
@@ -788,15 +810,25 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         recentRooms: recentRooms.slice(0, 12),
         serverNowMs: nowMs,
       });
-    } catch {
-      res.status(401).json({ error: 'Authentication required to browse Watch Parties.' });
+    } catch (err) {
+      console.error('[watch-party] Lobby error:', err);
+      res.status(500).json({ error: 'Unable to load Watch Party rooms right now.' });
     }
   });
 
   // Create a Watch Party room
   app.post('/api/watch-party/create', async (req: Request, res: Response) => {
+    let auth: Awaited<ReturnType<typeof resolveAuthenticatedUser>>;
     try {
-      const auth = await resolveAuthenticatedUser(req);
+      auth = await resolveAuthenticatedUser(req);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Authentication required';
+      console.warn('[watch-party] Create auth failed:', msg);
+      res.status(401).json({ error: 'Authentication required to create a Watch Party.' });
+      return;
+    }
+
+    try {
       const body = (req.body || {}) as Record<string, unknown>;
 
       const name = sanitizePlainText(body.name, 80);
@@ -917,8 +949,11 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         room: toClientRoom(room),
         serverNowMs: nowMs,
       });
-    } catch {
-      res.status(401).json({ error: 'Authentication required to create a Watch Party.' });
+    } catch (err) {
+      console.error('[watch-party] Create error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to create Watch Party room.',
+      });
     }
   });
 
@@ -1002,8 +1037,17 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
 
   // Join a Watch Party room (validates password, capacity, blocks, expiry, kicks)
   app.post('/api/watch-party/:code/join', async (req: Request, res: Response) => {
+    let auth: Awaited<ReturnType<typeof resolveAuthenticatedUser>>;
     try {
-      const auth = await resolveAuthenticatedUser(req);
+      auth = await resolveAuthenticatedUser(req);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Authentication required';
+      console.warn('[watch-party] Join auth failed:', msg);
+      res.status(401).json({ error: 'Authentication required to join a Watch Party.' });
+      return;
+    }
+
+    try {
       const code = String(req.params.code || '')
         .trim()
         .toUpperCase();
@@ -1158,15 +1202,27 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         room: toClientRoom(room),
         serverNowMs: nowMs,
       });
-    } catch {
-      res.status(401).json({ error: 'Authentication required to join a Watch Party.' });
+    } catch (err) {
+      console.error('[watch-party] Join error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to join Watch Party.',
+      });
     }
   });
 
   // Invite additional TASHAN friends to an existing Watch Party
   app.post('/api/watch-party/:code/invite', async (req: Request, res: Response) => {
+    let auth: Awaited<ReturnType<typeof resolveAuthenticatedUser>>;
     try {
-      const auth = await resolveAuthenticatedUser(req);
+      auth = await resolveAuthenticatedUser(req);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Authentication required';
+      console.warn('[watch-party] Invite auth failed:', msg);
+      res.status(401).json({ error: 'Authentication required to send invites.' });
+      return;
+    }
+
+    try {
       const code = String(req.params.code || '')
         .trim()
         .toUpperCase();
@@ -1213,8 +1269,11 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
       });
 
       res.json({ ok: true, invitedCount: userIds.length });
-    } catch {
-      res.status(401).json({ error: 'Authentication required to send invites.' });
+    } catch (err) {
+      console.error('[watch-party] Invite error:', err);
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to send Watch Party invites.',
+      });
     }
   });
 

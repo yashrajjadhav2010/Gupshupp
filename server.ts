@@ -25,7 +25,7 @@ const __dirname = path.dirname(__filename);
 async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   const httpServer = http.createServer(app);
   const io = attachCallSignaling(app, httpServer);

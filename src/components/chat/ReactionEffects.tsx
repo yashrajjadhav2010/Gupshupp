@@ -1,5 +1,6 @@
 import React from 'react';
 import { CustomAvatarConfig } from '../../services/avatarStickerService';
+import { AnimatedEmoji } from '../common/AnimatedEmoji';
 import { CustomAvatarSvg } from './AvatarStickerStudio';
 import { ReactionEffectKind } from './ReactionBubbleEffects';
 
@@ -469,8 +470,8 @@ export function ReactionEffects({ bursts }: { bursts: ReactionBurstSequence[] })
                         />
                       )}
                     </div>
-                    <span className="absolute -bottom-1 -right-1 text-3xl leading-none">
-                      {burst.emoji}
+                    <span className="absolute -bottom-1 -right-1 leading-none">
+                      <AnimatedEmoji emoji={burst.emoji} size="lg" />
                     </span>
                   </div>
                 ) : burst.tagLabel ? (
@@ -478,7 +479,7 @@ export function ReactionEffects({ bursts }: { bursts: ReactionBurstSequence[] })
                     {burst.tagLabel}
                   </div>
                 ) : (
-                  <span className="block text-[58px] leading-none">{burst.emoji}</span>
+                  <AnimatedEmoji emoji={burst.emoji} size="jumbo1" showAmbient />
                 )}
               </div>
             </div>

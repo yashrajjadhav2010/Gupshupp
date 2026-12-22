@@ -73,6 +73,8 @@ import {
   formatDisappearingRemaining,
   getMessageDisappearingExpiresAt,
 } from '../../lib/disappearingMessages';
+import { analyzeEmojiOnlyMessage, splitTextWithEmojis } from '../../lib/animatedEmojis';
+import { AnimatedEmoji } from '../common/AnimatedEmoji';
 
 interface MessageBubbleProps {
   message: Message;
@@ -125,9 +127,28 @@ interface MessageBubbleProps {
   activeReactionPulse?: { kind: ReactionEffectKind; key: number } | null;
 }
 
+function renderTextWithAnimatedEmojis(text: string) {
+  const pieces = splitTextWithEmojis(text);
+  return pieces.map((piece, idx) =>
+    piece.type === 'emoji' ? (
+      <AnimatedEmoji
+        key={idx}
+        emoji={piece.value}
+        size="inline"
+        animate="always"
+        interactive
+        delayMs={(idx % 4) * 180}
+        className="mx-[0.5px]"
+      />
+    ) : (
+      <React.Fragment key={idx}>{piece.value}</React.Fragment>
+    )
+  );
+}
+
 function HighlightedChunk({ text, query }: { text: string; query?: string }) {
   const q = (query || '').trim();
-  if (!q) return <>{text}</>;
+  if (!q) return <>{renderTextWithAnimatedEmojis(text)}</>;
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
   return (
@@ -138,10 +159,10 @@ function HighlightedChunk({ text, query }: { text: string; query?: string }) {
             key={idx}
             className="rounded px-0.5 bg-amber-400/35 text-amber-100 font-semibold"
           >
-            {part}
+            {renderTextWithAnimatedEmojis(part)}
           </mark>
         ) : (
-          <React.Fragment key={idx}>{part}</React.Fragment>
+          <React.Fragment key={idx}>{renderTextWithAnimatedEmojis(part)}</React.Fragment>
         )
       )}
     </>
@@ -621,6 +642,19 @@ export function MessageBubble({
     Boolean(jamInvite || jamPlaylistShare || watchPartyInvite || amaBox || officialAlert) &&
     !message.reply_to_preview &&
     !isPendingScheduled;
+  const emojiOnlyInfo =
+    message.type === 'text' &&
+    !message.is_deleted &&
+    !message.is_view_once &&
+    isRevealed &&
+    !isStandaloneRichCard &&
+    !mentionCard &&
+    !message.reply_to_preview &&
+    !isPendingScheduled
+      ? analyzeEmojiOnlyMessage(message.text)
+      : { isEmojiOnly: false, emojis: [], count: 0 };
+  const isJumboEmojiMessage =
+    emojiOnlyInfo.isEmojiOnly && emojiOnlyInfo.count >= 1 && emojiOnlyInfo.count <= 3;
 
   return (
     <div
@@ -765,11 +799,15 @@ export function MessageBubble({
               window.getSelection()?.removeAllRanges();
               triggerQuickHeart();
             }}
-            className={`chat-bubble-touch-guard relative min-w-0 max-w-full overflow-hidden text-[14.5px] sm:text-sm leading-relaxed break-words [overflow-wrap:anywhere] select-none md:select-text transition-shadow duration-300 ${
+            className={`chat-bubble-touch-guard relative min-w-0 max-w-full ${
+              isJumboEmojiMessage ? 'overflow-visible' : 'overflow-hidden'
+            } text-[14.5px] sm:text-sm leading-relaxed break-words [overflow-wrap:anywhere] select-none md:select-text transition-shadow duration-300 ${
               isStandaloneMusicCard || isStandaloneRichCard
                 ? 'rounded-[1.75rem] p-0 bg-transparent shadow-none'
                 : message.is_deleted
                 ? 'rounded-[20px] px-3.5 py-2 shadow-sm bg-white/[0.04] border border-white/10 text-zinc-500 italic'
+                : isJumboEmojiMessage
+                ? 'rounded-2xl bg-transparent shadow-none px-1.5 py-1'
                 : message.type === 'sticker'
                 ? 'rounded-2xl bg-transparent shadow-none p-0'
                 : (() => {
@@ -866,7 +904,7 @@ export function MessageBubble({
                 onClick={() => onRevealHidden(message)}
                 className="flex items-center gap-2 py-1 text-xs font-bold"
               >
-                <span className="text-lg">{message.hidden_emoji || '👀'}</span>
+                <AnimatedEmoji emoji={message.hidden_emoji || '👀'} size="md" />
                 <span>Tap to reveal hidden message</span>
               </button>
             ) : message.type === 'poll' ? (
@@ -1385,6 +1423,33 @@ export function MessageBubble({
                   />
                 );
               })()
+            ) : isJumboEmojiMessage ? (
+              <div
+                className={`flex items-center gap-2 py-1 ${
+                  isMine ? 'justify-end' : 'justify-start'
+                }`}
+              >
+                {emojiOnlyInfo.emojis.map((em, idx) => (
+                  <AnimatedEmoji
+                    key={`${message.id}-je-${idx}`}
+                    emoji={em}
+                    size={
+                      emojiOnlyInfo.count === 1
+                        ? 'jumbo1'
+                        : emojiOnlyInfo.count === 2
+                        ? 'jumbo2'
+                        : 'jumbo3'
+                    }
+                    animate="always"
+                    showAmbient={emojiOnlyInfo.count <= 2}
+                    interactive
+                    delayMs={idx * 170}
+                  />
+                ))}
+                {message.is_edited && (
+                  <span className="self-end text-[10px] text-zinc-400/80">(edited)</span>
+                )}
+              </div>
             ) : (
               <div className="min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                 <span>
@@ -1517,7 +1582,7 @@ export function MessageBubble({
                           );
                         })}
                       </span>
-                      <span className="text-xs leading-none">{avatarMood?.emoji || '😎'}</span>
+                      <AnimatedEmoji emoji={avatarMood?.emoji || '😎'} size="xs" />
                       {userIds.length > 1 && (
                         <span className="font-mono-num text-[10px]">{userIds.length}</span>
                       )}
@@ -1531,7 +1596,7 @@ export function MessageBubble({
                     </>
                   ) : (
                     <>
-                      <span>{emoji}</span>
+                      <AnimatedEmoji emoji={emoji} size="sm" />
                       <span className="font-mono-num text-[10px]">{userIds.length}</span>
                     </>
                   )}

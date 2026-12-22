@@ -329,7 +329,13 @@ export function OfficialAlertComposer({
       setPollQuestion('');
       setPollOptions(['', '']);
       void fetchHistory();
-      onSent?.({ recipientCount: delivered, pushSentCount: pushed });
+      try {
+        onSent?.({ recipientCount: delivered, pushSentCount: pushed });
+      } catch {
+        // Non-fatal callback error after successful broadcast
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to deliver official broadcast.');
     } finally {
       setSending(false);
     }

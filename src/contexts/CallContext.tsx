@@ -120,12 +120,26 @@ function mapMicErrorMessage(err: unknown): string {
     : 'Unable to access microphone for voice calling.';
 }
 
+function isJwtExpiringSoon(token: string, bufferSec = 15): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== 'number') return false;
+    return Math.floor(Date.now() / 1000) + bufferSec >= payload.exp;
+  } catch {
+    return true;
+  }
+}
+
 export function CallProvider({
   children,
   getAuthToken,
 }: {
   children: React.ReactNode;
-  getAuthToken?: () => Promise<string | null>;
+  getAuthToken?: (options?: { skipCache?: boolean }) => Promise<string | null>;
 }) {
   const { isPreviewMode, currentUser, blockedUsers, soundEnabled } = useApp();
 
@@ -270,10 +284,13 @@ export function CallProvider({
     const user = currentUserRef.current;
     if (!user) return null;
     if (!isPreviewMode && getAuthTokenRef.current) {
-      let clerkToken = await getAuthTokenRef.current();
+      let clerkToken = await getAuthTokenRef.current().catch(() => null);
+      if (!clerkToken || isJwtExpiringSoon(clerkToken, 15)) {
+        clerkToken = await getAuthTokenRef.current({ skipCache: true }).catch(() => clerkToken);
+      }
       if (!clerkToken) {
-        await new Promise((r) => window.setTimeout(r, 300));
-        clerkToken = (await getAuthTokenRef.current?.()) || null;
+        await new Promise((r) => window.setTimeout(r, 350));
+        clerkToken = (await getAuthTokenRef.current?.({ skipCache: true }).catch(() => null)) || null;
       }
       authTokenRef.current = clerkToken;
       return clerkToken;

@@ -144,6 +144,7 @@ async function fetchClerkJwks(issuerUrl: string, forceRefresh = false): Promise<
 
   const res = await fetch(`${issuerUrl}/.well-known/jwks.json`, {
     headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) {
     throw new Error(`Failed to fetch Clerk JWKS (${res.status})`);
@@ -181,10 +182,10 @@ async function verifyClerkJwt(token: string): Promise<{ sub: string }> {
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
-  if (typeof payload.exp === 'number' && nowSec > payload.exp + 15) {
+  if (typeof payload.exp === 'number' && nowSec > payload.exp + 60) {
     throw new Error('Token expired');
   }
-  if (typeof payload.nbf === 'number' && nowSec + 15 < payload.nbf) {
+  if (typeof payload.nbf === 'number' && nowSec + 60 < payload.nbf) {
     throw new Error('Token not yet valid');
   }
 

@@ -251,10 +251,13 @@ async function fetchSupabaseUser(
         apikey: cfg.apiKey,
         Authorization: `Bearer ${cfg.authBearer}`,
       },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(10000),
     }
   );
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Could not verify sender account (${res.status}). ${detail.slice(0, 120)}`);
+  }
   const rows = (await res.json()) as unknown;
   if (!Array.isArray(rows) || rows.length === 0) return null;
   return rows[0] as SupabaseUserRow;
@@ -272,10 +275,13 @@ async function fetchAllSupabaseUsers(cfg: {
         apikey: cfg.apiKey,
         Authorization: `Bearer ${cfg.authBearer}`,
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(12000),
     }
   );
-  if (!res.ok) return [];
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Could not load recipients (${res.status}). ${detail.slice(0, 120)}`);
+  }
   const rows = (await res.json()) as unknown;
   return Array.isArray(rows) ? (rows as SupabaseUserRow[]) : [];
 }
@@ -285,21 +291,25 @@ async function fetchSenderDirectChats(
   senderId: string
 ): Promise<SupabaseChatRow[]> {
   const safePgMember = senderId.replace(/[{},"\\]/g, '');
-  const primaryRes = await fetch(
-    `${cfg.url}/rest/v1/chats?select=*&is_group=eq.false&participants=cs.${encodeURIComponent(
-      `{${safePgMember}}`
-    )}&limit=1000`,
-    {
-      headers: {
-        apikey: cfg.apiKey,
-        Authorization: `Bearer ${cfg.authBearer}`,
-      },
-      signal: AbortSignal.timeout(8000),
+  try {
+    const primaryRes = await fetch(
+      `${cfg.url}/rest/v1/chats?select=*&is_group=eq.false&participants=cs.${encodeURIComponent(
+        `{${safePgMember}}`
+      )}&limit=1000`,
+      {
+        headers: {
+          apikey: cfg.apiKey,
+          Authorization: `Bearer ${cfg.authBearer}`,
+        },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (primaryRes.ok) {
+      const rows = (await primaryRes.json()) as unknown;
+      if (Array.isArray(rows)) return rows as SupabaseChatRow[];
     }
-  );
-  if (primaryRes.ok) {
-    const rows = (await primaryRes.json()) as unknown;
-    if (Array.isArray(rows)) return rows as SupabaseChatRow[];
+  } catch {
+    // Fall through to filtered fallback query
   }
 
   const fallbackRes = await fetch(
@@ -309,7 +319,7 @@ async function fetchSenderDirectChats(
         apikey: cfg.apiKey,
         Authorization: `Bearer ${cfg.authBearer}`,
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(12000),
     }
   );
   if (!fallbackRes.ok) return [];
@@ -657,16 +667,16 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         }
       }
 
-      // 2. Patch existing threads in small parallel batches
+      // 2. Patch existing threads in small parallel batches (best-effort per thread)
       for (let i = 0; i < chatPatchTasks.length; i += 10) {
         const batch = chatPatchTasks.slice(i, i + 10);
-        await Promise.all(
+        await Promise.allSettled(
           batch.map((task) =>
             fetch(`${cfg.url}/rest/v1/chats?id=eq.${encodeURIComponent(task.chatId)}`, {
               method: 'PATCH',
               headers: supabaseHeaders,
               body: JSON.stringify(task.payload),
-              signal: AbortSignal.timeout(8000),
+              signal: AbortSignal.timeout(12000),
             })
           )
         );
@@ -679,7 +689,7 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
           method: 'POST',
           headers: supabaseHeaders,
           body: JSON.stringify(chunk),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(12000),
         });
         if (!insertMsgRes.ok) {
           const detail = await insertMsgRes.text().catch(() => '');
@@ -697,13 +707,15 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
           method: 'POST',
           headers: supabaseHeaders,
           body: JSON.stringify(chunk),
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(10000),
         }).catch(() => {});
       }
 
       const recipientIds = recipients.map((u) => u.id);
-      const pushSentCount = sendPush
-        ? await dispatchBatchedPush(recipientIds, {
+      let pushSentCount = 0;
+      if (sendPush) {
+        try {
+          pushSentCount = await dispatchBatchedPush(recipientIds, {
             category: 'social',
             title: `${title} · ${senderRow.display_name}`,
             body: message.slice(0, 160),
@@ -711,8 +723,11 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
             maskedBody: 'New official Tashaan update',
             tab: 'chats',
             tag: `tashaan-official-${alertId}`,
-          })
-        : 0;
+          });
+        } catch (pushErr) {
+          console.warn('[official-alerts] Non-fatal push error:', pushErr);
+        }
+      }
 
       const record: ServerOfficialAlertRecord = {
         id: alertId,

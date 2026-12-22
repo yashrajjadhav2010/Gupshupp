@@ -440,19 +440,32 @@ export function recordRecentWatchRoom(userId: string, room: WatchPartyRoom | Wat
   }
 }
 
+function sanitizeHeaderAvatarUrl(raw?: string | null): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.length > 400) return '';
+  return trimmed;
+}
+
 function buildAuthHeaders(token: string, currentUser?: UserProfile | null): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
   };
   if (currentUser) {
-    headers['x-tashan-profile'] = JSON.stringify({
-      id: currentUser.id,
-      handle: currentUser.handle,
-      display_name: currentUser.display_name,
-      avatar_url: currentUser.avatar_url,
-      is_verified: currentUser.is_verified,
-    });
+    try {
+      headers['x-tashan-profile'] = encodeURIComponent(
+        JSON.stringify({
+          id: currentUser.id,
+          handle: String(currentUser.handle || '').slice(0, 40),
+          display_name: String(currentUser.display_name || '').slice(0, 80),
+          avatar_url: sanitizeHeaderAvatarUrl(currentUser.avatar_url),
+          is_verified: Boolean(currentUser.is_verified),
+        })
+      );
+    } catch {
+      // Ignore header serialization error; body profile & Supabase lookup handle profile resolution
+    }
   }
   return headers;
 }
@@ -471,7 +484,7 @@ export async function fetchWatchPartyLobby(params: {
   });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error || 'Could not load Watch Party rooms.');
+    throw new Error(err.error || `Could not load Watch Party rooms (${res.status}).`);
   }
   return (await res.json()) as WatchPartyLobbyResponse;
 }
@@ -503,7 +516,7 @@ export async function createWatchPartyRoomApi(params: {
             id: params.currentUser.id,
             handle: params.currentUser.handle,
             display_name: params.currentUser.display_name,
-            avatar_url: params.currentUser.avatar_url,
+            avatar_url: sanitizeHeaderAvatarUrl(params.currentUser.avatar_url),
             is_verified: params.currentUser.is_verified,
           }
         : undefined,
@@ -515,7 +528,7 @@ export async function createWatchPartyRoomApi(params: {
     error?: string;
   };
   if (!res.ok || !data.room) {
-    throw new Error(data.error || 'Could not create Watch Party room.');
+    throw new Error(data.error || `Could not create Watch Party room (${res.status}).`);
   }
   return {
     room: data.room,
@@ -579,7 +592,7 @@ export async function joinWatchPartyApi(params: {
             id: params.currentUser.id,
             handle: params.currentUser.handle,
             display_name: params.currentUser.display_name,
-            avatar_url: params.currentUser.avatar_url,
+            avatar_url: sanitizeHeaderAvatarUrl(params.currentUser.avatar_url),
             is_verified: params.currentUser.is_verified,
           }
         : undefined,
@@ -595,7 +608,7 @@ export async function joinWatchPartyApi(params: {
     return {
       ok: false,
       errorCode: data.errorCode,
-      error: data.error || 'Unable to join this Watch Party.',
+      error: data.error || `Unable to join this Watch Party (${res.status}).`,
     };
   }
   return {
@@ -618,7 +631,7 @@ export async function inviteFriendsToWatchPartyApi(params: {
   });
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
   if (!res.ok) {
-    return { ok: false, error: data.error || 'Could not send invites.' };
+    return { ok: false, error: data.error || `Could not send invites (${res.status}).` };
   }
   return { ok: true };
 }
