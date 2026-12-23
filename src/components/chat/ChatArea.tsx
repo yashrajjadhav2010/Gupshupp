@@ -1,12 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  BarChart3,
-  CalendarClock,
   ChevronDown,
   ChevronUp,
-  Clock,
-  EyeOff,
   Flame,
   Gamepad2,
   Hourglass,
@@ -15,18 +11,13 @@ import {
   LayoutGrid,
   Loader2,
   Megaphone,
-  Mic,
   MoreVertical,
-  Palette,
   PanelLeft,
   Phone,
   Pin,
-  Plus,
   Radio,
   Search,
-  Send,
   Settings,
-  Smile,
   Sparkles,
   Star,
   Timer,
@@ -90,9 +81,9 @@ import {
   ReactionEffects,
 } from './ReactionEffects';
 import { ReactionWheelOverlay } from './ReactionWheelOverlay';
+import { ChatComposer, ChatComposerHandle } from './ChatComposer';
 import { ScheduleMessageModal } from './ScheduleMessageModal';
 import { StreakDetailsModal } from './StreakDetailsModal';
-import { VoiceRecorder } from './VoiceRecorder';
 import { ReportModal, ReportTarget } from '../modals/ReportModal';
 import {
   getChatVerificationTier,
@@ -102,7 +93,6 @@ import {
   isOfficialUpdatesThread,
   VerificationBadge,
 } from '../common/VerificationBadge';
-import { AnimatedEmoji } from '../common/AnimatedEmoji';
 import { canUserPostInOfficialThread } from '../../lib/officialAlerts';
 
 interface ChatAreaProps {
@@ -188,7 +178,7 @@ export function ChatArea({
   } = useApp();
   const { startCall, activeCall } = useCall();
 
-  const [text, setText] = useState('');
+  const [scheduleInitialText, setScheduleInitialText] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
@@ -339,9 +329,7 @@ export function ChatArea({
   const prevChatIdRef = useRef<string | null>(null);
   const prevLastMessageIdRef = useRef<string | null>(null);
   const isPrependingRef = useRef<boolean>(false);
-  const typingTimeoutRef = useRef<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<ChatComposerHandle | null>(null);
 
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -416,14 +404,6 @@ export function ChatArea({
       return null;
     });
   }, [chat.id]);
-
-  // Auto-resize composer textarea cleanly
-  useEffect(() => {
-    const ta = composerTextareaRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.min(112, ta.scrollHeight)}px`;
-  }, [text]);
 
   // Jump straight to a starred/target message when opened from Settings → Starred Messages
   useEffect(() => {
@@ -672,24 +652,19 @@ export function ChatArea({
     prevReactionCountsRef.current = { chatId: chat.id, snapshot: nextSnapshot };
   }, [chat.id, messages, currentUser.id]);
 
-  const applyReactionWithFeedback = (msg: Message, emoji: string) => {
-    const alreadyReacted = (msg.reactions?.[emoji] || []).includes(currentUser.id);
-    toggleReaction(msg, emoji);
-    if (!alreadyReacted) {
-      triggerReactionBurst(emoji, msg.id, currentUser.id);
-    }
-  };
+  const applyReactionWithFeedback = useCallback(
+    (msg: Message, emoji: string) => {
+      if (!currentUser) return;
+      const alreadyReacted = (msg.reactions?.[emoji] || []).includes(currentUser.id);
+      toggleReaction(msg, emoji);
+      if (!alreadyReacted) {
+        triggerReactionBurst(emoji, msg.id, currentUser.id);
+      }
+    },
+    [currentUser?.id, toggleReaction]
+  );
 
-  const handleInputChange = (val: string) => {
-    setText(val);
-    sendTyping(chat.id, val.trim().length > 0);
-    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = window.setTimeout(() => {
-      sendTyping(chat.id, false);
-    }, 2500);
-  };
-
-  const stagePhotoFile = (file: File) => {
+  const stagePhotoFile = useCallback((file: File) => {
     setUploadError('');
     setEditingMsg(null);
     setStagedPhoto((prev) => {
@@ -699,21 +674,19 @@ export function ChatArea({
         previewUrl: URL.createObjectURL(file),
       };
     });
-    window.setTimeout(() => composerTextareaRef.current?.focus(), 40);
-  };
+    window.setTimeout(() => composerRef.current?.focus(), 40);
+  }, []);
 
-  const clearStagedPhoto = () => {
+  const clearStagedPhoto = useCallback(() => {
     setStagedPhoto((prev) => {
       if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
       return null;
     });
-  };
+  }, []);
 
-  const handleSendText = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const trimmed = text.trim();
-
-    if (stagedPhoto) {
+  const handleSendStagedPhotoWithCaption = useCallback(
+    async (trimmed: string) => {
+      if (!stagedPhoto) return;
       const photoToSend = stagedPhoto;
       setUploadingImage(true);
       setUploadError('');
@@ -731,7 +704,6 @@ export function ChatArea({
             }
           : null;
         clearStagedPhoto();
-        setText('');
         setReplyTo(null);
         await sendMessage({
           chatId: chat.id,
@@ -749,53 +721,196 @@ export function ChatArea({
       } finally {
         setUploadingImage(false);
       }
-      return;
-    }
+    },
+    [chat.id, clearStagedPhoto, currentUser.id, isViewOnceMode, replyTo, sendMessage, stagedPhoto, usersById]
+  );
 
-    if (!trimmed) return;
-
-    if (editingMsg) {
+  const handleSaveEditText = useCallback(
+    async (trimmed: string) => {
+      if (!editingMsg) return;
       await editMessage(editingMsg.id, chat.id, trimmed);
       setEditingMsg(null);
-      setText('');
-      return;
-    }
+    },
+    [chat.id, editMessage, editingMsg]
+  );
 
-    const replyPreview = replyTo
-      ? {
-          id: replyTo.id,
-          senderId: replyTo.sender_id,
-          senderName:
-            usersById[replyTo.sender_id]?.display_name ||
-            (replyTo.sender_id === currentUser.id ? 'You' : 'User'),
-          text: replyTo.text || replyTo.type,
-          type: replyTo.type,
-        }
-      : null;
+  const handleSendMessageText = useCallback(
+    async (trimmed: string) => {
+      const replyPreview = replyTo
+        ? {
+            id: replyTo.id,
+            senderId: replyTo.sender_id,
+            senderName:
+              usersById[replyTo.sender_id]?.display_name ||
+              (replyTo.sender_id === currentUser.id ? 'You' : 'User'),
+            text: replyTo.text || replyTo.type,
+            type: replyTo.type,
+          }
+        : null;
 
-    setText('');
-    setReplyTo(null);
-    sendTyping(chat.id, false);
+      setReplyTo(null);
+      await sendMessage({
+        chatId: chat.id,
+        text: trimmed,
+        type: 'text',
+        replyTo: replyPreview,
+        isHidden: isHiddenMode,
+        hiddenEmoji,
+        isViewOnce: isViewOnceMode,
+      });
+      setIsHiddenMode(false);
+      setIsViewOnceMode(false);
+    },
+    [chat.id, currentUser.id, hiddenEmoji, isHiddenMode, isViewOnceMode, replyTo, sendMessage, usersById]
+  );
 
-    await sendMessage({
-      chatId: chat.id,
-      text: trimmed,
-      type: 'text',
-      replyTo: replyPreview,
-      isHidden: isHiddenMode,
-      hiddenEmoji,
-      isViewOnce: isViewOnceMode,
-    });
-    setIsHiddenMode(false);
-    setIsViewOnceMode(false);
-  };
-
-  const handleJumpToMessage = (messageId: string) => {
+  const handleJumpToMessage = useCallback((messageId: string) => {
     setHighlightedMsgId(messageId);
     const el = document.getElementById(`msg-${messageId}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     window.setTimeout(() => setHighlightedMsgId(null), 1600);
-  };
+  }, []);
+
+  const handleReplyFromBubble = useCallback(
+    (m: Message) => {
+      if (!canPostInMainFeed) {
+        setThreadPostId(m.id);
+        return;
+      }
+      setEditingMsg(null);
+      setReplyTo(m);
+      window.setTimeout(() => composerRef.current?.focus(), 30);
+    },
+    [canPostInMainFeed]
+  );
+
+  const handleToggleStarFromBubble = useCallback(
+    (m: Message) => {
+      void toggleStarMessage(m);
+    },
+    [toggleStarMessage]
+  );
+
+  const handleOpenCommentsFromBubble = useCallback((m: Message) => {
+    setThreadPostId(m.id);
+  }, []);
+
+  const handleOpenMediaFromBubble = useCallback((m: Message) => {
+    setMediaLightboxMsg(m);
+  }, []);
+
+  const handleOpenReactionWheelFromBubble = useCallback((m: Message) => {
+    setReactionTarget(m);
+  }, []);
+
+  const handleQuickHeartFromBubble = useCallback(
+    (m: Message) => {
+      applyReactionWithFeedback(m, '❤️');
+    },
+    [applyReactionWithFeedback]
+  );
+
+  const handleOpenViewOnceFromBubble = useCallback(
+    (m: Message) => {
+      setEphemeralTarget(m);
+      if (m.sender_id !== currentUser.id) {
+        markViewOnceViewed(m);
+      }
+    },
+    [currentUser.id, markViewOnceViewed]
+  );
+
+  const handleVoteOfficialPollFromBubble = useCallback(
+    (m: Message, optIdx: number) => {
+      void voteOfficialAlertPoll(m, optIdx);
+    },
+    [voteOfficialAlertPoll]
+  );
+
+  const handleRespondEventFromBubble = useCallback(
+    (m: Message, status: any) => {
+      void respondToChatEvent(m, status);
+    },
+    [respondToChatEvent]
+  );
+
+  const handleOpenGameArenaFromBubble = useCallback((m: Message) => {
+    setActiveGameMsgId(m.id);
+  }, []);
+
+  const handleJoinOrPlayJamFromBubble = useCallback(
+    (track: YouTubeLookupResult) => {
+      if (
+        musicJam.hasActiveJam &&
+        musicJam.jamSession?.currentTrack?.videoId === track.videoId
+      ) {
+        void musicJam.joinJam();
+      } else {
+        void musicJam.playTrackNow(track);
+      }
+    },
+    [musicJam]
+  );
+
+  const handleQueueJamFromBubble = useCallback(
+    (track: YouTubeLookupResult) => {
+      void musicJam.enqueueTrack(track);
+    },
+    [musicJam]
+  );
+
+  const handlePlayJamPlaylistFromBubble = useCallback(
+    (tracks: YouTubeLookupResult[], name?: string) => {
+      void musicJam.playPlaylistNow(tracks, name);
+    },
+    [musicJam]
+  );
+
+  const handleQueueJamPlaylistFromBubble = useCallback(
+    (tracks: YouTubeLookupResult[], name?: string) => {
+      void musicJam.enqueuePlaylist(tracks, name);
+    },
+    [musicJam]
+  );
+
+  const handleSaveSharedJamPlaylistFromBubble = useCallback(
+    async (pl: JamPlaylistShareMeta) => {
+      await saveExternalJamPlaylist({
+        name: pl.name,
+        description: pl.description,
+        themeId: pl.themeId,
+        tracks: pl.tracks,
+      });
+    },
+    [saveExternalJamPlaylist]
+  );
+
+  const handleJoinWatchPartyFromBubble = useCallback(
+    async (code: string, hasPassword?: boolean) => {
+      if (hasPassword) {
+        openWatchJoinModal(code);
+        return;
+      }
+      const res = await joinWatchPartyRoom(code);
+      if (!res.ok) {
+        openWatchJoinModal(code);
+      }
+    },
+    [joinWatchPartyRoom, openWatchJoinModal]
+  );
+
+  const handleOpenActiveWatchPartyFromBubble = useCallback(() => {
+    onNavigateTab?.('watch');
+  }, [onNavigateTab]);
+
+  const handleAnswerChatAmaToBlinkFromBubble = useCallback((m: Message, q: ChatAmaQuestion) => {
+    const box = parseChatAmaBox(m.media_meta);
+    setAnswerChatAmaTarget({
+      message: m,
+      question: q,
+      prompt: box?.prompt || 'Ask me anything',
+    });
+  }, []);
 
   const groupedByDate = useMemo(() => {
     const out: { dateLabel: string; items: Message[] }[] = [];
@@ -809,6 +924,11 @@ export function ChatArea({
       }
     }
     return out;
+  }, [mainMessages]);
+
+  const recentAnimatedMessageIds = useMemo(() => {
+    const recentSlice = mainMessages.slice(-10);
+    return new Set(recentSlice.map((m) => m.id));
   }, [mainMessages]);
 
   const threadPost = threadPostId
@@ -845,7 +965,7 @@ export function ChatArea({
       )}
 
       {/* Chat Header */}
-      <header className="relative z-30 px-2 sm:px-5 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/90 backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
+      <header className="relative z-30 px-2 sm:px-5 pt-[max(0.55rem,env(safe-area-inset-top))] pb-2.5 sm:py-3 bg-[#08090f]/95 md:bg-[#08090f]/90 md:backdrop-blur-xl border-b border-white/10 ring-1 ring-inset ring-white/[0.04] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0">
           <button
             type="button"
@@ -1433,7 +1553,7 @@ export function ChatArea({
             groupedByDate.map((group) => (
               <div key={group.dateLabel} className="space-y-0.5 min-w-0">
                 <div className="sticky top-1.5 z-10 flex justify-center my-3 pointer-events-none">
-                  <span className="px-3 py-1 rounded-full bg-[#0d0f18]/85 backdrop-blur-xl border border-white/10 shadow-md text-[11px] font-semibold text-zinc-300">
+                  <span className="px-3 py-1 rounded-full bg-[#0d0f18]/95 md:bg-[#0d0f18]/85 md:backdrop-blur-xl border border-white/10 shadow-md text-[11px] font-semibold text-zinc-300">
                     {group.dateLabel}
                   </span>
                 </div>
@@ -1501,34 +1621,22 @@ export function ChatArea({
                       isStarred={isMessageStarred(msg.id)}
                       searchHighlight={inChatSearchOpen ? inChatQuery : ''}
                       isBroadcastChannel={isBroadcastMode}
+                      animateInlineEmojis={recentAnimatedMessageIds.has(msg.id)}
                       commentCount={(commentsByPostId[msg.id] || []).length}
-                      onReply={(m) => {
-                        if (!canPostInMainFeed) {
-                          setThreadPostId(m.id);
-                          return;
-                        }
-                        setEditingMsg(null);
-                        setReplyTo(m);
-                        window.setTimeout(() => composerTextareaRef.current?.focus(), 30);
-                      }}
-                      onToggleStar={(m) => void toggleStarMessage(m)}
-                      onOpenComments={(m) => setThreadPostId(m.id)}
-                      onOpenMedia={(m) => setMediaLightboxMsg(m)}
+                      onReply={handleReplyFromBubble}
+                      onToggleStar={handleToggleStarFromBubble}
+                      onOpenComments={handleOpenCommentsFromBubble}
+                      onOpenMedia={handleOpenMediaFromBubble}
                       onJumpToMessage={handleJumpToMessage}
-                      onOpenReactionWheel={(m) => setReactionTarget(m)}
-                      onQuickHeart={(m) => applyReactionWithFeedback(m, '❤️')}
-                      onToggleReaction={(m, emoji) => applyReactionWithFeedback(m, emoji)}
-                      onRevealHidden={(m) => revealHiddenMessage(m)}
-                      onOpenViewOnce={(m) => {
-                        setEphemeralTarget(m);
-                        if (m.sender_id !== currentUser.id) {
-                          markViewOnceViewed(m);
-                        }
-                      }}
-                      onVotePoll={(m, optId) => votePoll(m, optId)}
-                      onVoteOfficialPoll={(m, optIdx) => void voteOfficialAlertPoll(m, optIdx)}
-                      onRespondEvent={(m, status) => void respondToChatEvent(m, status)}
-                      onOpenGameArena={(m) => setActiveGameMsgId(m.id)}
+                      onOpenReactionWheel={handleOpenReactionWheelFromBubble}
+                      onQuickHeart={handleQuickHeartFromBubble}
+                      onToggleReaction={applyReactionWithFeedback}
+                      onRevealHidden={revealHiddenMessage}
+                      onOpenViewOnce={handleOpenViewOnceFromBubble}
+                      onVotePoll={votePoll}
+                      onVoteOfficialPoll={handleVoteOfficialPollFromBubble}
+                      onRespondEvent={handleRespondEventFromBubble}
+                      onOpenGameArena={handleOpenGameArenaFromBubble}
                       onOpenSpark={onOpenSpark}
                       onOpenBlink={onOpenBlink}
                       onOpenNote={onOpenNote}
@@ -1537,48 +1645,16 @@ export function ChatArea({
                       activeJamTrackVideoId={musicJam.jamSession?.currentTrack?.videoId}
                       isJamActive={musicJam.hasActiveJam}
                       isJamListening={musicJam.isListening}
-                      onJoinOrPlayJam={(track) => {
-                        if (
-                          musicJam.hasActiveJam &&
-                          musicJam.jamSession?.currentTrack?.videoId === track.videoId
-                        ) {
-                          void musicJam.joinJam();
-                        } else {
-                          void musicJam.playTrackNow(track);
-                        }
-                      }}
-                      onQueueJam={(track) => void musicJam.enqueueTrack(track)}
-                      onPlayJamPlaylist={(tracks, name) => void musicJam.playPlaylistNow(tracks, name)}
-                      onQueueJamPlaylist={(tracks, name) => void musicJam.enqueuePlaylist(tracks, name)}
-                      onSaveSharedJamPlaylist={async (pl) => {
-                        await saveExternalJamPlaylist({
-                          name: pl.name,
-                          description: pl.description,
-                          themeId: pl.themeId,
-                          tracks: pl.tracks,
-                        });
-                      }}
+                      onJoinOrPlayJam={handleJoinOrPlayJamFromBubble}
+                      onQueueJam={handleQueueJamFromBubble}
+                      onPlayJamPlaylist={handlePlayJamPlaylistFromBubble}
+                      onQueueJamPlaylist={handleQueueJamPlaylistFromBubble}
+                      onSaveSharedJamPlaylist={handleSaveSharedJamPlaylistFromBubble}
                       activeWatchPartyCode={activeWatchRoom?.code || null}
-                      onJoinWatchParty={async (code, hasPassword) => {
-                        if (hasPassword) {
-                          openWatchJoinModal(code);
-                          return;
-                        }
-                        const res = await joinWatchPartyRoom(code);
-                        if (!res.ok) {
-                          openWatchJoinModal(code);
-                        }
-                      }}
-                      onOpenActiveWatchParty={() => onNavigateTab?.('watch')}
-                      onSubmitChatAma={(m, qText) => submitChatAmaQuestion(m, qText)}
-                      onAnswerChatAmaToBlink={(m, q) => {
-                        const box = parseChatAmaBox(m.media_meta);
-                        setAnswerChatAmaTarget({
-                          message: m,
-                          question: q,
-                          prompt: box?.prompt || 'Ask me anything',
-                        });
-                      }}
+                      onJoinWatchParty={handleJoinWatchPartyFromBubble}
+                      onOpenActiveWatchParty={handleOpenActiveWatchPartyFromBubble}
+                      onSubmitChatAma={submitChatAmaQuestion}
+                      onAnswerChatAmaToBlink={handleAnswerChatAmaToBlinkFromBubble}
                       activeReactionPulse={bubblePulses[msg.id] || null}
                     />
                   );
@@ -1617,7 +1693,7 @@ export function ChatArea({
             type="button"
             onClick={scrollToLatest}
             aria-label="Scroll to latest messages"
-            className="absolute bottom-3 right-3 sm:right-5 z-20 min-h-[40px] px-3 rounded-full bg-[#141724]/92 hover:bg-[#1b1f30] backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl flex items-center gap-1.5 active:scale-95 transition-all"
+            className="absolute bottom-3 right-3 sm:right-5 z-20 min-h-[40px] px-3 rounded-full bg-[#141724]/95 md:bg-[#141724]/92 hover:bg-[#1b1f30] md:backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl flex items-center gap-1.5 active:scale-95 transition-transform"
           >
             {unseenBelowCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-fuchsia-600 text-white text-[10px] font-bold font-mono-num">
@@ -1637,7 +1713,7 @@ export function ChatArea({
           currentUserId={currentUser.id}
           currentUserAvatarUrl={currentUser.avatar_url}
           onClose={() => setShowDrawer(false)}
-          onSelectEmoji={(emoji) => setText((prev) => prev + emoji)}
+          onSelectEmoji={(emoji) => composerRef.current?.appendText(emoji)}
           onSelectGif={async (item, kind) => {
             await sendMessage({
               chatId: chat.id,
@@ -1683,463 +1759,76 @@ export function ChatArea({
         />
       </div>
 
-      {/* Composer Footer */}
-      <footer className="relative z-20 bg-[#08090f]/92 backdrop-blur-xl border-t border-white/10 px-2.5 sm:px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
-        {!canPostInMainFeed ? (
-          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl bg-[#111420] border border-white/[0.08]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                <Megaphone className="w-4 h-4 text-emerald-400" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
-                  {isOfficialUpdates ? 'Official Tashaan Updates' : 'Announcement Mode — Admins Only'}
-                </div>
-                <div className="text-[11px] text-zinc-400 truncate">
-                  {isOfficialUpdates
-                    ? `Official announcements from @${otherUser?.handle || 'tashaan'}. You can react or comment.`
-                    : 'React to updates, vote in polls, or tap Comment on any post.'}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (isOfficialUpdates && otherUser) {
-                  onViewProfile(otherUser.id);
-                } else {
-                  setShowChatDetails((s) => !s);
-                }
-              }}
-              className="min-h-[34px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-200 whitespace-nowrap shrink-0"
-            >
-              {isOfficialUpdates ? 'Official Profile' : 'Channel Info'}
-            </button>
-          </div>
-        ) : (
-          <>
-        {uploadError && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200">
-            <span className="truncate">{uploadError}</span>
-            <button
-              type="button"
-              onClick={() => setUploadError('')}
-              className="text-rose-300 hover:text-white shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-        {/* Staged Photo Preview Strip */}
-        {stagedPhoto && (
-          <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-[#151721] border border-white/10">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <img
-                src={stagedPhoto.previewUrl}
-                alt="Photo preview"
-                className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0"
-              />
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-white truncate">
-                  {stagedPhoto.file.name || 'Photo ready to send'}
-                </div>
-                <div className="text-[11px] text-zinc-400 truncate">
-                  Add an optional caption below or send now
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsViewOnceMode((s) => !s)}
-                aria-label="Toggle View Once"
-                className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold border flex items-center gap-1 transition-colors ${
-                  isViewOnceMode
-                    ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                    : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
-                }`}
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                <span>1×</span>
-              </button>
-              <button
-                type="button"
-                onClick={clearStagedPhoto}
-                aria-label="Remove photo"
-                className="min-w-[34px] min-h-[34px] rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Active Reply / Edit / Spoiler / View-Once Strip */}
-        {(replyTo || editingMsg || isHiddenMode || isViewOnceMode) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#151721] border border-white/10 text-xs">
-            <div className="flex items-stretch gap-2 min-w-0 flex-1 overflow-hidden">
-              <span
-                className={`w-[3px] rounded-full shrink-0 ${
-                  editingMsg ? 'bg-emerald-400' : 'bg-fuchsia-400'
-                }`}
-                aria-hidden="true"
-              />
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                {editingMsg ? (
-                  <span className="text-emerald-300 font-semibold truncate">
-                    Editing: {editingMsg.text}
-                  </span>
-                ) : replyTo ? (
-                  <span className="text-zinc-200 truncate">
-                    Replying to{' '}
-                    <span className="font-bold text-fuchsia-300">
-                      {usersById[replyTo.sender_id]?.display_name || 'User'}
-                    </span>
-                    <span className="text-zinc-400"> · {replyTo.text || replyTo.type}</span>
-                  </span>
-                ) : null}
-
-                {isHiddenMode && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-semibold">
-                    Spoiler {hiddenEmoji}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setHiddenEmoji((e) => (e === '👀' ? '🤫' : e === '🤫' ? '🔥' : '👀'))
-                      }
-                      className="underline ml-1"
-                    >
-                      change
-                    </button>
-                  </span>
-                )}
-
-                {isViewOnceMode && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 font-semibold">
-                    <EyeOff className="w-3 h-3" />
-                    View-Once Active
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setReplyTo(null);
-                setEditingMsg(null);
-                setIsHiddenMode(false);
-                setIsViewOnceMode(false);
-              }}
-              aria-label="Cancel reply or mode"
-              className="text-zinc-400 hover:text-white shrink-0 p-1"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Composer Tools Popover (focused non-duplicated composer tools) */}
-        {showToolsMenu && (
-          <div className="grid grid-cols-4 gap-1.5 sm:gap-2 p-2.5 rounded-2xl bg-[#11121A]/98 backdrop-blur-2xl border border-white/12 shadow-2xl">
-            <button
-              type="button"
-              disabled={uploadingImage}
-              onClick={() => {
-                setShowToolsMenu(false);
-                fileInputRef.current?.click();
-              }}
-              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap disabled:opacity-50"
-            >
-              <span className="w-8 h-8 rounded-xl bg-pink-500/15 border border-pink-400/25 flex items-center justify-center">
-                {uploadingImage ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-fuchsia-400" />
-                ) : (
-                  <ImagePlus className="w-4 h-4 text-pink-400" />
-                )}
-              </span>
-              <span>Photo</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowDoodleModal(true);
-              }}
-              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
-            >
-              <span className="w-8 h-8 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/25 flex items-center justify-center">
-                <Palette className="w-4 h-4 text-fuchsia-400" />
-              </span>
-              <span>Doodle</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowPollModal(true);
-              }}
-              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
-            >
-              <span className="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center">
-                <BarChart3 className="w-4 h-4 text-violet-400" />
-              </span>
-              <span>Poll</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowEventModal(true);
-              }}
-              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
-            >
-              <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center">
-                <CalendarClock className="w-4 h-4 text-amber-400" />
-              </span>
-              <span>Event</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowScheduleModal(true);
-              }}
-              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
-            >
-              <span className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center">
-                <Clock className="w-4 h-4 text-sky-400" />
-              </span>
-              <span>Schedule</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setIsHiddenMode((s) => !s);
-              }}
-              className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl active:scale-95 transition-all text-[11px] font-semibold whitespace-nowrap ${
-                isHiddenMode
-                  ? 'bg-amber-500/20 border border-amber-400/40 text-amber-200'
-                  : 'hover:bg-white/[0.06] text-zinc-200'
-              }`}
-            >
-              <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center">
-                <AnimatedEmoji emoji={hiddenEmoji} size="sm" />
-              </span>
-              <span>Spoiler</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setIsViewOnceMode((s) => !s);
-              }}
-              className={`min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl active:scale-95 transition-all text-[11px] font-semibold whitespace-nowrap ${
-                isViewOnceMode
-                  ? 'bg-rose-500/20 border border-rose-400/40 text-rose-200'
-                  : 'hover:bg-white/[0.06] text-zinc-200'
-              }`}
-            >
-              <span className="w-8 h-8 rounded-xl bg-rose-500/15 border border-rose-400/25 flex items-center justify-center">
-                <EyeOff className="w-4 h-4 text-rose-400" />
-              </span>
-              <span>View Once</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowToolsMenu(false);
-                setShowAmaBoxModal(true);
-              }}
-              className="min-h-[60px] flex flex-col items-center justify-center gap-1.5 px-2 py-2 rounded-xl hover:bg-white/[0.06] active:scale-95 transition-all text-[11px] font-semibold text-zinc-200 whitespace-nowrap"
-            >
-              <span className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-emerald-400" />
-              </span>
-              <span>Anon Q&amp;A</span>
-            </button>
-          </div>
-        )}
-
-        {recordingVoice ? (
-          <VoiceRecorder
-            onCancel={() => setRecordingVoice(false)}
-            onSendVoice={async (url, duration, waveform) => {
-              await sendMessage({
-                chatId: chat.id,
-                text: 'Voice note',
-                type: 'voice',
-                mediaUrl: url,
-                mediaMeta: { duration, waveform },
-              });
-              setRecordingVoice(false);
-            }}
-          />
-        ) : (
-          <form onSubmit={handleSendText} className="flex items-end gap-1.5 sm:gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) stagePhotoFile(f);
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
-
-            {text.length === 0 && !stagedPhoto ? (
-              <div key="idle-actions" className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowToolsMenu((s) => !s)}
-                  title="More Chat Tools"
-                  aria-label="More Chat Tools"
-                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl active:scale-95 transition-all shrink-0 ${
-                    showToolsMenu
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-[#151721] border border-white/[0.07] text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <Plus className={`w-4 h-4 transition-transform ${showToolsMenu ? 'rotate-45' : ''}`} />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (showDrawer && drawerTab === 'emoji') {
-                      setShowDrawer(false);
-                    } else {
-                      setDrawerTab('emoji');
-                      setShowDrawer(true);
-                    }
-                  }}
-                  title="Emoji, GIFs, Music & Games"
-                  aria-label="Emoji, GIFs, Music & Games"
-                  className={`min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl active:scale-95 transition-all shrink-0 ${
-                    showDrawer
-                      ? 'bg-fuchsia-600 text-white'
-                      : 'bg-[#151721] border border-white/[0.07] text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <Smile className="w-4 h-4" />
-                </button>
-              </div>
-            ) : null}
-
-            <div
-              key="composer-bar"
-              className={`flex-1 min-w-0 flex items-end bg-[#151721] border border-white/10 focus-within:border-violet-500/80 transition-all duration-200 ${
-                text.length > 0 || stagedPhoto ? 'rounded-2xl gap-1 pl-1.5 pr-3' : 'rounded-2xl pl-3.5 pr-1.5'
-              }`}
-            >
-              {text.length > 0 || stagedPhoto ? (
-                <div key="inline-actions" className="flex items-center gap-0.5 pb-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowToolsMenu((s) => !s)}
-                    title="More Chat Tools"
-                    aria-label="More Chat Tools"
-                    className={`w-8 h-8 flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
-                      showToolsMenu
-                        ? 'bg-violet-600 text-white'
-                        : 'text-zinc-300 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <Plus className={`w-4 h-4 transition-transform ${showToolsMenu ? 'rotate-45' : ''}`} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (showDrawer && drawerTab === 'emoji') {
-                        setShowDrawer(false);
-                      } else {
-                        setDrawerTab('emoji');
-                        setShowDrawer(true);
-                      }
-                    }}
-                    title="Emoji, GIFs, Music & Games"
-                    aria-label="Emoji, GIFs, Music & Games"
-                    className={`w-8 h-8 flex items-center justify-center rounded-xl active:scale-95 transition-all shrink-0 ${
-                      showDrawer
-                        ? 'bg-fuchsia-600 text-white'
-                        : 'text-zinc-300 hover:text-white hover:bg-white/10'
-                    }`}
-                  >
-                    <Smile className="w-4 h-4" />
-                  </button>
-                </div>
-              ) : null}
-
-              <textarea
-                ref={composerTextareaRef}
-                key="composer-input"
-                rows={1}
-                value={text}
-                onChange={(e) => handleInputChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    void handleSendText();
-                  }
-                }}
-                placeholder={
-                  stagedPhoto
-                    ? 'Add a caption...'
-                    : editingMsg
-                    ? 'Edit message...'
-                    : isHiddenMode
-                    ? 'Write a hidden spoiler message...'
-                    : 'Message...'
-                }
-                className="flex-1 min-w-0 bg-transparent py-2.5 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none resize-none max-h-28 overflow-y-auto leading-snug"
-              />
-
-              {text.length === 0 && !stagedPhoto && (
-                <button
-                  type="button"
-                  disabled={uploadingImage}
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Send photo"
-                  aria-label="Send photo"
-                  className="mb-1 w-8 h-8 flex items-center justify-center rounded-xl text-zinc-400 hover:text-pink-300 hover:bg-white/10 active:scale-95 transition-all shrink-0 disabled:opacity-50"
-                >
-                  <ImagePlus className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            {text.trim() || stagedPhoto ? (
-              <button
-                type="submit"
-                disabled={uploadingImage}
-                aria-label="Send message"
-                className="min-w-[44px] min-h-[42px] px-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:opacity-95 active:scale-95 transition-all flex items-center justify-center shrink-0 disabled:opacity-60"
-              >
-                {uploadingImage ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setRecordingVoice(true)}
-                title="Record Voice Note"
-                aria-label="Record Voice Note"
-                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-2xl bg-[#151721] border border-white/[0.07] text-zinc-300 hover:text-fuchsia-400 active:scale-95 transition-all shrink-0"
-              >
-                <Mic className="w-4 h-4" />
-              </button>
-            )}
-          </form>
-        )}
-          </>
-        )}
-      </footer>
+      {/* Composer Footer (isolated state so typing never re-renders chat history) */}
+      <ChatComposer
+        ref={composerRef}
+        chatId={chat.id}
+        canPostInMainFeed={canPostInMainFeed}
+        isOfficialUpdates={isOfficialUpdates}
+        otherUser={otherUser}
+        usersById={usersById}
+        replyTo={replyTo}
+        editingMsg={editingMsg}
+        stagedPhoto={stagedPhoto}
+        uploadingImage={uploadingImage}
+        uploadError={uploadError}
+        isHiddenMode={isHiddenMode}
+        hiddenEmoji={hiddenEmoji}
+        isViewOnceMode={isViewOnceMode}
+        showToolsMenu={showToolsMenu}
+        showDrawer={showDrawer}
+        drawerTab={drawerTab}
+        recordingVoice={recordingVoice}
+        onViewProfile={onViewProfile}
+        onToggleChatDetails={() => setShowChatDetails((s) => !s)}
+        onClearUploadError={() => setUploadError('')}
+        onToggleViewOnce={() => setIsViewOnceMode((s) => !s)}
+        onClearStagedPhoto={clearStagedPhoto}
+        onStagePhotoFile={stagePhotoFile}
+        onCancelReplyOrModes={() => {
+          setReplyTo(null);
+          setEditingMsg(null);
+          setIsHiddenMode(false);
+          setIsViewOnceMode(false);
+        }}
+        onCycleHiddenEmoji={() =>
+          setHiddenEmoji((e) => (e === '👀' ? '🤫' : e === '🤫' ? '🔥' : '👀'))
+        }
+        onToggleToolsMenu={() => setShowToolsMenu((s) => !s)}
+        onCloseToolsMenu={() => setShowToolsMenu(false)}
+        onToggleEmojiDrawer={() => {
+          if (showDrawer && drawerTab === 'emoji') {
+            setShowDrawer(false);
+          } else {
+            setDrawerTab('emoji');
+            setShowDrawer(true);
+          }
+        }}
+        onOpenDoodleModal={() => setShowDoodleModal(true)}
+        onOpenPollModal={() => setShowPollModal(true)}
+        onOpenEventModal={() => setShowEventModal(true)}
+        onOpenScheduleModal={() => {
+          setScheduleInitialText(composerRef.current?.getText() || '');
+          setShowScheduleModal(true);
+        }}
+        onToggleHiddenMode={() => setIsHiddenMode((s) => !s)}
+        onOpenAmaBoxModal={() => setShowAmaBoxModal(true)}
+        onSetRecordingVoice={setRecordingVoice}
+        onSendVoice={async (url, duration, waveform) => {
+          await sendMessage({
+            chatId: chat.id,
+            text: 'Voice note',
+            type: 'voice',
+            mediaUrl: url,
+            mediaMeta: { duration, waveform },
+          });
+          setRecordingVoice(false);
+        }}
+        onSendMessageText={handleSendMessageText}
+        onSendStagedPhotoWithCaption={handleSendStagedPhotoWithCaption}
+        onSaveEditText={handleSaveEditText}
+        onSendTyping={sendTyping}
+      />
 
       {/* Modals & Overlays */}
       <ChatMediaLightbox
@@ -2161,7 +1850,7 @@ export function ChatArea({
           }
           setEditingMsg(null);
           setReplyTo(m);
-          window.setTimeout(() => composerTextareaRef.current?.focus(), 30);
+          window.setTimeout(() => composerRef.current?.focus(), 30);
         }}
       />
       <ReactionEffects bursts={reactionBursts} />
@@ -2202,7 +1891,8 @@ export function ChatArea({
         onEdit={() => {
           if (reactionTarget) {
             setEditingMsg(reactionTarget);
-            setText(reactionTarget.text);
+            composerRef.current?.setText(reactionTarget.text);
+            window.setTimeout(() => composerRef.current?.focus(), 30);
           }
         }}
         onDelete={() => reactionTarget && deleteMessage(reactionTarget.id, chat.id)}
@@ -2292,7 +1982,7 @@ export function ChatArea({
       <ScheduleMessageModal
         isOpen={showScheduleModal}
         onClose={() => setShowScheduleModal(false)}
-        initialText={text}
+        initialText={scheduleInitialText}
         onSchedule={async (msgText, isoTime) => {
           const sent = await sendMessage({
             chatId: chat.id,
@@ -2303,7 +1993,7 @@ export function ChatArea({
           if (!sent) {
             throw new Error('Could not schedule message. Please try again.');
           }
-          setText('');
+          composerRef.current?.clearText();
           setReplyTo(null);
         }}
       />

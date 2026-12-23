@@ -1248,23 +1248,23 @@
   100% { transform: translate3d(var(--px, 0px), 18px, 0) scale(1); opacity: 0; }
 }
 
-.animate-emoji-heartbeat { animation: emojiHeartbeatLoop 1.45s ease-in-out infinite; will-change: transform; }
-.animate-emoji-laugh { animation: emojiLaughLoop 1.25s ease-in-out infinite; will-change: transform; }
-.animate-emoji-cry { animation: emojiCryLoop 1.5s ease-in-out infinite; will-change: transform; }
-.animate-emoji-flame { animation: emojiFlameLoop 1.15s ease-in-out infinite; will-change: transform; }
-.animate-emoji-kiss { animation: emojiKissLoop 1.7s ease-in-out infinite; will-change: transform; }
-.animate-emoji-bounce { animation: emojiBounceLoop 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite; will-change: transform; }
-.animate-emoji-wave { animation: emojiWaveLoop 1.65s ease-in-out infinite; will-change: transform; }
-.animate-emoji-shock { animation: emojiShockLoop 1.4s ease-in-out infinite; will-change: transform; }
-.animate-emoji-angry { animation: emojiAngryLoop 1.1s ease-in-out infinite; will-change: transform; }
-.animate-emoji-twinkle { animation: emojiTwinkleLoop 1.85s ease-in-out infinite; will-change: transform, opacity; }
-.animate-emoji-sleepy { animation: emojiSleepyLoop 2.4s ease-in-out infinite; will-change: transform; }
-.animate-emoji-spooky { animation: emojiSpookyLoop 1.7s ease-in-out infinite; will-change: transform; }
-.animate-emoji-peek { animation: emojiPeekLoop 2.1s ease-in-out infinite; will-change: transform; }
-.animate-emoji-pop { animation: emojiPopLoop 1.9s ease-in-out infinite; will-change: transform; }
+.animate-emoji-heartbeat { animation: emojiHeartbeatLoop 1.45s ease-in-out infinite; }
+.animate-emoji-laugh { animation: emojiLaughLoop 1.25s ease-in-out infinite; }
+.animate-emoji-cry { animation: emojiCryLoop 1.5s ease-in-out infinite; }
+.animate-emoji-flame { animation: emojiFlameLoop 1.15s ease-in-out infinite; }
+.animate-emoji-kiss { animation: emojiKissLoop 1.7s ease-in-out infinite; }
+.animate-emoji-bounce { animation: emojiBounceLoop 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.animate-emoji-wave { animation: emojiWaveLoop 1.65s ease-in-out infinite; }
+.animate-emoji-shock { animation: emojiShockLoop 1.4s ease-in-out infinite; }
+.animate-emoji-angry { animation: emojiAngryLoop 1.1s ease-in-out infinite; }
+.animate-emoji-twinkle { animation: emojiTwinkleLoop 1.85s ease-in-out infinite; }
+.animate-emoji-sleepy { animation: emojiSleepyLoop 2.4s ease-in-out infinite; }
+.animate-emoji-spooky { animation: emojiSpookyLoop 1.7s ease-in-out infinite; }
+.animate-emoji-peek { animation: emojiPeekLoop 2.1s ease-in-out infinite; }
+.animate-emoji-pop { animation: emojiPopLoop 1.9s ease-in-out infinite; }
 .animate-emoji-tap-burst { animation: emojiTapBurst 0.48s cubic-bezier(0.22, 1, 0.36, 1) 1; will-change: transform; }
-.animate-emoji-particle-rise { animation: emojiParticleRise 1.9s ease-out infinite; will-change: transform, opacity; }
-.animate-emoji-particle-drop { animation: emojiParticleDrop 1.7s ease-in infinite; will-change: transform, opacity; }
+.animate-emoji-particle-rise { animation: emojiParticleRise 1.9s ease-out infinite; }
+.animate-emoji-particle-drop { animation: emojiParticleDrop 1.7s ease-in infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-spin-slow,

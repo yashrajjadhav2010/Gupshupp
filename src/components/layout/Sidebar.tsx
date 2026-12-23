@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Edit,
@@ -102,11 +102,22 @@ export function Sidebar({
   const { activeRoom: activeWatchRoom, publicRooms: publicWatchRooms } = useWatchParty();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [vaultTriggered, setVaultTriggered] = useState(false);
   const [swipedChatId, setSwipedChatId] = useState<string | null>(null);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number>(0);
+  const vaultCheckTimerRef = useRef<number | null>(null);
+  const latestSearchRef = useRef('');
+
+  useEffect(() => {
+    return () => {
+      if (vaultCheckTimerRef.current !== null) {
+        window.clearTimeout(vaultCheckTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!headerMenuOpen) return;
@@ -133,11 +144,27 @@ export function Sidebar({
   );
   const unreadNotifs = notifications.filter((n) => !n.is_read).length;
 
-  const handleSearchChange = async (val: string) => {
+  const handleSearchChange = (val: string) => {
     setSearchQuery(val);
-    if (!currentUser) return;
-    const isCode = await verifyPinOrSecretCode(val, currentUser.vault_pin_hash);
-    setVaultTriggered(isCode);
+    latestSearchRef.current = val;
+    if (vaultCheckTimerRef.current !== null) {
+      window.clearTimeout(vaultCheckTimerRef.current);
+      vaultCheckTimerRef.current = null;
+    }
+
+    const trimmed = val.trim();
+    if (!currentUser || !currentUser.vault_pin_hash || trimmed.length < 2 || trimmed.length > 32) {
+      setVaultTriggered(false);
+      return;
+    }
+
+    const pinHash = currentUser.vault_pin_hash;
+    vaultCheckTimerRef.current = window.setTimeout(async () => {
+      const isCode = await verifyPinOrSecretCode(val, pinHash);
+      if (latestSearchRef.current === val) {
+        setVaultTriggered(isCode);
+      }
+    }, 90);
   };
 
   const lockedChatsCount = useMemo(() => {
@@ -155,7 +182,7 @@ export function Sidebar({
 
   const filteredChats = useMemo(() => {
     if (!currentUser) return [];
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
 
     return chats
       .filter((c) => {
@@ -194,7 +221,7 @@ export function Sidebar({
           new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
         );
       });
-  }, [chats, chatFilter, currentUser, searchQuery, usersById, vaultTriggered]);
+  }, [chats, chatFilter, currentUser, deferredSearchQuery, usersById, vaultTriggered]);
 
   if (sidebarCollapsed) return null;
 

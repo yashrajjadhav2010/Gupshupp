@@ -21,32 +21,50 @@ export function LiveThemeBackground({
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 
     let animId = 0;
+    let resizeTimerId = 0;
     let width = canvas.offsetWidth || 800;
     let height = canvas.offsetHeight || 600;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr =
+      compact || isCoarsePointer ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
 
     const applySize = () => {
       if (!canvas) return;
-      width = Math.max(1, canvas.offsetWidth || 800);
-      height = Math.max(1, canvas.offsetHeight || 600);
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+      const nextW = Math.max(1, canvas.offsetWidth || 800);
+      const nextH = Math.max(1, canvas.offsetHeight || 600);
+      const nextDpr =
+        compact || isCoarsePointer ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+      const targetCanvasW = Math.round(nextW * nextDpr);
+      const targetCanvasH = Math.round(nextH * nextDpr);
+      width = nextW;
+      height = nextH;
+      dpr = nextDpr;
+      if (canvas.width !== targetCanvasW || canvas.height !== targetCanvasH) {
+        canvas.width = targetCanvasW;
+        canvas.height = targetCanvasH;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    const scheduleApplySize = () => {
+      window.clearTimeout(resizeTimerId);
+      resizeTimerId = window.setTimeout(applySize, 140);
     };
 
     applySize();
 
     const resizeObserver =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => applySize())
+        ? new ResizeObserver(() => scheduleApplySize())
         : null;
     resizeObserver?.observe(canvas);
-    window.addEventListener('resize', applySize);
+    window.addEventListener('resize', scheduleApplySize);
 
-    const scale = compact ? 0.45 : 1;
+    const scale = compact ? 0.45 : isCoarsePointer ? 0.65 : 1;
     const count = (n: number) => Math.max(6, Math.round(n * scale));
 
     // Pre-generate deterministic-friendly particle pools
@@ -184,9 +202,25 @@ export function LiveThemeBackground({
     };
 
     let t = 0;
-    const render = () => {
+    let lastFrameTs = 0;
+    const minFrameMs = isCoarsePointer ? 42 : 0;
+
+    const render = (now = 0) => {
+      if (document.visibilityState === 'hidden') {
+        animId = 0;
+        return;
+      }
+
+      if (minFrameMs > 0 && lastFrameTs > 0 && now - lastFrameTs < minFrameMs) {
+        if (!prefersReducedMotion) {
+          animId = requestAnimationFrame(render);
+        }
+        return;
+      }
+      lastFrameTs = now;
+
       if (!prefersReducedMotion) {
-        t += 0.016;
+        t += isCoarsePointer ? 0.036 : 0.016;
       }
 
       if (liveType === 'matrix') {
@@ -890,15 +924,27 @@ export function LiveThemeBackground({
 
       if (!prefersReducedMotion) {
         animId = requestAnimationFrame(render);
+      } else {
+        animId = 0;
       }
     };
 
-    render();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !prefersReducedMotion && animId === 0) {
+        lastFrameTs = 0;
+        animId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    render(0);
 
     return () => {
       cancelAnimationFrame(animId);
+      window.clearTimeout(resizeTimerId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       resizeObserver?.disconnect();
-      window.removeEventListener('resize', applySize);
+      window.removeEventListener('resize', scheduleApplySize);
     };
   }, [compact, liveType]);
 

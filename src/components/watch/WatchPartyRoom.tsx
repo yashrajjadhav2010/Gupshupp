@@ -232,6 +232,180 @@ export function WatchPartyRoom() {
     return activeRoom.messages.filter((m) => m.isSystem || !blockedSet.has(m.senderId));
   }, [activeRoom, blockedSet]);
 
+  const renderedChatMessages = useMemo(() => {
+    if (!currentUser || !activeRoom) return null;
+    return visibleMessages.map((msg) => {
+      if (msg.isSystem) {
+        return (
+          <div key={msg.id} className="text-center py-1">
+            <span className="text-[11px] text-[#8E857B] font-medium">{msg.text}</span>
+          </div>
+        );
+      }
+
+      const isSelf = msg.senderId === currentUser.id;
+      const isMsgHost = msg.senderId === activeRoom.hostId;
+      const reactionEntries = Object.entries(msg.reactions || {}).filter(
+        ([, uids]) => uids.length > 0
+      );
+
+      return (
+        <div
+          key={msg.id}
+          className="group rounded-2xl bg-[#130f16] hover:bg-[#18131d] border border-white/[0.06] p-2.5 space-y-1.5 transition-colors"
+        >
+          {msg.replyTo && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-[#09070b] border border-white/[0.08] text-[11px] text-[#A89F94] truncate">
+              <span className="font-semibold text-[#F5D061]">
+                {msg.replyTo.senderName}:
+              </span>{' '}
+              {msg.replyTo.text}
+            </div>
+          )}
+
+          <div className="flex items-start gap-2.5">
+            <img
+              src={msg.senderAvatar || getUserAvatarFallback(msg.senderHandle)}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5 border border-white/10"
+            />
+
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-semibold text-[#F7F3EA] truncate">
+                    {msg.senderName}
+                  </span>
+                  {msg.senderVerified && (
+                    <VerificationBadge tier="verified" size="xs" />
+                  )}
+                  {isMsgHost && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F5D061] shrink-0">
+                      Host
+                    </span>
+                  )}
+                  <span className="text-[10px] text-[#7D756B] font-mono-num shrink-0">
+                    {new Date(msg.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-0.5 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReactPickerMsgId((curr) => (curr === msg.id ? null : msg.id))
+                    }
+                    title="React to message"
+                    className="p-1.5 rounded-lg text-[#A89F94] hover:text-[#F7F3EA] hover:bg-white/10"
+                  >
+                    <SmilePlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyTo(msg);
+                      window.setTimeout(() => chatInputRef.current?.focus(), 0);
+                    }}
+                    title="Reply"
+                    className="p-1.5 rounded-lg text-[#A89F94] hover:text-[#F7F3EA] hover:bg-white/10"
+                  >
+                    <Reply className="w-3.5 h-3.5" />
+                  </button>
+                  {!isSelf && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportTarget({
+                            targetType: 'message',
+                            targetId: msg.id,
+                            reportedUserId: msg.senderId,
+                            reportedHandle: msg.senderHandle,
+                            reportedName: msg.senderName,
+                            contentPreview: msg.text,
+                          })
+                        }
+                        title="Report message"
+                        className="p-1.5 rounded-lg text-[#A89F94] hover:text-rose-400 hover:bg-rose-500/10"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void toggleBlockUser(msg.senderId)}
+                        title={`Block @${msg.senderHandle}`}
+                        className="p-1.5 rounded-lg text-[#A89F94] hover:text-rose-400 hover:bg-rose-500/10"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-xs text-[#E3DDD4] leading-relaxed break-words mt-0.5">
+                {renderFormattedChatText(msg.text, participantHandles)}
+              </p>
+
+              {reactionEntries.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1.5">
+                  {reactionEntries.map(([emoji, uids]) => {
+                    const reacted = uids.includes(currentUser.id);
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => toggleChatReaction(msg.id, emoji)}
+                        className={`px-2 py-0.5 rounded-lg text-[11px] inline-flex items-center gap-1 border transition-colors ${
+                          reacted
+                            ? 'bg-[#D4AF37]/20 border-[#D4AF37]/50 text-[#F7F3EA]'
+                            : 'bg-[#09070b] border-white/10 text-[#C7BEB2] hover:bg-white/10'
+                        }`}
+                      >
+                        <AnimatedEmoji emoji={emoji} size="xs" animate="hover" />
+                        <span className="font-mono-num text-[10px]">{uids.length}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {reactPickerMsgId === msg.id && (
+                <div className="flex items-center gap-1 pt-1.5">
+                  {WATCH_PARTY_CHAT_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        toggleChatReaction(msg.id, emoji);
+                        setReactPickerMsgId(null);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[#09070b] hover:bg-[#D4AF37]/20 border border-white/10 text-sm"
+                    >
+                      <AnimatedEmoji emoji={emoji} size="sm" animate="hover" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    });
+  }, [
+    activeRoom,
+    currentUser,
+    participantHandles,
+    reactPickerMsgId,
+    toggleBlockUser,
+    toggleChatReaction,
+    visibleMessages,
+  ]);
+
   const mentionSuggestions = useMemo(() => {
     if (mentionQuery === null || !activeRoom) return [];
     const q = mentionQuery.toLowerCase();
@@ -1661,168 +1835,7 @@ export function WatchPartyRoom() {
                 onScroll={handleChatScroll}
                 className="relative flex-1 overflow-y-auto px-3 py-3 space-y-2.5"
               >
-                {visibleMessages.map((msg) => {
-                  if (msg.isSystem) {
-                    return (
-                      <div key={msg.id} className="text-center py-1">
-                        <span className="text-[11px] text-[#8E857B] font-medium">{msg.text}</span>
-                      </div>
-                    );
-                  }
-
-                  const isSelf = msg.senderId === currentUser.id;
-                  const isMsgHost = msg.senderId === activeRoom.hostId;
-                  const reactionEntries = Object.entries(msg.reactions || {}).filter(
-                    ([, uids]) => uids.length > 0
-                  );
-
-                  return (
-                    <div
-                      key={msg.id}
-                      className="group rounded-2xl bg-[#130f16] hover:bg-[#18131d] border border-white/[0.06] p-2.5 space-y-1.5 transition-colors"
-                    >
-                      {msg.replyTo && (
-                        <div className="px-2.5 py-1.5 rounded-lg bg-[#09070b] border border-white/[0.08] text-[11px] text-[#A89F94] truncate">
-                          <span className="font-semibold text-[#F5D061]">
-                            {msg.replyTo.senderName}:
-                          </span>{' '}
-                          {msg.replyTo.text}
-                        </div>
-                      )}
-
-                      <div className="flex items-start gap-2.5">
-                        <img
-                          src={msg.senderAvatar || getUserAvatarFallback(msg.senderHandle)}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5 border border-white/10"
-                        />
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-xs font-semibold text-[#F7F3EA] truncate">
-                                {msg.senderName}
-                              </span>
-                              {msg.senderVerified && (
-                                <VerificationBadge tier="verified" size="xs" />
-                              )}
-                              {isMsgHost && (
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#F5D061] shrink-0">
-                                  Host
-                                </span>
-                              )}
-                              <span className="text-[10px] text-[#7D756B] font-mono-num shrink-0">
-                                {new Date(msg.createdAt).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-0.5 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setReactPickerMsgId((curr) => (curr === msg.id ? null : msg.id))
-                                }
-                                title="React to message"
-                                className="p-1.5 rounded-lg text-[#A89F94] hover:text-[#F7F3EA] hover:bg-white/10"
-                              >
-                                <SmilePlus className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReplyTo(msg);
-                                  window.setTimeout(() => chatInputRef.current?.focus(), 0);
-                                }}
-                                title="Reply"
-                                className="p-1.5 rounded-lg text-[#A89F94] hover:text-[#F7F3EA] hover:bg-white/10"
-                              >
-                                <Reply className="w-3.5 h-3.5" />
-                              </button>
-                              {!isSelf && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setReportTarget({
-                                        targetType: 'message',
-                                        targetId: msg.id,
-                                        reportedUserId: msg.senderId,
-                                        reportedHandle: msg.senderHandle,
-                                        reportedName: msg.senderName,
-                                        contentPreview: msg.text,
-                                      })
-                                    }
-                                    title="Report message"
-                                    className="p-1.5 rounded-lg text-[#A89F94] hover:text-rose-400 hover:bg-rose-500/10"
-                                  >
-                                    <Flag className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void toggleBlockUser(msg.senderId)}
-                                    title={`Block @${msg.senderHandle}`}
-                                    className="p-1.5 rounded-lg text-[#A89F94] hover:text-rose-400 hover:bg-rose-500/10"
-                                  >
-                                    <Ban className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          <p className="text-xs text-[#E3DDD4] leading-relaxed break-words mt-0.5">
-                            {renderFormattedChatText(msg.text, participantHandles)}
-                          </p>
-
-                          {reactionEntries.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-1.5">
-                              {reactionEntries.map(([emoji, uids]) => {
-                                const reacted = uids.includes(currentUser.id);
-                                return (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    onClick={() => toggleChatReaction(msg.id, emoji)}
-                                    className={`px-2 py-0.5 rounded-lg text-[11px] inline-flex items-center gap-1 border transition-colors ${
-                                      reacted
-                                        ? 'bg-[#D4AF37]/20 border-[#D4AF37]/50 text-[#F7F3EA]'
-                                        : 'bg-[#09070b] border-white/10 text-[#C7BEB2] hover:bg-white/10'
-                                    }`}
-                                  >
-                                    <AnimatedEmoji emoji={emoji} size="xs" />
-                                    <span className="font-mono-num text-[10px]">{uids.length}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {reactPickerMsgId === msg.id && (
-                            <div className="flex items-center gap-1 pt-1.5">
-                              {WATCH_PARTY_CHAT_REACTIONS.map((emoji) => (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  onClick={() => {
-                                    toggleChatReaction(msg.id, emoji);
-                                    setReactPickerMsgId(null);
-                                  }}
-                                  className="px-2 py-1 rounded-lg bg-[#09070b] hover:bg-[#D4AF37]/20 border border-white/10 text-sm"
-                                >
-                                  <AnimatedEmoji emoji={emoji} size="sm" />
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                {renderedChatMessages}
 
                 {showJumpLatest && (
                   <button
@@ -1894,7 +1907,7 @@ export function WatchPartyRoom() {
                     onChange={(e) => handleChatInputChange(e.target.value)}
                     maxLength={600}
                     placeholder="Whisper in the hall or @mention..."
-                    className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#151118] border border-white/[0.1] focus:border-[#D4AF37]/65 text-xs text-[#F7F3EA] placeholder:text-[#7D756B] focus:outline-none"
+                    className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#151118] border border-white/[0.1] focus:border-[#D4AF37]/65 text-base sm:text-xs text-[#F7F3EA] placeholder:text-[#7D756B] focus:outline-none"
                   />
                   <button
                     type="submit"

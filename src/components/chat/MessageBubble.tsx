@@ -125,9 +125,10 @@ interface MessageBubbleProps {
   onSubmitChatAma?: (msg: Message, text: string) => Promise<boolean>;
   onAnswerChatAmaToBlink?: (msg: Message, q: ChatAmaQuestion) => void;
   activeReactionPulse?: { kind: ReactionEffectKind; key: number } | null;
+  animateInlineEmojis?: boolean;
 }
 
-function renderTextWithAnimatedEmojis(text: string) {
+function renderTextWithAnimatedEmojis(text: string, animateInline = true) {
   const pieces = splitTextWithEmojis(text);
   return pieces.map((piece, idx) =>
     piece.type === 'emoji' ? (
@@ -135,7 +136,7 @@ function renderTextWithAnimatedEmojis(text: string) {
         key={idx}
         emoji={piece.value}
         size="inline"
-        animate="always"
+        animate={animateInline ? 'always' : 'hover'}
         interactive
         delayMs={(idx % 4) * 180}
         className="mx-[0.5px]"
@@ -146,9 +147,17 @@ function renderTextWithAnimatedEmojis(text: string) {
   );
 }
 
-function HighlightedChunk({ text, query }: { text: string; query?: string }) {
+function HighlightedChunk({
+  text,
+  query,
+  animateInline = true,
+}: {
+  text: string;
+  query?: string;
+  animateInline?: boolean;
+}) {
   const q = (query || '').trim();
-  if (!q) return <>{renderTextWithAnimatedEmojis(text)}</>;
+  if (!q) return <>{renderTextWithAnimatedEmojis(text, animateInline)}</>;
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
   return (
@@ -159,10 +168,10 @@ function HighlightedChunk({ text, query }: { text: string; query?: string }) {
             key={idx}
             className="rounded px-0.5 bg-amber-400/35 text-amber-100 font-semibold"
           >
-            {renderTextWithAnimatedEmojis(part)}
+            {renderTextWithAnimatedEmojis(part, animateInline)}
           </mark>
         ) : (
-          <React.Fragment key={idx}>{renderTextWithAnimatedEmojis(part)}</React.Fragment>
+          <React.Fragment key={idx}>{renderTextWithAnimatedEmojis(part, animateInline)}</React.Fragment>
         )
       )}
     </>
@@ -189,7 +198,15 @@ function getInternalInviteCodeFromUrl(href: string): string | null {
   }
 }
 
-function HighlightedMessageText({ text, query }: { text: string; query?: string }) {
+function HighlightedMessageText({
+  text,
+  query,
+  animateInline = true,
+}: {
+  text: string;
+  query?: string;
+  animateInline?: boolean;
+}) {
   const segments = splitTextWithUrls(text);
   if (segments.length === 0) return <>{text}</>;
 
@@ -211,7 +228,7 @@ function HighlightedMessageText({ text, query }: { text: string; query?: string 
                 }}
                 className="underline decoration-white/60 hover:decoration-white text-left break-all font-medium"
               >
-                <HighlightedChunk text={seg.value} query={query} />
+                <HighlightedChunk text={seg.value} query={query} animateInline={animateInline} />
               </button>
             );
           }
@@ -225,12 +242,12 @@ function HighlightedMessageText({ text, query }: { text: string; query?: string 
               onClick={(e) => e.stopPropagation()}
               className="underline decoration-white/50 hover:decoration-white break-all"
             >
-              <HighlightedChunk text={seg.value} query={query} />
+              <HighlightedChunk text={seg.value} query={query} animateInline={animateInline} />
             </a>
           );
         }
 
-        return <HighlightedChunk key={idx} text={seg.value} query={query} />;
+        return <HighlightedChunk key={idx} text={seg.value} query={query} animateInline={animateInline} />;
       })}
     </>
   );
@@ -402,7 +419,7 @@ function VoiceBubble({
   );
 }
 
-export function MessageBubble({
+export const MessageBubble = React.memo(function MessageBubble({
   message,
   isMine,
   isGroup,
@@ -451,6 +468,7 @@ export function MessageBubble({
   onSubmitChatAma,
   onAnswerChatAmaToBlink,
   activeReactionPulse = null,
+  animateInlineEmojis = true,
 }: MessageBubbleProps) {
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
@@ -904,7 +922,7 @@ export function MessageBubble({
                 onClick={() => onRevealHidden(message)}
                 className="flex items-center gap-2 py-1 text-xs font-bold"
               >
-                <AnimatedEmoji emoji={message.hidden_emoji || '👀'} size="md" />
+                <AnimatedEmoji emoji={message.hidden_emoji || '👀'} size="md" animate="hover" />
                 <span>Tap to reveal hidden message</span>
               </button>
             ) : message.type === 'poll' ? (
@@ -1236,7 +1254,11 @@ export function MessageBubble({
                       </div>
                     ) : (
                       <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                        <HighlightedMessageText text={message.text} query={searchHighlight} />
+                        <HighlightedMessageText
+                          text={message.text}
+                          query={searchHighlight}
+                          animateInline={animateInlineEmojis}
+                        />
                       </p>
                     )}
                   </div>
@@ -1516,7 +1538,11 @@ export function MessageBubble({
             ) : (
               <div className="min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                 <span>
-                  <HighlightedMessageText text={message.text} query={searchHighlight} />
+                  <HighlightedMessageText
+                    text={message.text}
+                    query={searchHighlight}
+                    animateInline={animateInlineEmojis}
+                  />
                 </span>
                 {message.is_edited && (
                   <span className="ml-1.5 text-[10px] opacity-60">(edited)</span>
@@ -1609,10 +1635,10 @@ export function MessageBubble({
                   key={emoji}
                   type="button"
                   onClick={() => onToggleReaction(message, emoji)}
-                  className={`px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border backdrop-blur-md active:scale-90 hover:scale-105 transition-all duration-150 ${
+                  className={`px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border md:backdrop-blur-md active:scale-90 hover:scale-105 transition-transform duration-150 ${
                     reacted
-                      ? 'bg-violet-600/35 border-fuchsia-400/55 text-white shadow-[0_2px_10px_rgba(192,38,211,0.28)]'
-                      : 'bg-[#151721]/90 border-white/10 text-zinc-300 hover:bg-white/10'
+                      ? 'bg-violet-700/80 md:bg-violet-600/35 border-fuchsia-400/55 text-white shadow-[0_2px_10px_rgba(192,38,211,0.28)]'
+                      : 'bg-[#151721]/95 md:bg-[#151721]/90 border-white/10 text-zinc-300 hover:bg-white/10'
                   }`}
                 >
                   {isAvatarReact ? (
@@ -1645,7 +1671,7 @@ export function MessageBubble({
                           );
                         })}
                       </span>
-                      <AnimatedEmoji emoji={avatarMood?.emoji || '😎'} size="xs" />
+                      <AnimatedEmoji emoji={avatarMood?.emoji || '😎'} size="xs" animate="hover" />
                       {userIds.length > 1 && (
                         <span className="font-mono-num text-[10px]">{userIds.length}</span>
                       )}
@@ -1659,7 +1685,7 @@ export function MessageBubble({
                     </>
                   ) : (
                     <>
-                      <AnimatedEmoji emoji={emoji} size="sm" />
+                      <AnimatedEmoji emoji={emoji} size="sm" animate="hover" />
                       <span className="font-mono-num text-[10px]">{userIds.length}</span>
                     </>
                   )}
@@ -1709,7 +1735,7 @@ export function MessageBubble({
             <div
               className={`flex items-center gap-1 mt-0.5 text-[10px] font-mono-num ${
                 needsFooterPill
-                  ? 'px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/[0.08] text-zinc-200/95 shadow-sm'
+                  ? 'px-2 py-0.5 rounded-full bg-black/70 md:bg-black/45 md:backdrop-blur-md border border-white/[0.08] text-zinc-200/95 shadow-sm'
                   : 'px-1 text-zinc-400/90'
               }`}
             >
@@ -1770,4 +1796,4 @@ export function MessageBubble({
       </div>
     </div>
   );
-}
+});
