@@ -302,6 +302,14 @@ function injectShareMetaIntoHtml(
       `<meta property="og:image" content="${safeImage}" />`
     )
     .replace(
+      /<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:image:secure_url" content="${safeImage}" />`
+    )
+    .replace(
+      /<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:image:alt" content="${safeTitle}" />`
+    )
+    .replace(
       /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
       `<meta name="twitter:title" content="${safeTitle}" />`
     )
@@ -312,15 +320,53 @@ function injectShareMetaIntoHtml(
     .replace(
       /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
       `<meta name="twitter:image" content="${safeImage}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:image:alt" content="${safeTitle}" />`
     );
 
-  const extraHead = [
-    `<link rel="canonical" href="${safeUrl}" />`,
-    `<meta property="og:url" content="${safeUrl}" />`,
-    `<script type="application/ld+json">${safeJsonLd(meta.jsonLd)}</script>`,
-  ].join('\n    ');
+  const extraHead: string[] = [];
 
-  return out.replace('</head>', `    ${extraHead}\n  </head>`);
+  if (/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i.test(out)) {
+    out = out.replace(
+      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+      `<link rel="canonical" href="${safeUrl}" />`
+    );
+  } else {
+    extraHead.push(`<link rel="canonical" href="${safeUrl}" />`);
+  }
+
+  if (/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i.test(out)) {
+    out = out.replace(
+      /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:url" content="${safeUrl}" />`
+    );
+  } else {
+    extraHead.push(`<meta property="og:url" content="${safeUrl}" />`);
+  }
+
+  if (/<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i.test(out)) {
+    out = out.replace(
+      /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:url" content="${safeUrl}" />`
+    );
+  } else {
+    extraHead.push(`<meta name="twitter:url" content="${safeUrl}" />`);
+  }
+
+  if (/<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i.test(out)) {
+    out = out.replace(
+      /<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i,
+      `<script type="application/ld+json">${safeJsonLd(meta.jsonLd)}</script>`
+    );
+  } else {
+    extraHead.push(`<script type="application/ld+json">${safeJsonLd(meta.jsonLd)}</script>`);
+  }
+
+  return extraHead.length > 0
+    ? out.replace('</head>', `    ${extraHead.join('\n    ')}\n  </head>`)
+    : out;
 }
 
 export function attachPublicShareRoutes(app: Express): void {

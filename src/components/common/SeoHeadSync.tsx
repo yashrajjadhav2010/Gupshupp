@@ -3,29 +3,31 @@ import { useApp } from '../../contexts/AppContext';
 import { parsePublicShareRoute } from '../../lib/publicLinks';
 import { AppTab } from '../../types';
 
+const CANONICAL_ORIGIN = 'https://tashaan.vercel.app';
+
 const TAB_META: Record<AppTab, { title: string; description: string }> = {
   chats: {
-    title: 'Tashaan — Real-Time Chat, Blinks & Social Messenger',
+    title: 'Tashaan – Real-Time Chat & Social Messenger | Your Circle. Your World.',
     description:
-      'Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms.',
+      'Tashaan is a real-time chat and social messenger with disappearing messages, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams, and voice notes.',
   },
   sparks: {
-    title: 'Sparks Feed — Tashaan Social Messenger',
+    title: 'Sparks Feed – Tashaan Social Messenger',
     description:
       'Explore Sparks on Tashaan — share photos, multi-post threads, interactive polls, and reactions in real time.',
   },
   watch: {
-    title: 'Watch Party — Watch YouTube Together on Tashaan',
+    title: 'Watch Party – Watch YouTube Together on Tashaan',
     description:
-      'Host or join synchronized TASHAN Watch Parties to watch YouTube videos together with live chat and real-time reactions.',
+      'Host or join synchronized Tashaan Watch Parties to watch YouTube videos together with live chat and real-time reactions.',
   },
   explore: {
-    title: 'Explore People & Channels — Tashaan',
+    title: 'Explore People & Channels – Tashaan',
     description:
       'Discover trending creators, broadcast channels, hashtags, and friends on Tashaan.',
   },
   profile: {
-    title: 'Profile & Vault — Tashaan',
+    title: 'Profile & Vault – Tashaan',
     description:
       'Manage your Tashaan profile, 24h Notes, Blinks, Sparks, and Secret Chat Vault.',
   },
@@ -74,12 +76,13 @@ export function SeoHeadSync() {
     const prefix = unreadCount > 0 ? `(${unreadCount > 99 ? '99+' : unreadCount}) ` : '';
     const pageTitle =
       activeTab === 'chats' && activeChatTitle
-        ? `${prefix}${activeChatTitle} — Tashaan`
+        ? `${prefix}${activeChatTitle} – Tashaan`
         : `${prefix}${baseMeta.title}`;
 
     document.title = pageTitle;
 
-    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+    const normalizedPath = window.location.pathname === '/' ? '/' : window.location.pathname.replace(/\/+$/, '');
+    const canonicalUrl = `${CANONICAL_ORIGIN}${normalizedPath}`;
     let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonicalLink) {
       canonicalLink = document.createElement('link');
@@ -92,6 +95,7 @@ export function SeoHeadSync() {
     upsertMeta('property', 'og:url', canonicalUrl);
     upsertMeta('property', 'og:title', baseMeta.title);
     upsertMeta('property', 'og:description', baseMeta.description);
+    upsertMeta('name', 'twitter:url', canonicalUrl);
     upsertMeta('name', 'twitter:title', baseMeta.title);
     upsertMeta('name', 'twitter:description', baseMeta.description);
   }, [activeTab, chats, activeChatId, currentUser, usersById]);

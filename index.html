@@ -3,18 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Primary SEO Meta Tags -->
-    <title>Tashaan — Real-Time Chat, Blinks & Social Messenger</title>
-    <meta name="title" content="Tashaan — Real-Time Chat, Blinks & Social Messenger" />
+    <title>Tashaan – Real-Time Chat &amp; Social Messenger | Your Circle. Your World.</title>
     <meta
       name="description"
-      content="Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms."
-    />
-    <meta
-      name="keywords"
-      content="Tashaan, Tashan, Tashaan app, Tashaan chat, Tashaan messenger, Tashaan web, real-time chat app, social messenger, group chat, disappearing messages, 24h blinks, sparks feed, music jam chat, voice notes, anonymous Q&A, secret chat vault, Gen-Z messenger"
+      content="Tashaan is a real-time chat and social messenger with disappearing messages, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams, and voice notes."
     />
     <meta name="application-name" content="Tashaan" />
     <meta name="author" content="Yashraj Jadhav" />
@@ -25,30 +20,36 @@
     <meta name="google-site-verification" content="l8fU1T7sX17XmqYsAmaaovyefnLoqz9TRaa9b2tU7b0" />
     <meta name="rating" content="general" />
 
-    <!-- OpenGraph Social Share Card -->
+    <!-- Canonical URL -->
+    <link rel="canonical" href="https://tashaan.vercel.app/" />
+
+    <!-- Open Graph Social Share Card -->
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://tashaan.vercel.app/" />
     <meta property="og:site_name" content="Tashaan" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content="Tashaan — Real-Time Chat, Blinks & Social Messenger" />
+    <meta property="og:title" content="Tashaan – Real-Time Chat &amp; Social Messenger | Your Circle. Your World." />
     <meta
       property="og:description"
-      content="Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms."
+      content="Tashaan is a real-time chat and social messenger with disappearing messages, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams, and voice notes."
     />
-    <meta property="og:image" content="/og-share.png" />
+    <meta property="og:image" content="https://tashaan.vercel.app/og-share.png" />
+    <meta property="og:image:secure_url" content="https://tashaan.vercel.app/og-share.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Tashaan — Real-Time Chat, Blinks, Sparks & Synced Music Jams" />
+    <meta property="og:image:alt" content="Tashaan – Real-Time Chat &amp; Social Messenger | Your Circle. Your World." />
 
     <!-- Twitter / X Social Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Tashaan — Real-Time Chat, Blinks & Social Messenger" />
+    <meta name="twitter:url" content="https://tashaan.vercel.app/" />
+    <meta name="twitter:title" content="Tashaan – Real-Time Chat &amp; Social Messenger | Your Circle. Your World." />
     <meta
       name="twitter:description"
-      content="Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, and private group rooms."
+      content="Tashaan is a real-time chat and social messenger with disappearing messages, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams, and voice notes."
     />
-    <meta name="twitter:image" content="/og-share.png" />
-    <meta name="twitter:image:alt" content="Tashaan — Real-Time Chat, Blinks, Sparks & Synced Music Jams" />
+    <meta name="twitter:image" content="https://tashaan.vercel.app/og-share.png" />
+    <meta name="twitter:image:alt" content="Tashaan – Real-Time Chat &amp; Social Messenger | Your Circle. Your World." />
 
     <!-- PWA & Browser Icons -->
     <meta name="theme-color" content="#05030A" />
@@ -68,68 +69,79 @@
         "@context": "https://schema.org",
         "@graph": [
           {
-            "@type": "WebSite",
+            "@type": "Person",
+            "@id": "https://tashaan.vercel.app/#founder",
+            "name": "Yashraj Jadhav"
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://tashaan.vercel.app/#organization",
             "name": "Tashaan",
-            "alternateName": ["Tashan", "Tashaan Messenger", "Tashaan Web"],
-            "description": "Real-time social messenger, 24h Blinks with music, Sparks feed, and expressive group chat rooms."
+            "url": "https://tashaan.vercel.app/",
+            "slogan": "Your Circle. Your World.",
+            "description": "Tashaan is an independent social messaging platform built for real-time chat, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams, and private group rooms.",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://tashaan.vercel.app/pwa-512x512.png",
+              "width": 512,
+              "height": 512
+            },
+            "founder": {
+              "@id": "https://tashaan.vercel.app/#founder"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://tashaan.vercel.app/#website",
+            "url": "https://tashaan.vercel.app/",
+            "name": "Tashaan",
+            "description": "Tashaan – Real-Time Chat & Social Messenger | Your Circle. Your World.",
+            "inLanguage": "en",
+            "publisher": {
+              "@id": "https://tashaan.vercel.app/#organization"
+            }
           },
           {
             "@type": ["WebApplication", "SoftwareApplication"],
+            "@id": "https://tashaan.vercel.app/#webapp",
             "name": "Tashaan",
-            "alternateName": ["Tashan", "Tashaan Messenger"],
+            "url": "https://tashaan.vercel.app/",
             "applicationCategory": "SocialNetworkingApplication",
-            "operatingSystem": "All",
-            "browserRequirements": "Requires JavaScript. Works on Chrome, Safari, Edge, Firefox, iOS, and Android.",
-            "description": "Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed, synced Music Jams, voice notes, mini-games, and private group rooms.",
-            "image": "/og-share.png",
-            "screenshot": "/og-share.png",
+            "applicationSubCategory": "Real-Time Chat & Social Messenger",
+            "operatingSystem": "Web, Android, iOS, Windows, macOS",
+            "browserRequirements": "Requires JavaScript. Compatible with modern browsers including Chrome, Safari, Edge, and Firefox.",
+            "isAccessibleForFree": true,
+            "inLanguage": "en",
+            "description": "Tashaan is a real-time chat and social messenger with disappearing messages, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams, voice notes, mini-games, and private group rooms.",
+            "image": "https://tashaan.vercel.app/og-share.png",
+            "screenshot": "https://tashaan.vercel.app/og-share.png",
             "featureList": [
               "Real-time direct and group chat with custom live themes",
               "Disappearing messages timer and View-Once media",
               "24h Blinks stories with music and interactive stickers",
+              "24h Notes with music and direct note replies",
               "Sparks social feed for photos, threads, and polls",
+              "Synchronized Watch Parties for watching YouTube together",
               "Synced Music Jam listening rooms and in-chat mini-games",
-              "Voice notes with speed control and interactive waveform",
-              "PIN-protected Secret Chat Vault and anonymous Q&A boxes"
+              "Voice notes with preview before sending and waveform playback",
+              "One-to-one voice calling",
+              "PIN-protected Secret Chat Vault and anonymous Q&A boxes",
+              "Broadcast channels and shareable group invite links",
+              "Installable Progressive Web App (PWA)"
             ],
             "author": {
-              "@type": "Person",
-              "name": "Yashraj Jadhav"
+              "@id": "https://tashaan.vercel.app/#founder"
+            },
+            "publisher": {
+              "@id": "https://tashaan.vercel.app/#organization"
             },
             "offers": {
               "@type": "Offer",
               "price": "0",
-              "priceCurrency": "USD"
+              "priceCurrency": "USD",
+              "availability": "https://schema.org/InStock",
+              "url": "https://tashaan.vercel.app/"
             }
-          },
-          {
-            "@type": "FAQPage",
-            "mainEntity": [
-              {
-                "@type": "Question",
-                "name": "What is Tashaan?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Tashaan is a modern real-time social messenger featuring disappearing messages, 24-hour Blinks stories with music, a Sparks social feed, synced Music Jams, voice notes, and expressive group chat rooms."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Is Tashaan free to use on mobile and desktop?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Yes, Tashaan is completely free and works directly in your mobile or desktop browser as an installable Progressive Web App (PWA)."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "What makes Tashaan different from regular messaging apps?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Tashaan combines real-time chat, disappearing timers, 24h Notes, Blinks stories, Sparks posts, live synced Music Jam rooms, interactive chat mini-games, and a PIN-locked Secret Vault in one fast app."
-                }
-              }
-            ]
           }
         ]
       }
@@ -143,18 +155,24 @@
     <div id="root">
       <div class="fixed inset-0 bg-[#05030A]"></div>
       <noscript>
-        <main style="max-width:720px;margin:48px auto;padding:24px;font-family:sans-serif;color:#f4f4f5;background:#05030A;">
-          <h1>Tashaan — Real-Time Chat, Blinks &amp; Social Messenger</h1>
+        <main style="max-width:720px;margin:48px auto;padding:24px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#f4f4f5;background:#05030A;line-height:1.6;">
+          <h1>Tashaan – Real-Time Chat &amp; Social Messenger</h1>
+          <p><strong>Your Circle. Your World.</strong></p>
           <p>
-            Chat in real time on Tashaan with disappearing messages, 24h Blinks, Sparks feed,
-            synced Music Jams, voice notes, mini-games, and private group rooms.
+            Tashaan is an independent social messaging platform built for real-time chat,
+            disappearing messages, 24h Blinks, Sparks feed, Watch Parties, synced Music Jams,
+            voice notes, and private group rooms.
           </p>
+          <h2>Key Features</h2>
           <ul>
-            <li>Real-time 1-on-1 &amp; group messaging with live chat themes</li>
-            <li>Disappearing messages timer &amp; View-Once privacy</li>
-            <li>24h Blinks, 24h Notes, and Sparks feed</li>
-            <li>Synced Music Jams &amp; in-chat mini-games</li>
+            <li>Real-time direct and group messaging with custom live themes</li>
+            <li>Disappearing messages timer and View-Once media privacy</li>
+            <li>24h Blinks stories, 24h Notes with music, and Sparks social feed</li>
+            <li>Synchronized Watch Parties and synced Music Jam listening rooms</li>
+            <li>Voice notes, one-to-one voice calling, and in-chat mini-games</li>
+            <li>PIN-protected Secret Chat Vault, anonymous Q&amp;A, and broadcast channels</li>
           </ul>
+          <p>Please enable JavaScript to use <a href="https://tashaan.vercel.app/" style="color:#e879f9;">Tashaan</a>.</p>
         </main>
       </noscript>
     </div>
