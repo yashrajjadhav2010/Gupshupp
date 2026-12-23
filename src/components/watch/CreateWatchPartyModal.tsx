@@ -27,7 +27,7 @@ interface CreateWatchPartyModalProps {
 }
 
 export function CreateWatchPartyModal({ isOpen, onClose }: CreateWatchPartyModalProps) {
-  const { currentUser, users, follows, chats, blockedUsers, onlineUserIds } = useApp();
+  const { currentUser, users, follows, chats, blockedUsers, isUserOnline } = useApp();
   const { createRoom, createModalPreset } = useWatchParty();
 
   const [name, setName] = useState('');
@@ -95,11 +95,11 @@ export function CreateWatchPartyModal({ isOpen, onClose }: CreateWatchPartyModal
         const aFriend = followingIds.has(a.id) || dmIds.has(a.id) ? 1 : 0;
         const bFriend = followingIds.has(b.id) || dmIds.has(b.id) ? 1 : 0;
         if (aFriend !== bFriend) return bFriend - aFriend;
-        const aOnline = onlineUserIds.has(a.id) || a.is_online ? 1 : 0;
-        const bOnline = onlineUserIds.has(b.id) || b.is_online ? 1 : 0;
+        const aOnline = isUserOnline(a) ? 1 : 0;
+        const bOnline = isUserOnline(b) ? 1 : 0;
         return bOnline - aOnline;
       });
-  }, [blockedSet, chats, currentUser, follows, friendSearch, onlineUserIds, users]);
+  }, [blockedSet, chats, currentUser, follows, friendSearch, isUserOnline, users]);
 
   if (!isOpen) return null;
 
@@ -397,7 +397,7 @@ export function CreateWatchPartyModal({ isOpen, onClose }: CreateWatchPartyModal
               ) : (
                 friendCandidates.slice(0, 25).map((u) => {
                   const selected = selectedInviteIds.includes(u.id);
-                  const isOnline = onlineUserIds.has(u.id) || u.is_online;
+                  const isOnline = isUserOnline(u);
                   return (
                     <button
                       key={u.id}

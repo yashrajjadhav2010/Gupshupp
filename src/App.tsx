@@ -1039,6 +1039,7 @@ function ClerkAuthenticatedGate() {
     profileSyncError,
     syncClerkUser,
     clearOfflineCache,
+    markCurrentUserOffline,
   } = useApp();
 
   const primaryEmail =
@@ -1102,7 +1103,11 @@ function ClerkAuthenticatedGate() {
             </button>
             <button
               type="button"
-              onClick={() => signOut()}
+              onClick={() => {
+                void markCurrentUserOffline().finally(() => {
+                  void signOut();
+                });
+              }}
               className="px-4 py-2.5 rounded-2xl bg-white/10 text-xs font-semibold text-zinc-200"
             >
               Sign Out
@@ -1126,7 +1131,7 @@ function ClerkAuthenticatedGate() {
         <WatchPartyProvider>
           <GupShupShell
             onSignOut={() => {
-              void clearOfflineCache().finally(() => {
+              void Promise.allSettled([markCurrentUserOffline(), clearOfflineCache()]).finally(() => {
                 void signOut();
               });
             }}

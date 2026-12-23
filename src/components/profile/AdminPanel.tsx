@@ -109,13 +109,6 @@ interface PlatformStatsSnapshot {
   fetchedAt: string;
 }
 
-function isUserLiveOnline(user: UserProfile, onlineUserIds: Set<string>): boolean {
-  if (onlineUserIds.has(user.id)) return true;
-  if (!user.is_online || !user.last_seen) return false;
-  const ageMs = Date.now() - new Date(user.last_seen).getTime();
-  return ageMs >= 0 && ageMs < 3 * 60 * 1000;
-}
-
 function isWithinHours(iso: string | undefined | null, hours: number): boolean {
   if (!iso) return false;
   const ms = new Date(iso).getTime();
@@ -182,7 +175,7 @@ export function AdminPanel({
     messagesByChat,
     messageRequests,
     followRequests,
-    onlineUserIds,
+    isUserOnline,
     setUserVerificationTier,
     toggleChatOfficialChannel,
     toggleChatBroadcastMode,
@@ -481,9 +474,9 @@ export function AdminPanel({
 
   const overview = useMemo(() => {
     const totalUsers = users.length;
-    const onlineCount = users.filter((u) => isUserLiveOnline(u, onlineUserIds)).length;
+    const onlineCount = users.filter((u) => isUserOnline(u)).length;
     const active24hCount = users.filter(
-      (u) => isUserLiveOnline(u, onlineUserIds) || isWithinHours(u.last_seen, 24)
+      (u) => isUserOnline(u) || isWithinHours(u.last_seen, 24)
     ).length;
     const gupshupCount = users.filter((u) => getUserVerificationTier(u) === 'gupshup').length;
     const officialCount = users.filter((u) => getUserVerificationTier(u) === 'official').length;
@@ -535,7 +528,7 @@ export function AdminPanel({
     follows.length,
     messageRequests,
     messagesByChat,
-    onlineUserIds,
+    isUserOnline,
     sparks.length,
     statsSnapshot,
     users,
@@ -598,22 +591,22 @@ export function AdminPanel({
     () =>
       [...users]
         .sort((a, b) => {
-          const aOnline = isUserLiveOnline(a, onlineUserIds) ? 1 : 0;
-          const bOnline = isUserLiveOnline(b, onlineUserIds) ? 1 : 0;
+          const aOnline = isUserOnline(a) ? 1 : 0;
+          const bOnline = isUserOnline(b) ? 1 : 0;
           if (aOnline !== bOnline) return bOnline - aOnline;
           return new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime();
         })
         .slice(0, 5),
-    [onlineUserIds, users]
+    [isUserOnline, users]
   );
 
   const filteredUsers = useMemo(() => {
     const q = query.trim().toLowerCase();
     const base = users.filter((u) => {
-      if (filter === 'online' && !isUserLiveOnline(u, onlineUserIds)) return false;
+      if (filter === 'online' && !isUserOnline(u)) return false;
       if (
         filter === 'active24h' &&
-        !isUserLiveOnline(u, onlineUserIds) &&
+        !isUserOnline(u) &&
         !isWithinHours(u.last_seen, 24)
       ) {
         return false;
@@ -647,12 +640,12 @@ export function AdminPanel({
       if (sortBy === 'messages') {
         return (userStatsMap[b.id]?.messagesSent || 0) - (userStatsMap[a.id]?.messagesSent || 0);
       }
-      const aOnline = isUserLiveOnline(a, onlineUserIds) ? 1 : 0;
-      const bOnline = isUserLiveOnline(b, onlineUserIds) ? 1 : 0;
+      const aOnline = isUserOnline(a) ? 1 : 0;
+      const bOnline = isUserOnline(b) ? 1 : 0;
       if (aOnline !== bOnline) return bOnline - aOnline;
       return new Date(b.last_seen).getTime() - new Date(a.last_seen).getTime();
     });
-  }, [filter, onlineUserIds, query, sortBy, userStatsMap, users]);
+  }, [filter, isUserOnline, query, sortBy, userStatsMap, users]);
 
   const openReportsCount = useMemo(
     () => reports.filter((r) => r.status === 'open').length,
@@ -751,7 +744,7 @@ export function AdminPanel({
     ];
     const rows = filteredUsers.map((u) => {
       const st = userStatsMap[u.id];
-      const live = isUserLiveOnline(u, onlineUserIds);
+      const live = isUserOnline(u);
       const tier = getUserVerificationTier(u);
       return [
         u.display_name,
@@ -1349,7 +1342,7 @@ export function AdminPanel({
                     ) : (
                       <div className="divide-y divide-white/[0.06]">
                         {recentActiveUsers.map((u) => {
-                          const live = isUserLiveOnline(u, onlineUserIds);
+                          const live = isUserOnline(u);
                           const tier = getUserVerificationTier(u);
                           const st = userStatsMap[u.id];
                           const isSelected = selectedUserId === u.id;
@@ -1754,7 +1747,7 @@ export function AdminPanel({
                     <div className="md:hidden space-y-2.5">
                       {filteredUsers.map((u) => {
                         const st = userStatsMap[u.id];
-                        const live = isUserLiveOnline(u, onlineUserIds);
+                        const live = isUserOnline(u);
                         const isOwner = isOwnerAdminEmail(u.email);
                         const tier = getUserVerificationTier(u);
 
@@ -1904,7 +1897,7 @@ export function AdminPanel({
                           <tbody className="divide-y divide-white/[0.06] text-xs">
                             {filteredUsers.map((u) => {
                               const st = userStatsMap[u.id];
-                              const live = isUserLiveOnline(u, onlineUserIds);
+                              const live = isUserOnline(u);
                               const isOwner = isOwnerAdminEmail(u.email);
                               const tier = getUserVerificationTier(u);
                               const isSelected = selectedUserId === u.id;
@@ -2287,7 +2280,7 @@ export function AdminPanel({
                       @{selectedUser.handle} · {selectedUser.vibe}
                     </div>
                     <div className="text-[11px] font-mono-num mt-1">
-                      {isUserLiveOnline(selectedUser, onlineUserIds) ? (
+                      {isUserOnline(selectedUser) ? (
                         <span className="text-emerald-400 font-semibold">Online now</span>
                       ) : (
                         <span className="text-zinc-400">

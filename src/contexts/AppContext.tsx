@@ -41,7 +41,16 @@ import {
   UserRewardsData,
   VaultSettings,
 } from '../types';
-import { isClerkConfigured, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  isClerkConfigured,
+  isSupabaseConfigured,
+  sendPresenceOfflineKeepalive,
+  supabase,
+} from '../lib/supabase';
+import {
+  isUserActuallyOnline,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+} from '../lib/presence';
 import { isOwnerAdminEmail } from '../lib/admin';
 import { setLocallyLikedNoteId } from '../lib/notes';
 import {
@@ -227,6 +236,8 @@ interface AppContextValue {
   followRequests: FollowRequest[];
   blockedUsers: BlockedUser[];
   onlineUserIds: Set<string>;
+  isUserOnline: (userOrId?: UserProfile | string | null) => boolean;
+  markCurrentUserOffline: () => Promise<void>;
   typingByChat: Record<string, string[]>;
   sendTyping: (chatId: string, isTyping: boolean) => void;
   soundEnabled: boolean;
@@ -678,6 +689,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(
     isPreviewMode ? new Set([PREVIEW_ME_ID, 'u_zara', 'u_kabir']) : new Set()
   );
+  const [presenceSynced, setPresenceSynced] = useState<boolean>(isPreviewMode);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
   const [typingByChat, setTypingByChat] = useState<Record<string, string[]>>({});
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
     try {
@@ -710,6 +723,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearLastRewardBanner = useCallback(() => setLastRewardBanner(null), []);
   const deleteTimerRef = useRef<number | null>(null);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const presenceJoinedAtRef = useRef<Record<string, number>>({});
+  const presenceLeftAtRef = useRef<Record<string, number>>({});
+  const presencePrevIdsRef = useRef<Set<string>>(new Set());
+  const isSigningOutRef = useRef<boolean>(false);
+  const lastSelfReassertRef = useRef<number>(0);
   const typingTimersRef = useRef<Record<string, number>>({});
   const soundEnabledRef = useRef(soundEnabled);
   const currentUserRef = useRef<UserProfile | null>(null);
@@ -1029,6 +1047,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       username?: string;
     }) => {
       if (isPreviewMode || !isSupabaseConfigured) return;
+      isSigningOutRef.current = false;
       authenticatedEmailRef.current = clerkUser.email ? clerkUser.email.trim() : null;
       setAuthUserId(clerkUser.id);
       setProfileSyncError(null);
@@ -1109,8 +1128,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const resolvedEmail = (clerkUser.email || existing.email || '').trim();
           const nowIso = new Date().toISOString();
           const shouldBeAdmin = isOwnerAdminEmail(resolvedEmail);
+          const isVisibleNow =
+            typeof document === 'undefined' || document.visibilityState === 'visible';
           const updatePayload: Partial<UserProfile> = {
-            is_online: true,
+            is_online: isVisibleNow,
             last_seen: nowIso,
             is_admin: shouldBeAdmin,
           };
@@ -1181,34 +1202,125 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [fetchAllInitialData, isPreviewMode]
   );
 
-  // Keep user's last_seen and online status accurate across tab visibility and active sessions
+  // Keep user's last_seen and online status accurate across tab visibility, page exit, and active sessions
   useEffect(() => {
     if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
 
-    const updateActivity = (online: boolean) => {
-      supabase
+    const pushPresenceState = (online: boolean, useKeepalive = false) => {
+      if (online) {
+        if (
+          isSigningOutRef.current ||
+          (typeof document !== 'undefined' && document.visibilityState !== 'visible') ||
+          (typeof navigator !== 'undefined' && !navigator.onLine)
+        ) {
+          return;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+
+      if (presenceChannelRef.current) {
+        try {
+          if (online) {
+            void presenceChannelRef.current.track({
+              user_id: authUserId,
+              online_at: nowIso,
+            });
+          } else {
+            void presenceChannelRef.current.untrack();
+          }
+        } catch {
+          // Ignore presence track/untrack errors during teardown
+        }
+      }
+
+      if (!online) {
+        setOnlineUserIds((prev) => {
+          if (!prev.has(authUserId)) return prev;
+          const next = new Set(prev);
+          next.delete(authUserId);
+          return next;
+        });
+      }
+
+      if (!online && useKeepalive) {
+        sendPresenceOfflineKeepalive(authUserId);
+        return;
+      }
+
+      void supabase
         .from('users')
-        .update({ is_online: online, last_seen: new Date().toISOString() })
+        .update({ is_online: online, last_seen: nowIso })
         .eq('id', authUserId)
         .then(() => {});
     };
 
     const handleVisibility = () => {
-      updateActivity(document.visibilityState === 'visible');
+      const isVisible = document.visibilityState === 'visible';
+      pushPresenceState(isVisible, !isVisible);
+    };
+
+    const handlePageHide = () => {
+      pushPresenceState(false, true);
+    };
+
+    const handlePageShow = () => {
+      if (document.visibilityState === 'visible') {
+        pushPresenceState(true, false);
+      }
+    };
+
+    const handleNetworkOnline = () => {
+      if (document.visibilityState === 'visible') {
+        pushPresenceState(true, false);
+      }
+    };
+
+    const handleNetworkOffline = () => {
+      pushPresenceState(false, true);
     };
 
     const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        updateActivity(true);
+      if (
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        !isSigningOutRef.current
+      ) {
+        pushPresenceState(true, false);
       }
-    }, 90000);
+    }, PRESENCE_HEARTBEAT_INTERVAL_MS);
 
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('online', handleNetworkOnline);
+    window.addEventListener('offline', handleNetworkOffline);
+
     return () => {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('online', handleNetworkOnline);
+      window.removeEventListener('offline', handleNetworkOffline);
+      pushPresenceState(false, true);
     };
   }, [authUserId, isPreviewMode]);
+
+  // Periodically expire stale DB is_online flags if a peer exited without clean disconnect
+  useEffect(() => {
+    if (isPreviewMode || !authUserId) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const hasStaleCandidate = users.some((u) => u.is_online && !onlineUserIds.has(u.id));
+      if (hasStaleCandidate) {
+        setPresenceNowMs(Date.now());
+      }
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [authUserId, isPreviewMode, onlineUserIds, users]);
 
   // Supabase Realtime Subscriptions when live
   useEffect(() => {
@@ -1226,7 +1338,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             copy[idx] = row;
             return copy;
           });
-          if (row.id === authUserId) setCurrentUser(row);
+          if (row.id === authUserId) {
+            setCurrentUser(row);
+            // If another tab closed and flipped DB is_online to false while this tab is active, re-assert online
+            const nowMs = Date.now();
+            if (
+              row.is_online === false &&
+              typeof document !== 'undefined' &&
+              document.visibilityState === 'visible' &&
+              (typeof navigator === 'undefined' || navigator.onLine) &&
+              !isSigningOutRef.current &&
+              nowMs - lastSelfReassertRef.current > 5000
+            ) {
+              lastSelfReassertRef.current = nowMs;
+              const nowIso = new Date().toISOString();
+              void supabase
+                .from('users')
+                .update({ is_online: true, last_seen: nowIso })
+                .eq('id', authUserId)
+                .then(() => {});
+            }
+          }
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
@@ -1495,10 +1627,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     presenceChannel
       .on('presence', { event: 'sync' }, () => {
-        const state = presenceChannel.presenceState();
+        const state = presenceChannel.presenceState() as Record<
+          string,
+          Array<{ online_at?: string }>
+        >;
+        const nowMs = Date.now();
         const ids = new Set<string>(Object.keys(state));
-        ids.add(authUserId);
+
+        for (const uid of ids) {
+          const metas = state[uid] || [];
+          let newestJoinedAt = 0;
+          for (const meta of metas) {
+            if (meta?.online_at) {
+              const parsed = Date.parse(meta.online_at);
+              if (!Number.isNaN(parsed) && parsed > newestJoinedAt) {
+                newestJoinedAt = parsed;
+              }
+            }
+          }
+          presenceJoinedAtRef.current[uid] = newestJoinedAt || presenceJoinedAtRef.current[uid] || nowMs;
+          delete presenceLeftAtRef.current[uid];
+        }
+
+        for (const prevUid of presencePrevIdsRef.current) {
+          if (!ids.has(prevUid)) {
+            presenceLeftAtRef.current[prevUid] = nowMs;
+          }
+        }
+
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible' &&
+          !isSigningOutRef.current
+        ) {
+          ids.add(authUserId);
+          if (!presenceJoinedAtRef.current[authUserId]) {
+            presenceJoinedAtRef.current[authUserId] = nowMs;
+          }
+        }
+
+        presencePrevIdsRef.current = ids;
+        setPresenceSynced(true);
         setOnlineUserIds(ids);
+      })
+      .on('presence', { event: 'leave' }, ({ key }) => {
+        if (!key) return;
+        const state = presenceChannel.presenceState();
+        if (!state[key] || state[key].length === 0) {
+          presenceLeftAtRef.current[key] = Date.now();
+        }
       })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         const { chatId, userId, isTyping } = payload as {
@@ -1529,16 +1706,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await presenceChannel.track({ user_id: authUserId, online_at: new Date().toISOString() });
+          if (
+            (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+            !isSigningOutRef.current
+          ) {
+            await presenceChannel.track({
+              user_id: authUserId,
+              online_at: new Date().toISOString(),
+            });
+          }
+        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setPresenceSynced(false);
         }
       });
 
     presenceChannelRef.current = presenceChannel;
 
     return () => {
+      setPresenceSynced(false);
+      presenceChannelRef.current = null;
+      void presenceChannel.untrack();
       supabase.removeChannel(channel);
       supabase.removeChannel(presenceChannel);
-      presenceChannelRef.current = null;
     };
   }, [authUserId, isPreviewMode]);
 
@@ -6646,6 +6835,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(timer);
   }, [createSpark, currentUser, updateVaultSettings]);
 
+  const markCurrentUserOffline = useCallback(async () => {
+    if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+    isSigningOutRef.current = true;
+    const nowIso = new Date().toISOString();
+    setOnlineUserIds((prev) => {
+      if (!prev.has(authUserId)) return prev;
+      const next = new Set(prev);
+      next.delete(authUserId);
+      return next;
+    });
+    setUsers((prev) =>
+      prev.map((u) => (u.id === authUserId ? { ...u, is_online: false, last_seen: nowIso } : u))
+    );
+    setCurrentUser((prev) =>
+      prev && prev.id === authUserId ? { ...prev, is_online: false, last_seen: nowIso } : prev
+    );
+    if (presenceChannelRef.current) {
+      try {
+        void presenceChannelRef.current.untrack();
+      } catch {
+        // Ignore untrack error
+      }
+    }
+    sendPresenceOfflineKeepalive(authUserId);
+    try {
+      await Promise.race([
+        supabase
+          .from('users')
+          .update({ is_online: false, last_seen: nowIso })
+          .eq('id', authUserId),
+        new Promise((resolve) => window.setTimeout(resolve, 750)),
+      ]);
+    } catch {
+      // Ignore sign-out offline update failures
+    }
+  }, [authUserId, isPreviewMode]);
+
+  const isUserOnline = useCallback(
+    (userOrId?: UserProfile | string | null): boolean => {
+      if (!userOrId) return false;
+      const userObj = typeof userOrId === 'string' ? usersById[userOrId] || null : userOrId;
+      const userId = typeof userOrId === 'string' ? userOrId : userOrId.id;
+      return isUserActuallyOnline({
+        user: userObj,
+        userId,
+        onlineUserIds,
+        presenceJoinedAtMs: presenceJoinedAtRef.current,
+        presenceLeftAtMs: presenceLeftAtRef.current,
+        presenceSynced,
+        isPreviewMode,
+        nowMs: presenceNowMs,
+      });
+    },
+    [isPreviewMode, onlineUserIds, presenceNowMs, presenceSynced, usersById]
+  );
+
   const clearOfflineCache = useCallback(async () => {
     if (!authUserId) return;
     if (isPreviewMode) return;
@@ -7012,6 +7257,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         followRequests,
         blockedUsers,
         onlineUserIds,
+        isUserOnline,
+        markCurrentUserOffline,
         typingByChat,
         sendTyping,
         soundEnabled,

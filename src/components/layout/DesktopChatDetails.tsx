@@ -67,7 +67,7 @@ export function DesktopChatDetails({
     users,
     usersById,
     messagesByChat,
-    onlineUserIds,
+    isUserOnline,
     togglePinChat,
     toggleLockChat,
     toggleChatBroadcastMode,
@@ -497,7 +497,7 @@ export function DesktopChatDetails({
             {chat.participants.map((pid) => {
               const member = usersById[pid];
               if (!member) return null;
-              const isOnline = onlineUserIds.has(pid) || member.is_online;
+              const isOnline = isUserOnline(member);
               const memberIsAdmin = chat.admins?.includes(pid);
               const nickname = chat.nicknames?.[pid];
 

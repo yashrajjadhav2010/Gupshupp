@@ -102,7 +102,7 @@ export function WatchPartyRoom() {
     follows,
     chats,
     blockedUsers,
-    onlineUserIds,
+    isUserOnline,
     toggleBlockUser,
   } = useApp();
   const {
@@ -270,11 +270,11 @@ export function WatchPartyRoom() {
         const aFriend = followingIds.has(a.id) || dmIds.has(a.id) ? 1 : 0;
         const bFriend = followingIds.has(b.id) || dmIds.has(b.id) ? 1 : 0;
         if (aFriend !== bFriend) return bFriend - aFriend;
-        const aOnline = onlineUserIds.has(a.id) || a.is_online ? 1 : 0;
-        const bOnline = onlineUserIds.has(b.id) || b.is_online ? 1 : 0;
+        const aOnline = isUserOnline(a) ? 1 : 0;
+        const bOnline = isUserOnline(b) ? 1 : 0;
         return bOnline - aOnline;
       });
-  }, [activeRoom, blockedSet, chats, currentUser, follows, inviteSearch, onlineUserIds, users]);
+  }, [activeRoom, blockedSet, chats, currentUser, follows, inviteSearch, isUserOnline, users]);
 
   const inviteChatCandidates = useMemo(() => {
     if (!currentUser) return [];

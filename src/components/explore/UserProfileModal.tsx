@@ -109,7 +109,7 @@ export function UserProfileModal({
     blockedUsers,
     sparks,
     blinks,
-    onlineUserIds,
+    isUserOnline,
     followUser,
     unfollowUser,
     toggleBlockUser,
@@ -311,7 +311,7 @@ export function UserProfileModal({
         .map((f) => usersById[f.follower_id])
         .filter((u): u is UserProfile => Boolean(u && u.id !== currentUser.id && myFollowingIds.has(u.id)));
   const canViewPrivate = !user.is_private || iFollow || isMe;
-  const isOnline = onlineUserIds.has(user.id) || user.is_online;
+  const isOnline = isUserOnline(user);
 
   const nowIso = new Date().toISOString();
   const visibleUserBlinks = canViewPrivate

@@ -34,13 +34,13 @@ export function DesktopEmptyDashboard({
     currentUser,
     users,
     chats,
-    onlineUserIds,
+    isUserOnline,
     openOrCreateDirectChat,
     setActiveTab,
   } = useApp();
 
   const onlineFriends = users.filter(
-    (u) => u.id !== currentUser?.id && u.onboarding_completed && (onlineUserIds.has(u.id) || u.is_online)
+    (u) => u.id !== currentUser?.id && u.onboarding_completed && isUserOnline(u)
   );
 
   const unreadCount = chats.reduce((sum, c) => {

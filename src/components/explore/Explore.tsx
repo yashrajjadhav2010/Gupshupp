@@ -63,7 +63,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
     follows,
     followRequests,
     blockedUsers,
-    onlineUserIds,
+    isUserOnline,
     savedSparkIds,
     followUser,
     unfollowUser,
@@ -743,7 +743,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                       r.status === 'pending'
                   );
                   const isMutual = iFollow && followsMe;
-                  const isOnline = onlineUserIds.has(u.id) || u.is_online;
+                  const isOnline = isUserOnline(u);
 
                   return (
                     <div

@@ -89,7 +89,7 @@ export function Sidebar({
     setChatFilter,
     messageRequests,
     notifications,
-    onlineUserIds,
+    isUserOnline,
     typingByChat,
     deleteChatWithUndo,
     pendingDeleteChat,
@@ -502,7 +502,7 @@ export function Sidebar({
             const avatar = chat.is_group
               ? chat.group_avatar || getGroupAvatarFallback(title)
               : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
-            const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
+            const isOnline = !chat.is_group && isUserOnline(otherUser || otherId);
             const isOfficialUpdates = isOfficialUpdatesThread(chat, usersById);
             const unread = currentUser ? chat.unread_counts?.[currentUser.id] || 0 : 0;
             const isRestrictedSender = Boolean(!chat.is_group && otherId && restrictedSet.has(otherId));

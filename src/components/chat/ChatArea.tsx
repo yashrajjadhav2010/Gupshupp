@@ -167,7 +167,7 @@ export function ChatArea({
     updateGameMove,
     startInChatGame,
     updateChatSettings,
-    onlineUserIds,
+    isUserOnline,
     typingByChat,
     sendTyping,
     setActiveChatId,
@@ -536,7 +536,7 @@ export function ChatArea({
   const avatar = chat.is_group
     ? chat.group_avatar || getGroupAvatarFallback(title)
     : otherUser?.avatar_url || getUserAvatarFallback(otherUser?.handle || 'user');
-  const isOnline = !chat.is_group && (onlineUserIds.has(otherId) || otherUser?.is_online);
+  const isOnline = !chat.is_group && isUserOnline(otherUser || otherId);
   const typingIds = typingByChat[chat.id] || [];
   const pinnedMsg = chat.pinned_message_id
     ? messages.find((m) => m.id === chat.pinned_message_id && !isMessageDisappeared(m, nowTick))

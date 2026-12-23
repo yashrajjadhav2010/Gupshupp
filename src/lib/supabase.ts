@@ -41,3 +41,28 @@ export function getSupabaseClient(): SupabaseClient {
 }
 
 export const supabase = getSupabaseClient();
+
+export function sendPresenceOfflineKeepalive(userId: string): void {
+  if (!isSupabaseConfigured || !userId || typeof fetch === 'undefined') return;
+  try {
+    const nowIso = new Date().toISOString();
+    const url = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/users?id=eq.${encodeURIComponent(userId)}`;
+    void fetch(url, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        is_online: false,
+        last_seen: nowIso,
+      }),
+    }).catch(() => {});
+  } catch {
+    // Ignore unload fetch failures
+  }
+}
+

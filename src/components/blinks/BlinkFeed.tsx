@@ -19,7 +19,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
     usersById,
     follows,
     blinks,
-    onlineUserIds,
+    isUserOnline,
     hasMoreBlinks,
     loadingMoreBlinks,
     loadMoreBlinks,
@@ -130,7 +130,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
             (s) => !s.viewers_data?.some((v) => v.userId === currentUser.id)
           );
           const hasCloseFriendsStory = stories.some((s) => isCloseFriendsBlink(s));
-          const isOnline = onlineUserIds.has(authorId) || author?.is_online;
+          const isOnline = isUserOnline(author || authorId);
 
           return (
             <button
