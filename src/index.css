@@ -1081,52 +1081,42 @@
 
 .animate-sticker-wave {
   animation: stickerWaveMotion 1.6s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-bounce {
   animation: stickerBounceMotion 1.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  will-change: transform;
 }
 
 .animate-sticker-pulse_heart {
   animation: stickerHeartPulseMotion 1.65s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-laugh_shake {
   animation: stickerLaughShakeMotion 1.3s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-vibe_groove {
   animation: stickerVibeGrooveMotion 1.8s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-hype_jump {
   animation: stickerHypeJumpMotion 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  will-change: transform;
 }
 
 .animate-sticker-wink_sparkle {
   animation: stickerWinkSparkleMotion 1.85s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-sleepy_float {
   animation: stickerSleepyFloatMotion 2.6s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-badge {
   animation: stickerBadgeOrbit 1.7s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-sticker-particle {
   animation: stickerFloatParticle 1.9s ease-out infinite;
-  will-change: transform, opacity;
 }
 
 /* WhatsApp-style Animated Emoji Kit Keyframes */

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Music2, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { useMusicPlayer, useMusicProgress } from '../../contexts/MusicPlayerContext';
 import { parseBlinkResharePayload } from '../../lib/blinkExtras';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
@@ -34,11 +34,11 @@ export function HighlightViewerModal({
     resumeTrack,
     pause,
     isPlaying,
-    progress: audioProgress,
     activeContextId,
     lastEndedContextId,
     endedSignal,
   } = useMusicPlayer();
+  const { progress: audioProgress } = useMusicProgress();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [userPausedMusic, setUserPausedMusic] = useState(false);
@@ -79,6 +79,35 @@ export function HighlightViewerModal({
     setUserPausedMusic(false);
     setAudioFallbackActive(false);
   }, [highlight?.id]);
+
+  const upcomingHighlightKey = items
+    .slice(index + 1, index + 3)
+    .map((item) => `${item.id}:${item.image_url || ''}:${item.music_track?.previewUrl || ''}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!highlight?.id || !upcomingHighlightKey) return;
+    const preloadedAudio: HTMLAudioElement[] = [];
+    items.slice(index + 1, index + 3).forEach((item) => {
+      if (item.media_type === 'image' && item.image_url) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = optimizeCloudinaryUrl(item.image_url, { width: 1080 });
+      }
+      if (item.music_track?.previewUrl) {
+        const a = new Audio();
+        a.preload = 'auto';
+        a.src = item.music_track.previewUrl;
+        preloadedAudio.push(a);
+      }
+    });
+    return () => {
+      preloadedAudio.forEach((a) => {
+        a.src = '';
+      });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlight?.id, index, upcomingHighlightKey]);
 
   useEffect(() => {
     if (!current || !slideContextId) return;
@@ -204,6 +233,8 @@ export function HighlightViewerModal({
           <img
             src={optimizeCloudinaryUrl(current.image_url, { width: 1080 })}
             alt={highlight.title}
+            decoding="async"
+            fetchPriority="high"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
           />
@@ -307,7 +338,7 @@ export function HighlightViewerModal({
                   }
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-xs text-fuchsia-200 max-w-full transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 md:bg-black/45 hover:bg-black/70 md:backdrop-blur-md text-xs text-fuchsia-200 max-w-full transition-colors"
             >
               <Music2
                 className={`w-3.5 h-3.5 shrink-0 ${

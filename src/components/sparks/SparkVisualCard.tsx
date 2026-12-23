@@ -40,7 +40,7 @@ interface SparkVisualCardProps {
   priority?: boolean;
 }
 
-export function SparkVisualCard({
+export const SparkVisualCard = React.memo(function SparkVisualCard({
   spark,
   author,
   onViewAuthor,
@@ -75,7 +75,7 @@ export function SparkVisualCard({
           } z-20 flex flex-wrap items-center gap-1.5`}
         >
           {isCloseFriends && (
-            <span className="px-2.5 py-1 rounded-full bg-emerald-600/90 backdrop-blur-md border border-emerald-300/40 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow">
+            <span className="px-2.5 py-1 rounded-full bg-emerald-600/95 md:bg-emerald-600/90 md:backdrop-blur-md border border-emerald-300/40 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow">
               <Star className="w-3 h-3 fill-white" />
               <span>Close Friends</span>
             </span>
@@ -89,10 +89,10 @@ export function SparkVisualCard({
                 setShowPhotoTags((v) => !v);
               }}
               aria-label={showPhotoTags ? 'Hide tagged people' : 'View tagged people'}
-              className={`px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+              className={`px-2.5 py-1 rounded-full md:backdrop-blur-md border text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
                 showPhotoTags
-                  ? 'bg-fuchsia-600/85 border-fuchsia-300 text-white'
-                  : 'bg-black/65 border-white/20 text-white hover:bg-black/80'
+                  ? 'bg-fuchsia-600/90 border-fuchsia-300 text-white'
+                  : 'bg-black/75 md:bg-black/65 border-white/20 text-white hover:bg-black/80'
               }`}
             >
               <Tag className="w-3 h-3" />
@@ -108,10 +108,10 @@ export function SparkVisualCard({
                 setShowAltPopover((v) => !v);
               }}
               aria-label="View image alt text"
-              className={`px-2 py-1 rounded-full backdrop-blur-md border text-[10px] font-extrabold tracking-wide flex items-center gap-1 transition-colors ${
+              className={`px-2 py-1 rounded-full md:backdrop-blur-md border text-[10px] font-extrabold tracking-wide flex items-center gap-1 transition-colors ${
                 showAltPopover
-                  ? 'bg-emerald-600/90 border-emerald-300 text-white'
-                  : 'bg-black/65 border-white/20 text-white hover:bg-black/80'
+                  ? 'bg-emerald-600/95 border-emerald-300 text-white'
+                  : 'bg-black/75 md:bg-black/65 border-white/20 text-white hover:bg-black/80'
               }`}
             >
               <Captions className="w-3 h-3" />
@@ -128,7 +128,7 @@ export function SparkVisualCard({
             }}
             className={`absolute left-3.5 right-14 sm:max-w-xs ${
               variant === 'lightbox' ? 'bottom-12' : 'top-28 md:top-14'
-            } z-30 p-3 rounded-2xl bg-[#0e1018]/95 backdrop-blur-xl border border-emerald-400/40 text-xs text-zinc-100 leading-relaxed shadow-2xl`}
+            } z-30 p-3 rounded-2xl bg-[#0e1018]/98 md:bg-[#0e1018]/95 md:backdrop-blur-xl border border-emerald-400/40 text-xs text-zinc-100 leading-relaxed shadow-2xl`}
           >
             <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 mb-1">
               Image Description (ALT)
@@ -166,6 +166,7 @@ export function SparkVisualCard({
           src={optimizeCloudinaryUrl(parsed.imageUrl, { width })}
           alt={customAlt || spark.caption || 'Spark photo'}
           loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
           referrerPolicy="no-referrer"
           className={
             variant === 'tile'
@@ -178,7 +179,7 @@ export function SparkVisualCard({
         {variant === 'tile' && isCloseFriends && (
           <span
             title="Close Friends"
-            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600/90 backdrop-blur-md flex items-center justify-center text-white shadow"
+            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600/95 md:bg-emerald-600/90 md:backdrop-blur-md flex items-center justify-center text-white shadow"
           >
             <Star className="w-3 h-3 fill-white" />
           </span>
@@ -186,7 +187,7 @@ export function SparkVisualCard({
         {variant === 'tile' && acceptedCollab && (
           <span
             title={`Collab with @${acceptedCollab.handle}`}
-            className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-violet-300"
+            className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/60 md:backdrop-blur-md flex items-center justify-center text-violet-300"
           >
             <Users className="w-3 h-3" />
           </span>
@@ -194,7 +195,7 @@ export function SparkVisualCard({
         {variant === 'tile' && tags.length > 0 && (
           <span
             title={`${tags.length} tagged`}
-            className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md flex items-center gap-0.5 text-[10px] font-bold text-white"
+            className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/75 md:bg-black/65 md:backdrop-blur-md flex items-center gap-0.5 text-[10px] font-bold text-white"
           >
             <Tag className="w-2.5 h-2.5 text-fuchsia-300" />
             <span>{tags.length}</span>
@@ -218,12 +219,13 @@ export function SparkVisualCard({
             src={optimizeCloudinaryUrl(slides[0]?.imageUrl, { width })}
             alt={slides[0]?.alt?.trim() || spark.caption || 'Spark album'}
             loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
           <span
             title={`${slides.length} photos`}
-            className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[10px] font-bold text-white flex items-center gap-1"
+            className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/80 md:bg-black/70 md:backdrop-blur-md text-[10px] font-bold text-white flex items-center gap-1"
           >
             <Layers className="w-3 h-3 text-fuchsia-300" />
             <span>{slides.length}</span>
@@ -231,7 +233,7 @@ export function SparkVisualCard({
           {isCloseFriends && (
             <span
               title="Close Friends"
-              className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600/90 backdrop-blur-md flex items-center justify-center text-white shadow"
+              className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-emerald-600/95 md:bg-emerald-600/90 md:backdrop-blur-md flex items-center justify-center text-white shadow"
             >
               <Star className="w-3 h-3 fill-white" />
             </span>
@@ -239,7 +241,7 @@ export function SparkVisualCard({
           {acceptedCollab && (
             <span
               title={`Collab with @${acceptedCollab.handle}`}
-              className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-violet-300"
+              className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/60 md:backdrop-blur-md flex items-center justify-center text-violet-300"
             >
               <Users className="w-3 h-3" />
             </span>
@@ -288,7 +290,8 @@ export function SparkVisualCard({
                   slide.alt?.trim() ||
                   (spark.caption ? `${spark.caption} (${idx + 1})` : `Slide ${idx + 1}`)
                 }
-                loading={idx === 0 && priority ? 'eager' : 'lazy'}
+                loading={(priority && idx <= safeIdx + 1) || (safeIdx > 0 && idx <= safeIdx + 1) ? 'eager' : 'lazy'}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className={
                   variant === 'lightbox'
@@ -304,7 +307,7 @@ export function SparkVisualCard({
         <div
           className={`pointer-events-none absolute ${
             variant === 'lightbox' ? 'top-3 right-3' : 'top-24 md:top-12 right-4'
-          } z-20 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-[11px] font-bold font-mono-num text-white flex items-center gap-1`}
+          } z-20 px-2.5 py-0.5 rounded-full bg-black/75 md:bg-black/65 md:backdrop-blur-md border border-white/15 text-[11px] font-bold font-mono-num text-white flex items-center gap-1`}
         >
           <Layers className="w-3 h-3 text-fuchsia-300" />
           <span>
@@ -349,7 +352,7 @@ export function SparkVisualCard({
         <div
           className={`absolute left-1/2 -translate-x-1/2 ${
             variant === 'lightbox' ? 'bottom-3' : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-3.5'
-          } z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md`}
+          } z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 md:bg-black/45 md:backdrop-blur-md`}
         >
           {slides.map((_, idx) => (
             <button
@@ -414,6 +417,8 @@ export function SparkVisualCard({
           <img
             src={repost.originalAuthorAvatar || getUserAvatarFallback(repost.originalAuthorHandle)}
             alt={repost.originalAuthorName}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-6 h-6 rounded-full object-cover border border-white/15 shrink-0"
           />
@@ -434,6 +439,8 @@ export function SparkVisualCard({
                   { width: 720 }
                 )}
                 alt={repost.originalCaption || 'Quoted photo'}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full max-h-56 object-cover rounded-lg border border-white/10"
               />
@@ -556,6 +563,8 @@ export function SparkVisualCard({
                 <img
                   src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
                   alt={author?.display_name || 'Author'}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
                 />
@@ -575,6 +584,8 @@ export function SparkVisualCard({
                       getUserAvatarFallback(acceptedCollab.handle || 'u')
                     }
                     alt={acceptedCollab.displayName}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
                   />
@@ -721,6 +732,8 @@ export function SparkVisualCard({
                 <img
                   src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
                   alt={author?.display_name || 'Author'}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-11 h-11 rounded-full object-cover border-2 border-[#0e1018]"
                 />
@@ -740,6 +753,8 @@ export function SparkVisualCard({
                       getUserAvatarFallback(acceptedCollab.handle || 'u')
                     }
                     alt={acceptedCollab.displayName}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-11 h-11 rounded-full object-cover border-2 border-[#0e1018]"
                   />
@@ -885,6 +900,8 @@ export function SparkVisualCard({
                   <img
                     src={optimizeCloudinaryUrl(item.imageUrl, { width: 720 })}
                     alt={`Thread post ${idx + 1}`}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full max-h-52 object-cover rounded-xl border border-white/10"
                   />
@@ -941,6 +958,8 @@ export function SparkVisualCard({
                   <img
                     src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'u')}
                     alt={author?.display_name || 'Author'}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
                   />
@@ -960,6 +979,8 @@ export function SparkVisualCard({
                         getUserAvatarFallback(acceptedCollab.handle || 'u')
                       }
                       alt={acceptedCollab.displayName}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-10 h-10 rounded-full object-cover border-2 border-[#0e1018]"
                     />
@@ -1049,7 +1070,7 @@ export function SparkVisualCard({
       <div
         className={`w-full h-full ${theme.bgClass} p-2.5 flex flex-col justify-center gap-1.5 relative overflow-hidden`}
       >
-        <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center text-white/90">
+        <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/65 md:bg-black/45 md:backdrop-blur-md flex items-center justify-center text-white/90">
           <BarChart3 className="w-2.5 h-2.5" />
         </span>
         <div className="pt-3 text-[11px] font-bold text-white leading-tight line-clamp-2">
@@ -1088,7 +1109,7 @@ export function SparkVisualCard({
       <div
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
-        className="relative z-20 w-full max-w-[340px] rounded-3xl bg-black/40 backdrop-blur-xl border border-white/15 p-5 space-y-4 shadow-2xl"
+        className="relative z-20 w-full max-w-[340px] rounded-3xl bg-black/55 md:bg-black/40 md:backdrop-blur-xl border border-white/15 p-5 space-y-4 shadow-2xl"
       >
         <div className="space-y-2">
           <div className="text-[11px] font-bold text-white/75 flex items-center gap-1.5">
@@ -1169,4 +1190,4 @@ export function SparkVisualCard({
       </div>
     </div>
   );
-}
+});

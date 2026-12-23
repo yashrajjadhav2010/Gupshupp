@@ -355,10 +355,10 @@ export function UserProfileModal({
     >
       {/* Sticky Full-Screen Instagram-Style Header */}
       <header
-        className={`shrink-0 relative z-30 backdrop-blur-xl border-b pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6 ${
+        className={`shrink-0 relative z-30 md:backdrop-blur-xl border-b pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3.5 sm:px-6 ${
           isGupShupOfficial
-            ? 'bg-[#0e0b1c]/95 border-violet-400/20'
-            : 'bg-[#08090f]/95 border-white/10'
+            ? 'bg-[#0e0b1c]/98 md:bg-[#0e0b1c]/95 border-violet-400/20'
+            : 'bg-[#08090f]/98 md:bg-[#08090f]/95 border-white/10'
         }`}
       >
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
@@ -642,7 +642,7 @@ export function UserProfileModal({
                 <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
                 <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
                 {user.vibe && (
-                  <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+                  <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/65 md:bg-black/45 md:backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
                     {user.vibe}
                   </div>
                 )}
@@ -1384,13 +1384,13 @@ export function UserProfileModal({
                       {isPinnedTile && (
                         <span
                           title="Pinned Spark"
-                          className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-fuchsia-600/85 backdrop-blur-md flex items-center justify-center text-white shadow"
+                          className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-fuchsia-600/95 md:bg-fuchsia-600/85 md:backdrop-blur-md flex items-center justify-center text-white shadow"
                         >
                           <Pin className="w-3 h-3 fill-white" />
                         </span>
                       )}
                       {s.music_track && (
-                        <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center">
+                        <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/55 md:backdrop-blur-md flex items-center justify-center">
                           <Music2 className="w-3 h-3 text-fuchsia-300" />
                         </span>
                       )}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   Bookmark,
   Clock,
@@ -75,6 +75,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
   const { currentTrack, isPlaying, playTrack, pause } = useMusicPlayer();
 
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [discoveryTab, setDiscoveryTab] = useState<DiscoveryTab>('all');
   const [selectedInterest, setSelectedInterest] = useState('All');
   const [placeFilter, setPlaceFilter] = useState<string | null>(null);
@@ -127,12 +128,12 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
   );
 
   const filteredTrending = useMemo(() => {
-    const q = normalizeHashtag(query);
+    const q = normalizeHashtag(deferredQuery);
     if (!q) return trendingHashtags;
     return trendingHashtags.filter(
       (item) => item.tag.includes(q) || item.displayTag.toLowerCase().includes(q)
     );
-  }, [query, trendingHashtags]);
+  }, [deferredQuery, trendingHashtags]);
 
   const directHashtagSearch = useMemo(() => {
     const trimmed = query.trim();
@@ -143,7 +144,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
 
   const filteredUsers = useMemo(() => {
     if (!currentUser) return [];
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
 
     return users.filter((u) => {
       if (u.id === currentUser.id || !u.onboarding_completed) return false;
@@ -162,10 +163,10 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
         u.interests?.some((i) => i.toLowerCase().includes(q))
       );
     });
-  }, [blockedIds, currentUser, query, selectedInterest, users]);
+  }, [blockedIds, currentUser, deferredQuery, selectedInterest, users]);
 
   const matchingSparks = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return visibleSparks.filter((s) => {
       if (placeFilter && (s.location || '').trim() !== placeFilter) return false;
       if (audioFilterId && s.music_track?.id !== audioFilterId) return false;
@@ -181,7 +182,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
         (author?.display_name || '').toLowerCase().includes(q)
       );
     });
-  }, [audioFilterId, placeFilter, query, usersById, visibleSparks]);
+  }, [audioFilterId, deferredQuery, placeFilter, usersById, visibleSparks]);
 
   const discoveredPlaces = useMemo(() => {
     const map = new Map<
@@ -204,11 +205,11 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
         });
       }
     }
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return Array.from(map.values())
       .filter((p) => !q || p.location.toLowerCase().includes(q))
       .sort((a, b) => b.count - a.count || b.totalLikes - a.totalLikes);
-  }, [query, visibleSparks]);
+  }, [deferredQuery, visibleSparks]);
 
   const discoveredAudio = useMemo(() => {
     const map = new Map<string, { track: MusicTrack; count: number; latestSpark: SparkPost }>();
@@ -225,7 +226,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
         });
       }
     }
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return Array.from(map.values())
       .filter(
         (item) =>
@@ -235,7 +236,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
           item.track.genre.toLowerCase().includes(q)
       )
       .sort((a, b) => b.count - a.count);
-  }, [query, visibleSparks]);
+  }, [deferredQuery, visibleSparks]);
 
   if (!currentUser) return null;
 
@@ -574,6 +575,8 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                         <img
                           src={track.artworkUrl}
                           alt={track.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0"
                         />
@@ -659,7 +662,7 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                         variant="tile"
                       />
                       {s.music_track && (
-                        <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white">
+                        <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/55 md:backdrop-blur-md flex items-center justify-center text-white">
                           <Music2 className="w-3 h-3 text-fuchsia-300" />
                         </span>
                       )}
@@ -764,6 +767,8 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                                   { width: 120 }
                                 )}
                                 alt={u.display_name}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 className="w-12 h-12 rounded-full object-cover border border-white/10"
                               />
@@ -873,10 +878,13 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                     >
                       <img
                         src={
-                          author?.avatar_url ||
-                          getUserAvatarFallback(author?.handle || 'user')
+                          author?.avatar_url
+                            ? optimizeCloudinaryUrl(author.avatar_url, { width: 96 })
+                            : getUserAvatarFallback(author?.handle || 'user')
                         }
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-8 h-8 rounded-full object-cover border border-white/10 shrink-0"
                       />

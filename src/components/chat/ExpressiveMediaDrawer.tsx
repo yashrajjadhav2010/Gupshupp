@@ -23,7 +23,7 @@ interface ExpressiveMediaDrawerProps {
   onStartGame: (gameType: GameType) => void;
 }
 
-export function ExpressiveMediaDrawer({
+export const ExpressiveMediaDrawer = React.memo(function ExpressiveMediaDrawer({
   isOpen,
   initialTab = 'emoji',
   currentUserId,
@@ -52,7 +52,7 @@ export function ExpressiveMediaDrawer({
   ];
 
   return (
-    <div className="border-t border-white/10 bg-[#11121A]/95 backdrop-blur-2xl h-[54dvh] min-h-[320px] max-h-[420px] sm:h-[380px] flex flex-col">
+    <div className="border-t border-white/10 bg-[#11121A]/98 md:bg-[#11121A]/95 md:backdrop-blur-2xl h-[54dvh] min-h-[320px] max-h-[420px] sm:h-[380px] flex flex-col">
       {/* Drawer Tab Header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
@@ -217,4 +217,4 @@ export function ExpressiveMediaDrawer({
       </div>
     </div>
   );
-}
+});

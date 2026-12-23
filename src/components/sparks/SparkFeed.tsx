@@ -269,7 +269,13 @@ export function SparkFeed({
     return () => observer.disconnect();
   }, [visibleSparks.length, feedFilter, selectedCollectionId]);
 
-  const activeSpark = visibleSparks.find((s) => s.id === activeSparkId) || null;
+  const activeSparkIndex = useMemo(() => {
+    if (!activeSparkId) return 0;
+    const idx = visibleSparks.findIndex((s) => s.id === activeSparkId);
+    return idx >= 0 ? idx : 0;
+  }, [activeSparkId, visibleSparks]);
+
+  const activeSpark = visibleSparks[activeSparkIndex] || null;
   const activeTrack = activeSpark?.music_track || null;
 
   useEffect(() => {
@@ -384,7 +390,7 @@ export function SparkFeed({
               </h2>
             </div>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-black/55 backdrop-blur-md border border-white/10 overflow-x-auto no-scrollbar max-w-full">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-black/75 md:bg-black/55 md:backdrop-blur-md border border-white/10 overflow-x-auto no-scrollbar max-w-full">
               <button
                 type="button"
                 onClick={() => setFeedFilter('all')}
@@ -438,7 +444,7 @@ export function SparkFeed({
                 type="button"
                 onClick={() => setShowScheduledSheet(true)}
                 title="Scheduled Sparks"
-                className="min-h-[38px] px-2.5 py-1.5 rounded-2xl bg-black/60 backdrop-blur-md border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-bold flex items-center gap-1"
+                className="min-h-[38px] px-2.5 py-1.5 rounded-2xl bg-black/75 md:bg-black/60 md:backdrop-blur-md border border-fuchsia-500/40 text-fuchsia-200 text-[11px] font-bold flex items-center gap-1"
               >
                 <CalendarClock className="w-3.5 h-3.5 text-fuchsia-400" />
                 <span>{scheduledSparks.length}</span>
@@ -450,7 +456,7 @@ export function SparkFeed({
               onClick={handleToggleFeedMute}
               title={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
               aria-label={isFeedMuted ? 'Unmute Spark music' : 'Mute Spark music'}
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 text-white hover:bg-black/75 active:scale-95 transition-all"
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-2xl bg-black/75 md:bg-black/55 md:backdrop-blur-md border border-white/15 text-white hover:bg-black/80 active:scale-95 transition-all"
             >
               {isFeedMuted ? (
                 <VolumeX className="w-4 h-4 text-zinc-400" />
@@ -562,6 +568,18 @@ export function SparkFeed({
           className="flex-1 overflow-y-scroll snap-y snap-mandatory no-scrollbar"
         >
           {visibleSparks.map((spark, index) => {
+            const isNearActive =
+              Math.abs(index - activeSparkIndex) <= 3 || spark.id === focusSparkId;
+            if (!isNearActive) {
+              return (
+                <article
+                  key={spark.id}
+                  data-spark-id={spark.id}
+                  className="relative w-full h-[100dvh] snap-start snap-always bg-[#05030A]"
+                />
+              );
+            }
+
             const author = usersById[spark.author_id];
             const liked = spark.likes.includes(currentUser.id);
             const isSaved = savedSparkIds.includes(spark.id);
@@ -600,6 +618,7 @@ export function SparkFeed({
                     alt=""
                     aria-hidden="true"
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 blur-3xl opacity-35"
                   />
@@ -642,7 +661,7 @@ export function SparkFeed({
                     onVotePoll={(targetSpark, optId) => void voteSparkPoll(targetSpark, optId)}
                     hideLikeCount={hideLikesHere}
                     variant="feed"
-                    priority={index === 0}
+                    priority={index === activeSparkIndex || index === activeSparkIndex + 1}
                   />
 
                   {!isCardLayout && (
@@ -650,7 +669,7 @@ export function SparkFeed({
                   )}
 
                   {/* Subtle Top Card Counter */}
-                  <div className="pointer-events-none absolute top-16 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
+                  <div className="pointer-events-none absolute top-16 md:top-4 right-4 z-10 px-2.5 py-0.5 rounded-full bg-black/70 md:bg-black/45 md:backdrop-blur-md border border-white/10 text-[10px] font-mono-num text-zinc-300">
                     {index + 1} / {visibleSparks.length}
                   </div>
 
@@ -658,7 +677,7 @@ export function SparkFeed({
                   {isPendingCollabForMe && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute top-24 md:top-12 left-3.5 right-3.5 z-25 rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-violet-500/45 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
+                      className="absolute top-24 md:top-12 left-3.5 right-3.5 z-25 rounded-2xl bg-[#11121A]/98 md:bg-[#11121A]/95 md:backdrop-blur-xl border border-violet-500/45 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Users className="w-4 h-4 text-violet-400 shrink-0" />
@@ -712,7 +731,7 @@ export function SparkFeed({
                       }}
                       className="flex flex-col items-center gap-1 text-white"
                     >
-                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                      <span className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
                         <Heart
                           className={`w-5 h-5 ${liked ? 'fill-rose-500 text-rose-500' : 'text-white'}`}
                         />
@@ -730,7 +749,7 @@ export function SparkFeed({
                       }}
                       className="flex flex-col items-center gap-1 text-white"
                     >
-                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                      <span className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
                         {commentPolicy === 'off' ? (
                           <MessageSquareOff className="w-5 h-5 text-zinc-400" />
                         ) : (
@@ -751,7 +770,7 @@ export function SparkFeed({
                         }}
                         className="flex flex-col items-center gap-1 text-white"
                       >
-                        <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                        <span className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
                           <Repeat2
                             className={`w-5 h-5 ${hasReposted ? 'text-emerald-400' : 'text-white'}`}
                           />
@@ -770,7 +789,7 @@ export function SparkFeed({
                       }}
                       className="flex flex-col items-center gap-1 text-white"
                     >
-                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                      <span className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
                         <Bookmark
                           className={`w-5 h-5 ${
                             isSaved ? 'fill-amber-400 text-amber-400' : 'text-white'
@@ -790,7 +809,7 @@ export function SparkFeed({
                       }}
                       className="flex flex-col items-center gap-1 text-white"
                     >
-                      <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                      <span className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
                         <Send className="w-5 h-5" />
                       </span>
                       <span className="text-[11px] font-semibold">Share</span>
@@ -803,7 +822,7 @@ export function SparkFeed({
                         setMenuSpark(spark);
                       }}
                       aria-label="Spark options"
-                      className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/15 flex items-center justify-center text-white hover:scale-110 transition-transform"
+                      className="w-10 h-10 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center text-white hover:scale-110 transition-transform"
                     >
                       <MoreHorizontal className="w-4 h-4" />
                     </button>
@@ -823,10 +842,13 @@ export function SparkFeed({
                               >
                                 <img
                                   src={
-                                    author?.avatar_url ||
-                                    getUserAvatarFallback(author?.handle || 'u')
+                                    author?.avatar_url
+                                      ? optimizeCloudinaryUrl(author.avatar_url, { width: 96 })
+                                      : getUserAvatarFallback(author?.handle || 'u')
                                   }
                                   alt={author?.display_name || 'Author'}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="w-10 h-10 rounded-full object-cover border-2 border-black/70"
                                 />
@@ -839,10 +861,13 @@ export function SparkFeed({
                                 >
                                   <img
                                     src={
-                                      acceptedCollab.avatarUrl ||
-                                      getUserAvatarFallback(acceptedCollab.handle || 'u')
+                                      acceptedCollab.avatarUrl
+                                        ? optimizeCloudinaryUrl(acceptedCollab.avatarUrl, { width: 96 })
+                                        : getUserAvatarFallback(acceptedCollab.handle || 'u')
                                     }
                                     alt={acceptedCollab.displayName}
+                                    loading="lazy"
+                                    decoding="async"
                                     referrerPolicy="no-referrer"
                                     className="w-10 h-10 rounded-full object-cover border-2 border-black/70"
                                   />
@@ -896,7 +921,7 @@ export function SparkFeed({
 
                       <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
                         {!isCardLayout && spark.location && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 md:bg-black/45 md:backdrop-blur-md border border-white/10">
                             <MapPin className="w-3 h-3 text-fuchsia-400" />
                             <span>{spark.location}</span>
                           </span>
@@ -918,7 +943,7 @@ export function SparkFeed({
                                 playTrack(spark.music_track!);
                               }
                             }}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border transition-colors ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border transition-colors ${
                               trackPlaying
                                 ? 'border-fuchsia-400/70 text-fuchsia-200'
                                 : 'border-white/15 hover:border-fuchsia-400/50'
@@ -954,7 +979,7 @@ export function SparkFeed({
       )}
 
       {saveToastSpark && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-40 w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-amber-400/35 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-6 z-40 w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#11121A]/98 md:bg-[#11121A]/95 md:backdrop-blur-xl border border-amber-400/35 px-3.5 py-2.5 shadow-2xl flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <Bookmark className="w-4 h-4 text-amber-400 fill-amber-400 shrink-0" />
             <span className="text-xs font-semibold text-white truncate">Saved to All Saved</span>

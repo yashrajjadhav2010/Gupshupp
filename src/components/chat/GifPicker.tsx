@@ -7,7 +7,7 @@ interface GifPickerProps {
   onSelect: (item: GiphyItem, kind: 'gif' | 'sticker') => void;
 }
 
-export function GifPicker({ mode, onSelect }: GifPickerProps) {
+export const GifPicker = React.memo(function GifPicker({ mode, onSelect }: GifPickerProps) {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<GiphyItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,6 +100,7 @@ export function GifPicker({ mode, onSelect }: GifPickerProps) {
                   src={item.previewUrl}
                   alt={item.title}
                   loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className={`w-full h-full ${
                     mode === 'stickers' ? 'object-contain p-2' : 'object-cover'
@@ -112,4 +113,4 @@ export function GifPicker({ mode, onSelect }: GifPickerProps) {
       )}
     </div>
   );
-}
+});

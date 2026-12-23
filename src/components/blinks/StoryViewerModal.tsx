@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { useMusicPlayer, useMusicProgress } from '../../contexts/MusicPlayerContext';
 import {
   BlinkAddYoursChainSeed,
   blinkToHighlightItem,
@@ -101,11 +101,11 @@ export function StoryViewerModal({
     resumeTrack,
     pause,
     isPlaying,
-    progress: audioProgress,
     activeContextId,
     lastEndedContextId,
     endedSignal,
   } = useMusicPlayer();
+  const { progress: audioProgress } = useMusicProgress();
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -203,6 +203,37 @@ export function StoryViewerModal({
       loadAuthorBlinks(authorId);
     }
   }, [authorId, initialBlinkId, loadAuthorBlinks]);
+
+  // Preload next 2 story images & preview audio so advancing has zero buffering pause
+  const upcomingStoriesKey = authorStories
+    .slice(index + 1, index + 3)
+    .map((s) => `${s.id}:${s.image_url || ''}:${s.music_track?.previewUrl || ''}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!authorId || !upcomingStoriesKey) return;
+    const preloadedAudio: HTMLAudioElement[] = [];
+    const upcoming = authorStories.slice(index + 1, index + 3);
+    upcoming.forEach((story) => {
+      if (story.media_type === 'image' && story.image_url) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = optimizeCloudinaryUrl(story.image_url, { width: 1080 });
+      }
+      if (story.music_track?.previewUrl) {
+        const a = new Audio();
+        a.preload = 'auto';
+        a.src = story.music_track.previewUrl;
+        preloadedAudio.push(a);
+      }
+    });
+    return () => {
+      preloadedAudio.forEach((a) => {
+        a.src = '';
+      });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authorId, index, upcomingStoriesKey]);
 
   useEffect(() => {
     if (!currentStory || !slideContextId) return;
@@ -494,6 +525,8 @@ export function StoryViewerModal({
             <img
               src={optimizeCloudinaryUrl(currentStory.image_url, { width: 1080 })}
               alt="Blink story"
+              decoding="async"
+              fetchPriority="high"
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover"
             />
@@ -540,6 +573,7 @@ export function StoryViewerModal({
               <img
                 src={author?.avatar_url || getUserAvatarFallback(author?.handle || 'user')}
                 alt={author?.display_name || 'User'}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-9 h-9 rounded-full object-cover border border-white/30"
               />
@@ -637,7 +671,7 @@ export function StoryViewerModal({
                   }
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-xs text-fuchsia-200 max-w-full transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 md:bg-black/45 hover:bg-black/70 md:backdrop-blur-md text-xs text-fuchsia-200 max-w-full transition-colors"
             >
               <Music2
                 className={`w-3.5 h-3.5 shrink-0 ${
@@ -1025,7 +1059,7 @@ export function StoryViewerModal({
                   placeholder={isOwner ? 'Add a comment... (@ to mention)' : `Reply to ${author?.display_name}...`}
                   className={`w-full min-h-[42px] pl-4 ${
                     !isOwner ? 'pr-10' : 'pr-4'
-                  } py-2 rounded-full bg-black/50 backdrop-blur-md border border-white/25 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-fuchsia-400`}
+                  } py-2 rounded-full bg-black/65 md:bg-black/50 md:backdrop-blur-md border border-white/25 text-base sm:text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-fuchsia-400`}
                 />
                 {!isOwner && (
                   <button

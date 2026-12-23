@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ExternalLink, Music2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
+import { useMusicPlayer, useMusicProgress } from '../../contexts/MusicPlayerContext';
 import { getTrackAvatarFallback } from '../../services/avatarService';
 import { ChatTheme, MusicTrack } from '../../types';
 
@@ -40,7 +40,101 @@ function isCustomCaption(caption: string | undefined, track: MusicTrack): boolea
   return true;
 }
 
-export function MusicMessageBubble({
+const CompactMusicProgressBar = React.memo(function CompactMusicProgressBar({
+  isCurrent,
+}: {
+  isCurrent: boolean;
+}) {
+  const { progress } = useMusicProgress();
+  const pct = isCurrent ? Math.max(0, Math.min(100, progress * 100)) : 0;
+
+  return (
+    <div className="mt-1.5 h-1 w-full rounded-full bg-white/15 overflow-hidden">
+      <div
+        className="h-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-[width] duration-150"
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+});
+
+const FullMusicSeekBar = React.memo(function FullMusicSeekBar({
+  isCurrent,
+  track,
+  contextId,
+  togglePlay,
+  seek,
+}: {
+  isCurrent: boolean;
+  track: MusicTrack;
+  contextId?: string;
+  togglePlay: (track?: MusicTrack, contextId?: string) => void;
+  seek: (fraction: number) => void;
+}) {
+  const { progress, currentTime, duration } = useMusicProgress();
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  const pct = isCurrent ? Math.max(0, Math.min(100, progress * 100)) : 0;
+  const elapsedSec = isCurrent ? currentTime : 0;
+  const totalSec = isCurrent ? duration : 30;
+
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const bar = progressBarRef.current;
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    if (!isCurrent && track.previewUrl) {
+      togglePlay(track, contextId);
+      window.setTimeout(() => seek(fraction), 80);
+      return;
+    }
+    seek(fraction);
+  };
+
+  return (
+    <div className="mt-2.5 space-y-1">
+      <div
+        ref={progressBarRef}
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek track position"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(totalSec)}
+        aria-valuenow={Math.round(elapsedSec)}
+        onClick={handleSeek}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            seek(Math.min(1, progress + 0.1));
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            seek(Math.max(0, progress - 0.1));
+          }
+        }}
+        className="relative h-2 rounded-full bg-black/35 border border-white/10 cursor-pointer flex items-center"
+      >
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-pink-500 via-rose-400 to-amber-300 transition-[width] duration-150"
+          style={{ width: `${pct}%` }}
+        />
+        <span
+          style={{ left: `calc(${pct}% - 6px)` }}
+          className={`absolute w-3 h-3 rounded-full bg-white shadow-[0_0_8px_#ec4899] transition-transform ${
+            isCurrent ? 'scale-100' : 'scale-75 opacity-75'
+          }`}
+        />
+      </div>
+      <div className="flex items-center justify-between text-[10px] font-mono-num opacity-70">
+        <span>{formatTime(elapsedSec)}</span>
+        <span>{formatTime(totalSec)}</span>
+      </div>
+    </div>
+  );
+});
+
+export const MusicMessageBubble = React.memo(function MusicMessageBubble({
   track,
   isMine,
   compact,
@@ -51,9 +145,6 @@ export function MusicMessageBubble({
   const {
     currentTrack,
     isPlaying,
-    progress,
-    currentTime,
-    duration,
     activeContextId,
     isMuted,
     togglePlay,
@@ -63,15 +154,11 @@ export function MusicMessageBubble({
 
   const [particles, setParticles] = useState<NoteParticle[]>([]);
   const particleIdRef = useRef(0);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   const isCurrent =
     currentTrack?.id === track.id &&
     (!contextId || !activeContextId || activeContextId === contextId);
   const playingThis = isCurrent && isPlaying;
-  const pct = isCurrent ? Math.max(0, Math.min(100, progress * 100)) : 0;
-  const elapsedSec = isCurrent ? currentTime : 0;
-  const totalSec = isCurrent ? duration : 30;
   const artwork = track.artworkUrl || getTrackAvatarFallback(track.title);
   const showCaption = isCustomCaption(caption, track);
 
@@ -109,6 +196,8 @@ export function MusicMessageBubble({
           <img
             src={artwork}
             alt={track.title}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className={`w-full h-full object-cover ${playingThis ? 'scale-105' : ''} transition-transform`}
           />
@@ -128,12 +217,7 @@ export function MusicMessageBubble({
         <div className="flex-1 min-w-0">
           <div className="text-xs font-bold truncate">{track.title}</div>
           <div className="text-[11px] opacity-75 truncate">{track.artist}</div>
-          <div className="mt-1.5 h-1 w-full rounded-full bg-white/15 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-all"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          <CompactMusicProgressBar isCurrent={isCurrent} />
         </div>
 
         {track.externalUrl && (
@@ -152,32 +236,17 @@ export function MusicMessageBubble({
     );
   }
 
-  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    const bar = progressBarRef.current;
-    if (!bar) return;
-    const rect = bar.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    if (!isCurrent && track.previewUrl) {
-      togglePlay(track, contextId);
-      window.setTimeout(() => seek(fraction), 80);
-      return;
-    }
-    seek(fraction);
-  };
-
   const bubbleThemeClasses = theme
     ? isMine
       ? `${theme.sentBubbleClass} rounded-br-sm border-white/15`
       : `${theme.receivedBubbleClass} rounded-bl-sm border-white/10`
-    : 'bg-[#11121A]/90 border-white/15 text-white';
+    : 'bg-[#11121A]/95 md:bg-[#11121A]/90 border-white/15 text-white';
 
   return (
     <div
       className={`relative overflow-hidden w-full ${
         compact ? 'max-w-full' : 'max-w-[320px] sm:max-w-[360px]'
-      } rounded-[1.75rem] p-4 backdrop-blur-xl shadow-xl border transition-all duration-300 ${bubbleThemeClasses} ${
+      } rounded-[1.75rem] p-4 md:backdrop-blur-xl shadow-xl border transition-all duration-300 ${bubbleThemeClasses} ${
         playingThis
           ? 'shadow-[0_0_35px_rgba(236,72,153,0.35)] ring-1 ring-pink-500/40'
           : ''
@@ -268,6 +337,8 @@ export function MusicMessageBubble({
                 <img
                   src={artwork}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -288,16 +359,18 @@ export function MusicMessageBubble({
               <img
                 src={artwork}
                 alt={track.title}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className={`w-full h-full object-cover transition-transform duration-500 ${
                   playingThis ? 'scale-105' : 'group-hover/art:scale-105'
                 }`}
               />
               <span
-                className={`absolute inset-0 m-auto w-10 h-10 rounded-full backdrop-blur-md border border-white/30 flex items-center justify-center text-white transition-all ${
+                className={`absolute inset-0 m-auto w-10 h-10 rounded-full md:backdrop-blur-md border border-white/30 flex items-center justify-center text-white transition-all ${
                   playingThis
-                    ? 'bg-pink-600/80 ring-2 ring-white/50 scale-100'
-                    : 'bg-black/45 hover:bg-black/65'
+                    ? 'bg-pink-600/85 ring-2 ring-white/50 scale-100'
+                    : 'bg-black/55 hover:bg-black/70'
                 }`}
               >
                 {playingThis ? (
@@ -383,43 +456,13 @@ export function MusicMessageBubble({
         </div>
 
         {/* Interactive Seekable Progress Bar */}
-        <div className="mt-2.5 space-y-1">
-          <div
-            ref={progressBarRef}
-            role="slider"
-            tabIndex={0}
-            aria-label="Seek track position"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(totalSec)}
-            aria-valuenow={Math.round(elapsedSec)}
-            onClick={handleSeek}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                seek(Math.min(1, progress + 0.1));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                seek(Math.max(0, progress - 0.1));
-              }
-            }}
-            className="relative h-2 rounded-full bg-black/35 border border-white/10 cursor-pointer flex items-center"
-          >
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-pink-500 via-rose-400 to-amber-300 transition-[width] duration-100"
-              style={{ width: `${pct}%` }}
-            />
-            <span
-              style={{ left: `calc(${pct}% - 6px)` }}
-              className={`absolute w-3 h-3 rounded-full bg-white shadow-[0_0_8px_#ec4899] transition-transform ${
-                isCurrent ? 'scale-100' : 'scale-75 opacity-75'
-              }`}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10px] font-mono-num opacity-70">
-            <span>{formatTime(elapsedSec)}</span>
-            <span>{formatTime(totalSec)}</span>
-          </div>
-        </div>
+        <FullMusicSeekBar
+          isCurrent={isCurrent}
+          track={track}
+          contextId={contextId}
+          togglePlay={togglePlay}
+          seek={seek}
+        />
 
         {/* Optional Sender Caption */}
         {showCaption && (
@@ -430,4 +473,4 @@ export function MusicMessageBubble({
       </div>
     </div>
   );
-}
+});

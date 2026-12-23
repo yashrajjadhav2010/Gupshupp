@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { Compass, Flame, MessageCircle, Plus, User } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -9,25 +9,29 @@ interface BottomNavProps {
   onOpenCreateSpark: () => void;
 }
 
-export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
+export const BottomNav = React.memo(function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
   const { activeTab, setActiveTab, activeChatId, chats, currentUser } = useApp();
   const { activeRoom } = useWatchParty();
+
+  const totalUnread = useMemo(
+    () =>
+      chats.reduce((sum, c) => {
+        if (!currentUser || c.deleted_by?.includes(currentUser.id)) return sum;
+        if (c.locked_by?.includes(currentUser.id) && currentUser.vault_settings?.hideLockedChats) {
+          return sum;
+        }
+        return sum + (c.unread_counts?.[currentUser.id] || 0);
+      }, 0),
+    [chats, currentUser]
+  );
 
   // Hide mobile bottom nav while inside an active full-screen chat or active Watch Party room
   if ((activeTab === 'chats' && activeChatId) || (activeTab === 'watch' && activeRoom)) {
     return null;
   }
 
-  const totalUnread = chats.reduce((sum, c) => {
-    if (!currentUser || c.deleted_by?.includes(currentUser.id)) return sum;
-    if (c.locked_by?.includes(currentUser.id) && currentUser.vault_settings?.hideLockedChats) {
-      return sum;
-    }
-    return sum + (c.unread_counts?.[currentUser.id] || 0);
-  }, 0);
-
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1 bg-[#08090f]/92 backdrop-blur-2xl border-t border-white/10">
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1 bg-[#08090f]/97 md:bg-[#08090f]/92 md:backdrop-blur-2xl border-t border-white/10">
       <div className="grid grid-cols-5 items-center h-14 max-w-md mx-auto">
         {/* Chats */}
         <button
@@ -152,6 +156,7 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
                 <img
                   src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
                   alt="Profile"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-full rounded-full object-cover"
                 />
@@ -173,4 +178,4 @@ export function BottomNav({ onOpenCreateSpark }: BottomNavProps) {
       </div>
     </nav>
   );
-}
+});

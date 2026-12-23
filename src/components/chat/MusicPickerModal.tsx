@@ -11,7 +11,7 @@ interface MusicPickerContentProps {
   variant?: 'modal' | 'drawer';
 }
 
-export function MusicPickerContent({
+export const MusicPickerContent = React.memo(function MusicPickerContent({
   onSelect,
   selectedTrackId,
   variant = 'modal',
@@ -139,6 +139,8 @@ export function MusicPickerContent({
                     <img
                       src={track.artworkUrl || getTrackAvatarFallback(track.title)}
                       alt={track.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
@@ -234,7 +236,7 @@ export function MusicPickerContent({
       </div>
     </div>
   );
-}
+});
 
 interface MusicPickerModalProps {
   isOpen: boolean;

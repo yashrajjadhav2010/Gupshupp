@@ -416,7 +416,7 @@ export function Profile({
             <div className="relative h-24 sm:h-28 rounded-t-3xl bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
               <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
               <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
-              <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/45 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+              <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/65 md:bg-black/45 md:backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
                 {currentUser.vibe}
               </div>
             </div>
@@ -1062,13 +1062,13 @@ export function Profile({
                     {isPinnedTile && (
                       <span
                         title="Pinned Spark"
-                        className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-fuchsia-600/85 backdrop-blur-md flex items-center justify-center text-white shadow"
+                        className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-fuchsia-600/95 md:bg-fuchsia-600/85 md:backdrop-blur-md flex items-center justify-center text-white shadow"
                       >
                         <Pin className="w-3 h-3 fill-white" />
                       </span>
                     )}
                     {s.music_track && (
-                      <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white">
+                      <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/55 md:backdrop-blur-md flex items-center justify-center text-white">
                         <Music2 className="w-3 h-3 text-fuchsia-300" />
                       </span>
                     )}

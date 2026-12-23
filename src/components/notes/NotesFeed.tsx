@@ -9,6 +9,7 @@ import {
   getLocallyLikedNoteIds,
 } from '../../lib/notes';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { UserProfile } from '../../types';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -19,7 +20,10 @@ interface NotesFeedProps {
   onSelectNoteUser: (user: UserProfile, orderedUsers: UserProfile[]) => void;
 }
 
-export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps) {
+export const NotesFeed = React.memo(function NotesFeed({
+  variant = 'full',
+  onSelectNoteUser,
+}: NotesFeedProps) {
   const { currentUser, users, follows, blockedUsers, notifications, messagesByChat } = useApp();
   const [composerOpen, setComposerOpen] = useState(false);
 
@@ -116,8 +120,13 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
             >
               <div className="flex items-center gap-1.5">
                 <img
-                  src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+                  src={optimizeCloudinaryUrl(
+                    currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                    { width: 96 }
+                  )}
                   alt="Your note"
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-6 h-6 rounded-full object-cover shrink-0 border border-white/15"
                 />
@@ -158,8 +167,13 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
               >
                 <div className="flex items-center gap-1.5">
                   <img
-                    src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                    src={optimizeCloudinaryUrl(
+                      u.avatar_url || getUserAvatarFallback(u.handle),
+                      { width: 96 }
+                    )}
                     alt={u.display_name}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-6 h-6 rounded-full object-cover border border-white/20 shrink-0"
                   />
@@ -216,8 +230,13 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
             >
               <div className="flex items-center gap-2 pr-6">
                 <img
-                  src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+                  src={optimizeCloudinaryUrl(
+                    currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                    { width: 96 }
+                  )}
                   alt={currentUser.display_name}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-full object-cover border border-white/20 shrink-0"
                 />
@@ -292,8 +311,13 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
             className="w-36 shrink-0 rounded-2xl bg-[#11121A] border border-dashed border-white/20 hover:border-fuchsia-400/60 p-3 flex flex-col items-center justify-center gap-2 text-center transition-colors"
           >
             <img
-              src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
+              src={optimizeCloudinaryUrl(
+                currentUser.avatar_url || getUserAvatarFallback(currentUser.handle),
+                { width: 96 }
+              )}
               alt={currentUser.display_name}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="w-10 h-10 rounded-full object-cover"
             />
@@ -313,8 +337,13 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
             >
               <div className="flex items-center gap-2">
                 <img
-                  src={u.avatar_url || getUserAvatarFallback(u.handle)}
+                  src={optimizeCloudinaryUrl(
+                    u.avatar_url || getUserAvatarFallback(u.handle),
+                    { width: 96 }
+                  )}
                   alt={u.display_name}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-full object-cover border border-white/20 shrink-0"
                 />
@@ -378,4 +407,4 @@ export function NotesFeed({ variant = 'full', onSelectNoteUser }: NotesFeedProps
       <NoteComposerModal isOpen={composerOpen} onClose={() => setComposerOpen(false)} />
     </div>
   );
-}
+});

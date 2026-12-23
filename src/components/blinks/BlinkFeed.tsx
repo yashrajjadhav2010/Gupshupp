@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Loader2, Plus, Star } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
@@ -13,7 +13,10 @@ interface BlinkFeedProps {
   onOpenViewer: (authorId: string) => void;
 }
 
-export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
+export const BlinkFeed = React.memo(function BlinkFeed({
+  onOpenCreator,
+  onOpenViewer,
+}: BlinkFeedProps) {
   const {
     currentUser,
     usersById,
@@ -52,29 +55,39 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
     return () => observer.disconnect();
   }, [hasMoreBlinks, loadingMoreBlinks, loadMoreBlinks, blinks.length]);
 
+  const { byAuthor, myBlinks, myHasCloseFriends, otherAuthors } = useMemo(() => {
+    const empty = {
+      byAuthor: new Map<string, BlinkStory[]>(),
+      myBlinks: [] as BlinkStory[],
+      myHasCloseFriends: false,
+      otherAuthors: [] as string[],
+    };
+    if (!currentUser) return empty;
+    const now = new Date();
+    const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
+    const followingIds = getFollowingIdSet(follows, currentUser.id);
+    const map = new Map<string, BlinkStory[]>();
+    for (const b of blinks) {
+      if (
+        !mutedSet.has(b.author_id) &&
+        new Date(b.expires_at) > now &&
+        canViewerSeeBlink(b, currentUser.id, usersById[b.author_id], followingIds, usersById)
+      ) {
+        const list = map.get(b.author_id) || [];
+        list.push(b);
+        map.set(b.author_id, list);
+      }
+    }
+    const mine = map.get(currentUser.id) || [];
+    return {
+      byAuthor: map,
+      myBlinks: mine,
+      myHasCloseFriends: mine.some((b) => isCloseFriendsBlink(b)),
+      otherAuthors: Array.from(map.keys()).filter((id) => id !== currentUser.id),
+    };
+  }, [blinks, currentUser, follows, usersById]);
+
   if (!currentUser) return null;
-
-  const now = new Date();
-  const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
-  const followingIds = getFollowingIdSet(follows, currentUser.id);
-  const activeBlinks = blinks.filter(
-    (b) =>
-      !mutedSet.has(b.author_id) &&
-      new Date(b.expires_at) > now &&
-      canViewerSeeBlink(b, currentUser.id, usersById[b.author_id], followingIds, usersById)
-  );
-
-  // Group blinks by author_id
-  const byAuthor = new Map<string, BlinkStory[]>();
-  for (const b of activeBlinks) {
-    const list = byAuthor.get(b.author_id) || [];
-    list.push(b);
-    byAuthor.set(b.author_id, list);
-  }
-
-  const myBlinks = byAuthor.get(currentUser.id) || [];
-  const myHasCloseFriends = myBlinks.some((b) => isCloseFriendsBlink(b));
-  const otherAuthors = Array.from(byAuthor.keys()).filter((id) => id !== currentUser.id);
 
   return (
     <div className="px-4 py-2 border-b border-white/5">
@@ -105,6 +118,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
                 )}
                 alt="Your Blink"
                 loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
               />
@@ -158,6 +172,7 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
                     )}
                     alt={author?.display_name || 'User'}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
                   />
@@ -195,4 +210,4 @@ export function BlinkFeed({ onOpenCreator, onOpenViewer }: BlinkFeedProps) {
       </div>
     </div>
   );
-}
+});
