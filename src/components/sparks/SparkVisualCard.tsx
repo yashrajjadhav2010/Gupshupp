@@ -35,6 +35,7 @@ interface SparkVisualCardProps {
   onHashtagClick?: (tag: string) => void;
   currentUserId?: string;
   onVotePoll?: (spark: SparkPost, optionId: string) => void;
+  onOpenLikes?: (spark: SparkPost) => void;
   hideLikeCount?: boolean;
   variant?: 'feed' | 'lightbox' | 'tile';
   priority?: boolean;
@@ -47,6 +48,7 @@ export const SparkVisualCard = React.memo(function SparkVisualCard({
   onHashtagClick,
   currentUserId,
   onVotePoll,
+  onOpenLikes,
   hideLikeCount = false,
   variant = 'feed',
   priority = false,
@@ -649,12 +651,29 @@ export const SparkVisualCard = React.memo(function SparkVisualCard({
           {innerCard}
 
           <div className="pt-2 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
-            {!hideLikeCount && (
-              <span>
-                <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
-                {spark.likes.length === 1 ? 'Like' : 'Likes'}
-              </span>
-            )}
+            {!hideLikeCount &&
+              (onOpenLikes && spark.likes.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenLikes(spark);
+                  }}
+                  className="hover:text-white hover:underline transition-colors"
+                >
+                  <strong className="text-white font-bold font-mono-num">
+                    {spark.likes.length}
+                  </strong>{' '}
+                  {spark.likes.length === 1 ? 'Like' : 'Likes'}
+                </button>
+              ) : (
+                <span>
+                  <strong className="text-white font-bold font-mono-num">
+                    {spark.likes.length}
+                  </strong>{' '}
+                  {spark.likes.length === 1 ? 'Like' : 'Likes'}
+                </span>
+              ))}
             <span>
               <strong className="text-white font-bold font-mono-num">
                 {spark.comments_count}
@@ -829,14 +848,29 @@ export const SparkVisualCard = React.memo(function SparkVisualCard({
           </div>
 
           <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
-            {!hideLikeCount && (
-              <span>
-                <strong className="text-white font-bold font-mono-num">
-                  {spark.likes.length}
-                </strong>{' '}
-                {spark.likes.length === 1 ? 'Like' : 'Likes'}
-              </span>
-            )}
+            {!hideLikeCount &&
+              (onOpenLikes && spark.likes.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenLikes(spark);
+                  }}
+                  className="hover:text-white hover:underline transition-colors"
+                >
+                  <strong className="text-white font-bold font-mono-num">
+                    {spark.likes.length}
+                  </strong>{' '}
+                  {spark.likes.length === 1 ? 'Like' : 'Likes'}
+                </button>
+              ) : (
+                <span>
+                  <strong className="text-white font-bold font-mono-num">
+                    {spark.likes.length}
+                  </strong>{' '}
+                  {spark.likes.length === 1 ? 'Like' : 'Likes'}
+                </span>
+              ))}
             <span>
               <strong className="text-white font-bold font-mono-num">
                 {spark.comments_count}
@@ -1039,12 +1073,27 @@ export const SparkVisualCard = React.memo(function SparkVisualCard({
           {threadBody}
 
           <div className="pt-2.5 border-t border-white/[0.08] flex items-center gap-5 text-xs text-zinc-400">
-            {!hideLikeCount && (
-              <span>
-                <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
-                {spark.likes.length === 1 ? 'Like' : 'Likes'}
-              </span>
-            )}
+            {!hideLikeCount &&
+              (onOpenLikes && spark.likes.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenLikes(spark);
+                  }}
+                  className="hover:text-white hover:underline transition-colors"
+                >
+                  <strong className="text-white font-bold font-mono-num">
+                    {spark.likes.length}
+                  </strong>{' '}
+                  {spark.likes.length === 1 ? 'Like' : 'Likes'}
+                </button>
+              ) : (
+                <span>
+                  <strong className="text-white font-bold font-mono-num">{spark.likes.length}</strong>{' '}
+                  {spark.likes.length === 1 ? 'Like' : 'Likes'}
+                </span>
+              ))}
             <span>
               <strong className="text-white font-bold font-mono-num">
                 {spark.comments_count}

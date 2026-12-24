@@ -102,9 +102,12 @@ interface MessageBubbleProps {
   onOpenReactionWheel: (msg: Message) => void;
   onQuickHeart: (msg: Message) => void;
   onToggleReaction: (msg: Message, emoji: string) => void;
+  onInspectReactions?: (msg: Message, initialEmoji?: string) => void;
+  onOpenMessageInfo?: (msg: Message) => void;
   onRevealHidden: (msg: Message) => void;
   onOpenViewOnce: (msg: Message) => void;
   onVotePoll: (msg: Message, optionId: string) => void;
+  onInspectPollVotes?: (msg: Message, optionId?: string) => void;
   onVoteOfficialPoll?: (msg: Message, optionIndex: number) => void;
   onRespondEvent?: (msg: Message, status: EventRsvpStatus) => void;
   onOpenGameArena: (msg: Message) => void;
@@ -445,9 +448,12 @@ export const MessageBubble = React.memo(function MessageBubble({
   onOpenReactionWheel,
   onQuickHeart,
   onToggleReaction,
+  onInspectReactions,
+  onOpenMessageInfo,
   onRevealHidden,
   onOpenViewOnce,
   onVotePoll,
+  onInspectPollVotes,
   onVoteOfficialPoll,
   onRespondEvent,
   onOpenGameArena,
@@ -945,7 +951,11 @@ export const MessageBubble = React.memo(function MessageBubble({
               <PollMessageBubble
                 message={message}
                 currentUserId={currentUserId}
+                usersById={usersById}
                 onVote={(optId) => onVotePoll(message, optId)}
+                onInspectVotes={
+                  onInspectPollVotes ? (optId) => onInspectPollVotes(message, optId) : undefined
+                }
               />
             ) : message.type === 'music' && message.music_track ? (
               <MusicMessageBubble
@@ -1644,78 +1654,141 @@ export const MessageBubble = React.memo(function MessageBubble({
         </div>
 
         {/* Reaction Badges */}
-        {reactionEntries.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-1 px-1">
-            {reactionEntries.map(([emoji, userIds]) => {
-              const reacted = userIds.includes(currentUserId);
-              const isAvatarReact = isAvatarReactionKey(emoji);
-              const isTagReact = isTagReactionKey(emoji);
-              const avatarMood = isAvatarReact ? getAvatarReactionMood(emoji) : null;
+        {reactionEntries.length > 0 && (() => {
+          const uniqueReactorIds: string[] = [];
+          const seenReactorIds = new Set<string>();
+          for (const [, uids] of reactionEntries) {
+            for (const uid of uids) {
+              if (!seenReactorIds.has(uid)) {
+                seenReactorIds.add(uid);
+                uniqueReactorIds.push(uid);
+              }
+            }
+          }
+          const canInspectInGroup = isGroup && Boolean(onInspectReactions);
 
-              return (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => onToggleReaction(message, emoji)}
-                  className={`px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border md:backdrop-blur-md active:scale-90 hover:scale-105 transition-transform duration-150 ${
-                    reacted
-                      ? 'bg-violet-700/80 md:bg-violet-600/35 border-fuchsia-400/55 text-white shadow-[0_2px_10px_rgba(192,38,211,0.28)]'
-                      : 'bg-[#151721]/95 md:bg-[#151721]/90 border-white/10 text-zinc-300 hover:bg-white/10'
-                  }`}
-                >
-                  {isAvatarReact ? (
-                    <>
-                      <span className="flex items-center -space-x-1.5">
-                        {userIds.slice(0, 3).map((uid) => {
-                          const reactor = usersById[uid];
-                          const syncedCustom = reactor?.vault_settings?.customAvatar;
-                          const useCustomVector = Boolean(syncedCustom) || uid === currentUserId || !reactor?.avatar_url;
-                          const cfg =
-                            syncedCustom ||
-                            (uid === currentUserId
-                              ? loadCustomAvatarConfig(uid)
-                              : getDefaultAvatarConfig(uid));
-                          return useCustomVector ? (
-                            <span
-                              key={uid}
-                              className="w-4 h-4 rounded-full overflow-hidden ring-1 ring-[#151721] inline-flex items-center justify-center bg-zinc-900"
-                            >
-                              <CustomAvatarSvg config={cfg} size={16} className="rounded-full" />
-                            </span>
-                          ) : (
-                            <img
-                              key={uid}
-                              src={reactor.avatar_url}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-4 h-4 rounded-full object-cover ring-1 ring-[#151721]"
-                            />
-                          );
-                        })}
-                      </span>
-                      <AnimatedEmoji emoji={avatarMood?.emoji || '😎'} size="xs" animate="hover" />
-                      {userIds.length > 1 && (
+          return (
+            <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
+              {reactionEntries.map(([emoji, userIds]) => {
+                const reacted = userIds.includes(currentUserId);
+                const isAvatarReact = isAvatarReactionKey(emoji);
+                const isTagReact = isTagReactionKey(emoji);
+                const avatarMood = isAvatarReact ? getAvatarReactionMood(emoji) : null;
+                const reactorNames = userIds
+                  .slice(0, 5)
+                  .map((uid) =>
+                    uid === currentUserId
+                      ? 'You'
+                      : usersById[uid]?.display_name?.split(' ')[0] || 'Member'
+                  )
+                  .join(', ');
+                const extraCount = userIds.length > 5 ? ` +${userIds.length - 5}` : '';
+
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    title={
+                      canInspectInGroup
+                        ? `${reactorNames}${extraCount} — Tap to see who reacted`
+                        : `${reactorNames}${extraCount}`
+                    }
+                    onClick={() =>
+                      canInspectInGroup
+                        ? onInspectReactions!(message, emoji)
+                        : onToggleReaction(message, emoji)
+                    }
+                    className={`px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border md:backdrop-blur-md active:scale-90 hover:scale-105 transition-transform duration-150 ${
+                      reacted
+                        ? 'bg-violet-700/80 md:bg-violet-600/35 border-fuchsia-400/55 text-white shadow-[0_2px_10px_rgba(192,38,211,0.28)]'
+                        : 'bg-[#151721]/95 md:bg-[#151721]/90 border-white/10 text-zinc-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {isAvatarReact ? (
+                      <>
+                        <span className="flex items-center -space-x-1.5">
+                          {userIds.slice(0, 3).map((uid) => {
+                            const reactor = usersById[uid];
+                            const syncedCustom = reactor?.vault_settings?.customAvatar;
+                            const useCustomVector =
+                              Boolean(syncedCustom) || uid === currentUserId || !reactor?.avatar_url;
+                            const cfg =
+                              syncedCustom ||
+                              (uid === currentUserId
+                                ? loadCustomAvatarConfig(uid)
+                                : getDefaultAvatarConfig(uid));
+                            return useCustomVector ? (
+                              <span
+                                key={uid}
+                                className="w-4 h-4 rounded-full overflow-hidden ring-1 ring-[#151721] inline-flex items-center justify-center bg-zinc-900"
+                              >
+                                <CustomAvatarSvg config={cfg} size={16} className="rounded-full" />
+                              </span>
+                            ) : (
+                              <img
+                                key={uid}
+                                src={reactor.avatar_url}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-4 h-4 rounded-full object-cover ring-1 ring-[#151721]"
+                              />
+                            );
+                          })}
+                        </span>
+                        <AnimatedEmoji emoji={avatarMood?.emoji || '😎'} size="xs" animate="hover" />
+                        {userIds.length > 1 && (
+                          <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                        )}
+                      </>
+                    ) : isTagReact ? (
+                      <>
+                        <span className="font-black tracking-wide text-[10px] text-fuchsia-200">
+                          {getTagReactionText(emoji)}
+                        </span>
                         <span className="font-mono-num text-[10px]">{userIds.length}</span>
-                      )}
-                    </>
-                  ) : isTagReact ? (
-                    <>
-                      <span className="font-black tracking-wide text-[10px] text-fuchsia-200">
-                        {getTagReactionText(emoji)}
-                      </span>
-                      <span className="font-mono-num text-[10px]">{userIds.length}</span>
-                    </>
-                  ) : (
-                    <>
-                      <AnimatedEmoji emoji={emoji} size="sm" animate="hover" />
-                      <span className="font-mono-num text-[10px]">{userIds.length}</span>
-                    </>
+                      </>
+                    ) : (
+                      <>
+                        <AnimatedEmoji emoji={emoji} size="sm" animate="hover" />
+                        <span className="font-mono-num text-[10px]">{userIds.length}</span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+
+              {canInspectInGroup && uniqueReactorIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onInspectReactions!(message, 'all')}
+                  title="See who reacted"
+                  aria-label={`See who reacted (${uniqueReactorIds.length})`}
+                  className="px-1.5 py-0.5 rounded-full bg-[#151721]/95 border border-white/10 hover:border-fuchsia-400/45 hover:bg-white/10 inline-flex items-center gap-1 active:scale-95 transition-all"
+                >
+                  <span className="flex items-center -space-x-1.5">
+                    {uniqueReactorIds.slice(0, 3).map((uid) => {
+                      const reactor = usersById[uid];
+                      return (
+                        <img
+                          key={uid}
+                          src={reactor?.avatar_url || getUserAvatarFallback(reactor?.handle || uid)}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="w-3.5 h-3.5 rounded-full object-cover ring-1 ring-[#151721]"
+                        />
+                      );
+                    })}
+                  </span>
+                  {uniqueReactorIds.length > 3 && (
+                    <span className="text-[10px] font-mono-num text-zinc-400">
+                      +{uniqueReactorIds.length - 3}
+                    </span>
                   )}
                 </button>
-              );
-            })}
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
 
         {/* Broadcast Channel Post Comments Trigger */}
         {isBroadcastChannel && !message.is_deleted && !officialAlert && onOpenComments && (
@@ -1786,32 +1859,78 @@ export const MessageBubble = React.memo(function MessageBubble({
                   ? `Sends ${scheduledLabel}`
                   : timeLabel}
               </span>
-              {isMine && !message.is_deleted && (
-                <span className="inline-flex items-center gap-0.5">
-                  {isOfflinePending ? (
-                    <Clock
-                      className="w-3 h-3 text-amber-400 inline"
-                      aria-label="Waiting for network"
-                    />
-                  ) : isPendingScheduled ? (
-                    <Clock className="w-3 h-3 text-sky-400 inline" />
-                  ) : message.is_read ? (
-                    <>
-                      <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
-                      {message.type === 'music' && (
-                        <span className="text-[10px] text-fuchsia-400 font-sans font-semibold">Seen</span>
+              {isMine && !message.is_deleted && (() => {
+                const seenOtherIds = isGroup
+                  ? (message.seen_by || []).filter(
+                      (uid) => uid !== message.sender_id && uid !== currentUserId
+                    )
+                  : [];
+                return (
+                  <span className="inline-flex items-center gap-1">
+                    {isOfflinePending ? (
+                      <Clock
+                        className="w-3 h-3 text-amber-400 inline"
+                        aria-label="Waiting for network"
+                      />
+                    ) : isPendingScheduled ? (
+                      <Clock className="w-3 h-3 text-sky-400 inline" />
+                    ) : message.is_read ? (
+                      <>
+                        <CheckCheck className="w-3.5 h-3.5 text-fuchsia-400 inline" />
+                        {message.type === 'music' && (
+                          <span className="text-[10px] text-fuchsia-400 font-sans font-semibold">Seen</span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
+                        {message.type === 'music' && (
+                          <span className="text-[10px] text-zinc-500 font-sans">Sent</span>
+                        )}
+                      </>
+                    )}
+                    {isGroup &&
+                      !isOfflinePending &&
+                      !isPendingScheduled &&
+                      seenOtherIds.length > 0 &&
+                      onOpenMessageInfo && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenMessageInfo(message);
+                          }}
+                          title={`Seen by ${seenOtherIds.length} member${seenOtherIds.length === 1 ? '' : 's'}`}
+                          aria-label={`Seen by ${seenOtherIds.length} member${seenOtherIds.length === 1 ? '' : 's'}`}
+                          className="inline-flex items-center gap-1 pl-0.5 pr-1 py-0.5 rounded-full hover:bg-white/10 active:scale-95 transition-all"
+                        >
+                          <span className="flex items-center -space-x-1">
+                            {seenOtherIds.slice(0, 3).map((uid) => {
+                              const viewer = usersById[uid];
+                              return (
+                                <img
+                                  key={uid}
+                                  src={
+                                    viewer?.avatar_url ||
+                                    getUserAvatarFallback(viewer?.handle || uid)
+                                  }
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-3.5 h-3.5 rounded-full object-cover ring-1 ring-[#0b0c12]"
+                                />
+                              );
+                            })}
+                          </span>
+                          {seenOtherIds.length > 3 && (
+                            <span className="text-[9px] text-zinc-300 font-mono-num">
+                              +{seenOtherIds.length - 3}
+                            </span>
+                          )}
+                        </button>
                       )}
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-zinc-500 inline" />
-                      {message.type === 'music' && (
-                        <span className="text-[10px] text-zinc-500 font-sans">Sent</span>
-                      )}
-                    </>
-                  )}
-                </span>
-              )}
+                  </span>
+                );
+              })()}
             </div>
           );
         })()}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Archive,
@@ -50,6 +50,7 @@ import { CommentsSheet } from './CommentsSheet';
 import { RepostModal } from './RepostModal';
 import { SaveToCollectionModal } from './SaveToCollectionModal';
 import { SharePostModal } from './SharePostModal';
+import { SparkLikesModal } from './SparkLikesModal';
 import { SparkVisualCard } from './SparkVisualCard';
 import { MentionText } from '../common/MentionAutocomplete';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -95,7 +96,11 @@ export function SparkFeed({
   const [commentsSpark, setCommentsSpark] = useState<SparkPost | null>(null);
   const [repostTargetSpark, setRepostTargetSpark] = useState<SparkPost | null>(null);
   const [shareSpark, setShareSpark] = useState<SparkPost | null>(null);
+  const [likesSparkId, setLikesSparkId] = useState<string | null>(null);
   const [collectionModalSpark, setCollectionModalSpark] = useState<SparkPost | null>(null);
+  const handleOpenLikes = useCallback((target: SparkPost) => {
+    setLikesSparkId(target.id);
+  }, []);
   const [menuSpark, setMenuSpark] = useState<SparkPost | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [showScheduledSheet, setShowScheduledSheet] = useState(false);
@@ -659,6 +664,7 @@ export function SparkFeed({
                     onHashtagClick={onHashtagClick}
                     currentUserId={currentUser.id}
                     onVotePoll={(targetSpark, optId) => void voteSparkPoll(targetSpark, optId)}
+                    onOpenLikes={hideLikesHere ? undefined : handleOpenLikes}
                     hideLikeCount={hideLikesHere}
                     variant="feed"
                     priority={index === activeSparkIndex || index === activeSparkIndex + 1}
@@ -723,23 +729,38 @@ export function SparkFeed({
 
                   {/* Right Action Rail */}
                   <div className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] md:bottom-8 z-20 flex flex-col items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleSparkLike(spark);
-                      }}
-                      className="flex flex-col items-center gap-1 text-white"
-                    >
-                      <span className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform">
+                    <div className="flex flex-col items-center gap-0.5 text-white">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSparkLike(spark);
+                        }}
+                        aria-label={liked ? 'Unlike Spark' : 'Like Spark'}
+                        className="w-11 h-11 rounded-full bg-black/70 md:bg-black/55 md:backdrop-blur-md border border-white/15 flex items-center justify-center hover:scale-110 transition-transform"
+                      >
                         <Heart
                           className={`w-5 h-5 ${liked ? 'fill-rose-500 text-rose-500' : 'text-white'}`}
                         />
-                      </span>
-                      <span className="text-xs font-bold font-mono-num">
-                        {hideLikesHere ? 'Hidden' : spark.likes.length}
-                      </span>
-                    </button>
+                      </button>
+                      {!hideLikesHere && spark.likes.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLikesSparkId(spark.id);
+                          }}
+                          aria-label={`View ${spark.likes.length} likes`}
+                          className="min-w-[36px] min-h-[26px] px-1.5 rounded-lg text-xs font-bold font-mono-num text-white hover:text-rose-300 hover:bg-white/10 transition-colors"
+                        >
+                          {spark.likes.length}
+                        </button>
+                      ) : (
+                        <span className="min-h-[26px] inline-flex items-center text-xs font-bold font-mono-num">
+                          {hideLikesHere ? 'Hidden' : spark.likes.length}
+                        </span>
+                      )}
+                    </div>
 
                     <button
                       type="button"
@@ -1333,6 +1354,11 @@ export function SparkFeed({
       />
       <RepostModal spark={repostTargetSpark} onClose={() => setRepostTargetSpark(null)} />
       <SharePostModal spark={shareSpark} onClose={() => setShareSpark(null)} />
+      <SparkLikesModal
+        spark={likesSparkId ? sparks.find((s) => s.id === likesSparkId) || null : null}
+        onClose={() => setLikesSparkId(null)}
+        onViewProfile={onViewProfile}
+      />
       <SaveToCollectionModal
         spark={collectionModalSpark}
         onClose={() => setCollectionModalSpark(null)}

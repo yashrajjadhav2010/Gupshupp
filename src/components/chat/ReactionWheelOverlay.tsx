@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Copy,
+  Eye,
   Flag,
   Forward,
   Pencil,
@@ -12,9 +13,11 @@ import {
   Star,
   Tag,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { QUICK_REACTION_EMOJIS } from '../../lib/constants';
+import { isAlertPollReactionKey } from '../../lib/officialAlerts';
 import { useApp } from '../../contexts/AppContext';
 import {
   AVATAR_REACTION_MOODS,
@@ -62,6 +65,8 @@ interface ReactionWheelOverlayProps {
   onEdit?: () => void;
   onDelete?: () => void;
   onReport?: () => void;
+  onInspectReactions?: () => void;
+  onOpenMessageInfo?: () => void;
 }
 
 export function ReactionWheelOverlay({
@@ -81,6 +86,8 @@ export function ReactionWheelOverlay({
   onEdit,
   onDelete,
   onReport,
+  onInspectReactions,
+  onOpenMessageInfo,
 }: ReactionWheelOverlayProps) {
   const [showFullPicker, setShowFullPicker] = useState(false);
   const [customTagInput, setCustomTagInput] = useState('');
@@ -98,6 +105,11 @@ export function ReactionWheelOverlay({
   const { currentUser } = useApp();
 
   if (!message) return null;
+
+  const reactionEntries = Object.entries(message.reactions || {}).filter(
+    ([key, userIds]) => !isAlertPollReactionKey(key) && Array.isArray(userIds) && userIds.length > 0
+  );
+  const totalReactions = reactionEntries.reduce((sum, [, uids]) => sum + uids.length, 0);
 
   const avatarConfig =
     currentUser?.id === currentUserId && currentUser.vault_settings?.customAvatar
@@ -325,6 +337,35 @@ export function ReactionWheelOverlay({
 
         {/* Action Sheet */}
         <div className="rounded-2xl bg-[#11121A] border border-white/15 overflow-hidden shadow-2xl divide-y divide-white/5">
+          {totalReactions > 0 && onInspectReactions && (
+            <button
+              type="button"
+              onClick={() => {
+                onInspectReactions();
+                onClose();
+              }}
+              className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/5 active:bg-white/10 flex items-center justify-between gap-3"
+            >
+              <span className="flex items-center gap-3">
+                <Users className="w-4 h-4 text-fuchsia-400" />
+                <span>View Reactions</span>
+              </span>
+              <span className="text-xs font-mono-num text-zinc-400">{totalReactions}</span>
+            </button>
+          )}
+          {onOpenMessageInfo && !message.is_deleted && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMessageInfo();
+                onClose();
+              }}
+              className="w-full min-h-[48px] px-4 py-3 text-left text-sm font-medium text-zinc-100 hover:bg-white/5 active:bg-white/10 flex items-center gap-3"
+            >
+              <Eye className="w-4 h-4 text-sky-400" />
+              <span>Message Info &amp; Seen By</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

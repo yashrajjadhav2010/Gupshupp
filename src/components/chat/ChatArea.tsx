@@ -74,8 +74,11 @@ import { parseChatAmaBox } from '../../lib/ama';
 import { YouTubeLookupResult } from '../../lib/musicJam';
 import { LiveThemeBackground } from './LiveThemeBackground';
 import { MessageBubble } from './MessageBubble';
+import { MessageInfoModal } from './MessageInfoModal';
+import { MessageReactionsModal } from './MessageReactionsModal';
 import { MusicJamBar } from './MusicJamBar';
 import { JamPickerTab, MusicJamPickerModal } from './MusicJamPickerModal';
+import { PollVotesModal } from './PollVotesModal';
 import { PunchBoardThreads } from './PunchBoardThreads';
 import { classifyReactionEmoji, ReactionEffectKind } from './ReactionBubbleEffects';
 import {
@@ -96,7 +99,10 @@ import {
   isOfficialUpdatesThread,
   VerificationBadge,
 } from '../common/VerificationBadge';
-import { canUserPostInOfficialThread } from '../../lib/officialAlerts';
+import {
+  canUserPostInOfficialThread,
+  isAlertPollReactionKey,
+} from '../../lib/officialAlerts';
 
 interface ChatAreaProps {
   chat: Chat;
@@ -266,6 +272,15 @@ export function ChatArea({
 
   // Overlays
   const [reactionTarget, setReactionTarget] = useState<Message | null>(null);
+  const [reactionsInspectTarget, setReactionsInspectTarget] = useState<{
+    messageId: string;
+    emoji?: string;
+  } | null>(null);
+  const [messageInfoId, setMessageInfoId] = useState<string | null>(null);
+  const [pollInspectTarget, setPollInspectTarget] = useState<{
+    messageId: string;
+    optionId?: string;
+  } | null>(null);
   const [forwardTarget, setForwardTarget] = useState<Message | null>(null);
   const [ephemeralTarget, setEphemeralTarget] = useState<Message | null>(null);
   const [mediaLightboxMsg, setMediaLightboxMsg] = useState<Message | null>(null);
@@ -307,6 +322,9 @@ export function ChatArea({
   useEffect(() => {
     setShowHeaderMenu(false);
     setDismissedBirthdayBanner(false);
+    setReactionsInspectTarget(null);
+    setMessageInfoId(null);
+    setPollInspectTarget(null);
   }, [chat.id]);
 
   const [dismissedBirthdayBanner, setDismissedBirthdayBanner] = useState(false);
@@ -818,6 +836,18 @@ export function ChatArea({
 
   const handleOpenReactionWheelFromBubble = useCallback((m: Message) => {
     setReactionTarget(m);
+  }, []);
+
+  const handleInspectReactionsFromBubble = useCallback((m: Message, initialEmoji?: string) => {
+    setReactionsInspectTarget({ messageId: m.id, emoji: initialEmoji });
+  }, []);
+
+  const handleOpenMessageInfoFromBubble = useCallback((m: Message) => {
+    setMessageInfoId(m.id);
+  }, []);
+
+  const handleInspectPollVotesFromBubble = useCallback((m: Message, optionId?: string) => {
+    setPollInspectTarget({ messageId: m.id, optionId });
   }, []);
 
   const handleQuickHeartFromBubble = useCallback(
@@ -1678,9 +1708,12 @@ export function ChatArea({
                       onOpenReactionWheel={handleOpenReactionWheelFromBubble}
                       onQuickHeart={handleQuickHeartFromBubble}
                       onToggleReaction={applyReactionWithFeedback}
+                      onInspectReactions={handleInspectReactionsFromBubble}
+                      onOpenMessageInfo={handleOpenMessageInfoFromBubble}
                       onRevealHidden={revealHiddenMessage}
                       onOpenViewOnce={handleOpenViewOnceFromBubble}
                       onVotePoll={votePoll}
+                      onInspectPollVotes={handleInspectPollVotesFromBubble}
                       onVoteOfficialPoll={handleVoteOfficialPollFromBubble}
                       onRespondEvent={handleRespondEventFromBubble}
                       onOpenGameArena={handleOpenGameArenaFromBubble}
@@ -1961,6 +1994,63 @@ export function ChatArea({
                 : `Chat ${reactionTarget.type}`),
           });
         }}
+        onInspectReactions={
+          reactionTarget &&
+          Object.entries(reactionTarget.reactions || {}).some(
+            ([k, u]) => !isAlertPollReactionKey(k) && Array.isArray(u) && u.length > 0
+          )
+            ? () =>
+                setReactionsInspectTarget({
+                  messageId: reactionTarget.id,
+                  emoji: 'all',
+                })
+            : undefined
+        }
+        onOpenMessageInfo={
+          reactionTarget && !reactionTarget.is_deleted
+            ? () => setMessageInfoId(reactionTarget.id)
+            : undefined
+        }
+      />
+
+      <MessageReactionsModal
+        message={
+          reactionsInspectTarget
+            ? messages.find((m) => m.id === reactionsInspectTarget.messageId) || null
+            : null
+        }
+        initialEmoji={reactionsInspectTarget?.emoji}
+        currentUserId={currentUser.id}
+        usersById={usersById}
+        nicknames={chat.nicknames}
+        onClose={() => setReactionsInspectTarget(null)}
+        onToggleReaction={applyReactionWithFeedback}
+        onViewProfile={onViewProfile}
+      />
+
+      <MessageInfoModal
+        message={
+          messageInfoId ? messages.find((m) => m.id === messageInfoId) || null : null
+        }
+        chat={chat}
+        currentUserId={currentUser.id}
+        usersById={usersById}
+        onClose={() => setMessageInfoId(null)}
+        onViewProfile={onViewProfile}
+      />
+
+      <PollVotesModal
+        message={
+          pollInspectTarget
+            ? messages.find((m) => m.id === pollInspectTarget.messageId) || null
+            : null
+        }
+        initialOptionId={pollInspectTarget?.optionId}
+        currentUserId={currentUser.id}
+        usersById={usersById}
+        nicknames={chat.nicknames}
+        onClose={() => setPollInspectTarget(null)}
+        onViewProfile={onViewProfile}
       />
 
       <ChannelThreadModal
