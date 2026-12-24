@@ -14,6 +14,7 @@ import {
   createPublicShareHtmlMiddleware,
 } from './server/publicShareRoutes.ts';
 import { attachPushRoutes } from './server/pushRoutes.ts';
+import { attachRecapAutofillRoutes } from './server/recapAutofillRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachSeoRoutes } from './server/seoRoutes.ts';
 import { attachWatchParty } from './server/watchParty.ts';
@@ -32,6 +33,7 @@ async function startServer(): Promise<void> {
   attachMusicJamSync(io);
   attachWatchParty(app, io);
   attachPushRoutes(app);
+  attachRecapAutofillRoutes(app);
   attachYouTubeRoutes(app);
   attachReportRoutes(app, io);
   attachInviteRoutes(app, io);

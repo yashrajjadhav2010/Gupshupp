@@ -71,6 +71,7 @@ interface ChatComposerProps {
   onOpenScheduleModal: () => void;
   onToggleHiddenMode: () => void;
   onOpenAmaBoxModal: () => void;
+  onOpenRecap2026: () => void;
   onSetRecordingVoice: (val: boolean) => void;
   onSendVoice: (url: string, duration: number, waveform: number[]) => Promise<void>;
   onSendMessageText: (trimmedText: string) => Promise<void>;
@@ -119,6 +120,7 @@ export const ChatComposer = memo(
       onOpenScheduleModal,
       onToggleHiddenMode,
       onOpenAmaBoxModal,
+      onOpenRecap2026,
       onSetRecordingVoice,
       onSendVoice,
       onSendMessageText,
@@ -551,6 +553,20 @@ export const ChatComposer = memo(
                     <Sparkles className="w-4 h-4 text-emerald-400" />
                   </span>
                   <span>Anon Q&amp;A</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseToolsMenu();
+                    onOpenRecap2026();
+                  }}
+                  className="col-span-4 min-h-[44px] mt-0.5 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/15 via-fuchsia-500/15 to-violet-500/15 hover:from-amber-500/25 hover:to-fuchsia-500/25 border border-amber-400/30 flex items-center justify-between gap-2 text-xs font-bold text-amber-100 active:scale-[0.99] transition-all"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>Craft &amp; Share Your 2026 Recap</span>
+                  </span>
+                  <span className="text-[11px] text-amber-300 font-semibold">Open Studio</span>
                 </button>
               </div>
             )}

@@ -34,6 +34,16 @@ import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsMod
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
 import { NoteViewerModal } from './components/notes/NoteViewerModal';
+import { Recap2026StudioModal } from './components/recap/Recap2026StudioModal';
+import {
+  GroupRecap2026ViewerModal,
+  Recap2026ViewerModal,
+} from './components/recap/Recap2026ViewerModal';
+import type {
+  Recap2026ChapterId,
+  Recap2026GroupCardMeta,
+  Recap2026Payload,
+} from './types';
 import { isBirthdayPromptSnoozed } from './lib/birthdays';
 import { canViewerSeeNote } from './lib/notes';
 import { getFollowingIdSet } from './lib/privacy';
@@ -92,6 +102,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     lastRewardBanner,
     clearLastRewardBanner,
     updatePushPreferences,
+    sendMessage,
+    updateVaultSettings,
   } = useApp();
   const {
     activeRoom: activeWatchRoom,
@@ -145,6 +157,15 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showBirthdayPrompt, setShowBirthdayPrompt] = useState(false);
   const [birthdayPromptManual, setBirthdayPromptManual] = useState(false);
   const [birthdayWishUserId, setBirthdayWishUserId] = useState<string | null>(null);
+  const [showRecap2026Studio, setShowRecap2026Studio] = useState(false);
+  const [recap2026InitialChatId, setRecap2026InitialChatId] = useState<string | null>(null);
+  const [activeRecap2026View, setActiveRecap2026View] = useState<{
+    recap: Recap2026Payload;
+    initialChapterId?: Recap2026ChapterId;
+    sourceChatId?: string;
+  } | null>(null);
+  const [activeGroupRecap2026View, setActiveGroupRecap2026View] =
+    useState<Recap2026GroupCardMeta | null>(null);
   const [inAppAlert, setInAppAlert] = useState<{
     chatId: string;
     title: string;
@@ -298,11 +319,43 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       const uid = (event as CustomEvent<{ userId?: string }>).detail?.userId;
       if (uid) setBirthdayWishUserId(uid);
     };
+    const onOpenRecapStudio = (event: Event) => {
+      const chatId = (event as CustomEvent<{ chatId?: string }>).detail?.chatId || null;
+      setRecap2026InitialChatId(chatId);
+      setShowRecap2026Studio(true);
+    };
+    const onViewRecap = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          recap?: Recap2026Payload;
+          initialChapterId?: Recap2026ChapterId;
+          sourceChatId?: string;
+        }>
+      ).detail;
+      if (detail?.recap) {
+        setActiveRecap2026View({
+          recap: detail.recap,
+          initialChapterId: detail.initialChapterId,
+          sourceChatId: detail.sourceChatId,
+        });
+      }
+    };
+    const onViewGroupRecap = (event: Event) => {
+      const groupRecap = (event as CustomEvent<{ groupRecap?: Recap2026GroupCardMeta }>).detail
+        ?.groupRecap;
+      if (groupRecap) setActiveGroupRecap2026View(groupRecap);
+    };
     window.addEventListener('gupshup:open-birthday-prompt', onOpenPrompt);
     window.addEventListener('gupshup:open-birthday-wish', onOpenWish);
+    window.addEventListener('tashaan:open-recap-2026', onOpenRecapStudio);
+    window.addEventListener('tashaan:view-recap-2026', onViewRecap);
+    window.addEventListener('tashaan:view-group-recap-2026', onViewGroupRecap);
     return () => {
       window.removeEventListener('gupshup:open-birthday-prompt', onOpenPrompt);
       window.removeEventListener('gupshup:open-birthday-wish', onOpenWish);
+      window.removeEventListener('tashaan:open-recap-2026', onOpenRecapStudio);
+      window.removeEventListener('tashaan:view-recap-2026', onViewRecap);
+      window.removeEventListener('tashaan:view-group-recap-2026', onViewGroupRecap);
     };
   }, []);
 
@@ -944,6 +997,68 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       <BirthdayWishCardModal
         recipient={birthdayWishUserId ? usersById[birthdayWishUserId] || null : null}
         onClose={() => setBirthdayWishUserId(null)}
+      />
+
+      {/* 2026 Personal + App Recap Studio & Story Viewer */}
+      <Recap2026StudioModal
+        isOpen={showRecap2026Studio}
+        initialChatId={recap2026InitialChatId}
+        onClose={() => {
+          setShowRecap2026Studio(false);
+          setRecap2026InitialChatId(null);
+        }}
+      />
+      <Recap2026ViewerModal
+        recap={activeRecap2026View?.recap || null}
+        currentUserId={currentUser?.id}
+        viewerOwnRecap={currentUser?.vault_settings?.recap2026 || null}
+        initialChapterId={activeRecap2026View?.initialChapterId}
+        onClose={() => setActiveRecap2026View(null)}
+        onEditOwn={() => {
+          setActiveRecap2026View(null);
+          setShowRecap2026Studio(true);
+        }}
+        onSendToFriends={() => {
+          setActiveRecap2026View(null);
+          setShowRecap2026Studio(true);
+        }}
+        onOverridePersonality={(pid) => {
+          const cur = currentUser?.vault_settings?.recap2026;
+          if (!cur) return;
+          const updated = { ...cur, personalityOverrideId: pid, updatedAt: new Date().toISOString() };
+          void updateVaultSettings({ recap2026: updated });
+          setActiveRecap2026View((prev) => (prev ? { ...prev, recap: updated } : prev));
+        }}
+        onReactToRecap={async (targetRecap, emoji) => {
+          let cid = activeRecap2026View?.sourceChatId;
+          if (!cid && targetRecap.authorId) {
+            const res = await openOrCreateDirectChat(targetRecap.authorId);
+            cid = res.chatId;
+          }
+          if (!cid) return;
+          await sendMessage({
+            chatId: cid,
+            text: `${emoji} Reacted to ${targetRecap.authorName.split(' ')[0]}’s 2026 Recap`,
+            type: 'text',
+          });
+        }}
+        onReplyToRecap={async (targetRecap, text) => {
+          let cid = activeRecap2026View?.sourceChatId;
+          if (!cid && targetRecap.authorId) {
+            const res = await openOrCreateDirectChat(targetRecap.authorId);
+            cid = res.chatId;
+          }
+          if (!cid) return;
+          await sendMessage({
+            chatId: cid,
+            text: `Re: ${targetRecap.headline} — ${text}`,
+            type: 'text',
+          });
+        }}
+      />
+      <GroupRecap2026ViewerModal
+        groupRecap={activeGroupRecap2026View}
+        onClose={() => setActiveGroupRecap2026View(null)}
       />
 
       {/* Floating Watch Party Return Card when browsing other tabs while in a screening */}

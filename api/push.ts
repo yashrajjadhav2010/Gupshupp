@@ -1,7 +1,11 @@
 import net from 'node:net';
 import process from 'node:process';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import webpush, { type PushSubscription } from 'web-push';
+import {
+  sendNotification,
+  setVapidDetails,
+  type PushSubscription,
+} from 'web-push';
 
 type PushCategory = 'messages' | 'calls' | 'gamesAndStreaks' | 'social' | 'test';
 
@@ -73,25 +77,52 @@ const DEFAULT_PREFS: PushCategoryPreferences = {
 const MAX_SUBSCRIPTIONS_PER_USER = 8;
 const memoryFallbackSubs = new Map<string, StoredPushSubscription[]>();
 
+function cleanEnvValue(raw: string | undefined): string {
+  return (raw || '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+}
+
 function getVapidConfig(): {
   configured: boolean;
   publicKey: string;
   privateKey: string;
   subject: string;
+  reason?: 'missing_both' | 'missing_public_key' | 'missing_private_key' | 'invalid_vapid_keys';
+  error?: string;
 } {
-  const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const rawSubject = (process.env.VAPID_SUBJECT || 'mailto:support@tashaan.app').trim();
+  const publicKey = cleanEnvValue(process.env.VAPID_PUBLIC_KEY);
+  const privateKey = cleanEnvValue(process.env.VAPID_PRIVATE_KEY);
+  const rawSubject = cleanEnvValue(process.env.VAPID_SUBJECT) || 'mailto:support@tashaan.app';
   const subject =
     rawSubject.startsWith('mailto:') || rawSubject.startsWith('https://')
       ? rawSubject
       : 'mailto:support@tashaan.app';
 
-  const configured = Boolean(publicKey && privateKey);
-  if (configured) {
-    webpush.setVapidDetails(subject, publicKey, privateKey);
+  if (!publicKey && !privateKey) {
+    return { configured: false, publicKey: '', privateKey: '', subject, reason: 'missing_both' };
   }
-  return { configured, publicKey, privateKey, subject };
+  if (!publicKey) {
+    return { configured: false, publicKey: '', privateKey, subject, reason: 'missing_public_key' };
+  }
+  if (!privateKey) {
+    return { configured: false, publicKey, privateKey: '', subject, reason: 'missing_private_key' };
+  }
+
+  try {
+    setVapidDetails(subject, publicKey, privateKey);
+    return { configured: true, publicKey, privateKey, subject };
+  } catch (err) {
+    return {
+      configured: false,
+      publicKey: '',
+      privateKey: '',
+      subject,
+      reason: 'invalid_vapid_keys',
+      error: err instanceof Error ? err.message : 'Invalid VAPID key format.',
+    };
+  }
 }
 
 function getSupabaseAdminOrAnon(): SupabaseClient | null {
@@ -411,7 +442,7 @@ async function sendPushToRecipients(
       };
 
       try {
-        await webpush.sendNotification(pushSubscription, payload, {
+        await sendNotification(pushSubscription, payload, {
           TTL: input.category === 'calls' ? 35 : 60 * 60,
           urgency: input.category === 'calls' ? 'high' : 'normal',
         });
@@ -479,6 +510,8 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       configured: vapid.configured,
       publicKey: vapid.configured ? vapid.publicKey : null,
       configuredViaEnv: vapid.configured,
+      ...(vapid.reason ? { reason: vapid.reason } : {}),
+      ...(vapid.error ? { error: vapid.error } : {}),
     });
     return;
   }

@@ -1893,6 +1893,13 @@ export function ChatArea({
         }}
         onToggleHiddenMode={() => setIsHiddenMode((s) => !s)}
         onOpenAmaBoxModal={() => setShowAmaBoxModal(true)}
+        onOpenRecap2026={() => {
+          window.dispatchEvent(
+            new CustomEvent<{ chatId?: string }>('tashaan:open-recap-2026', {
+              detail: { chatId: chat.id },
+            })
+          );
+        }}
         onSetRecordingVoice={setRecordingVoice}
         onSendVoice={async (url, duration, waveform) => {
           await sendMessage({

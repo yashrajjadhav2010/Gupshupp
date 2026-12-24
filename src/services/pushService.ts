@@ -26,6 +26,9 @@ export interface PushServerConfig {
   supported: boolean;
   configured: boolean;
   publicKey: string | null;
+  reason?: string;
+  error?: string;
+  status?: number;
 }
 
 export type SubscribePushResult =
@@ -204,10 +207,19 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig> {
     supported?: boolean;
     configured?: boolean;
     publicKey?: string | null;
+    reason?: string;
+    error?: string;
   }>('/api/push/config', { cache: 'no-store' });
 
   if (!res.ok || !res.data || res.isHtml) {
-    return { supported: false, configured: false, publicKey: null };
+    return {
+      supported: false,
+      configured: false,
+      publicKey: null,
+      reason: res.isHtml ? 'endpoint_unavailable' : 'request_failed',
+      error: res.error || (res.status ? `Push config request failed (${res.status}).` : undefined),
+      status: res.status,
+    };
   }
 
   const publicKey =
@@ -215,13 +227,44 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig> {
       ? res.data.publicKey.trim()
       : null;
   const configured =
-    res.data.configured !== undefined ? Boolean(res.data.configured && publicKey) : Boolean(publicKey);
+    res.data.configured !== undefined
+      ? Boolean(res.data.configured && publicKey)
+      : Boolean(publicKey);
 
   return {
     supported: res.data.supported !== false,
     configured,
     publicKey,
+    reason: res.data.reason,
+    error: res.data.error,
+    status: res.status,
   };
+}
+
+function formatUnconfiguredPushNotice(config: PushServerConfig): string {
+  if (config.reason === 'invalid_vapid_keys') {
+    return `Device alerts enabled, but VAPID keys on the server are invalid${
+      config.error ? `: ${config.error}` : '.'
+    }`;
+  }
+  if (config.reason === 'missing_public_key') {
+    return 'Device alerts enabled! (VAPID_PUBLIC_KEY is missing on the server — add it and redeploy for closed-app push.)';
+  }
+  if (config.reason === 'missing_private_key') {
+    return 'Device alerts enabled! (VAPID_PRIVATE_KEY is missing on the server — add it and redeploy for closed-app push.)';
+  }
+  if (config.reason === 'missing_both') {
+    return 'Device alerts enabled! (VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY were not found on this deployment — check Production env vars and redeploy.)';
+  }
+  if (config.reason === 'endpoint_unavailable') {
+    return 'Device alerts enabled, but /api/push/config returned HTML instead of JSON. Redeploy so the push API route is active.';
+  }
+  if (config.reason === 'request_failed') {
+    return `Device alerts enabled, but the push server returned an error${
+      config.status ? ` (${config.status})` : ''
+    }${config.error ? `: ${config.error}` : '.'}`;
+  }
+  return 'Device notifications enabled!';
 }
 
 export async function subscribeToWebPush(
@@ -259,7 +302,7 @@ export async function subscribeToWebPush(
         mode: 'device',
         subscription: null,
         notice: !serverConfig.configured
-          ? 'Device alerts enabled! (Add VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY on Vercel for closed-app push.)'
+          ? formatUnconfiguredPushNotice(serverConfig)
           : 'Device notifications enabled!',
       };
     }

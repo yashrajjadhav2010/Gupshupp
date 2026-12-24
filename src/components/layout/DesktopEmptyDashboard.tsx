@@ -7,6 +7,7 @@ import {
   Keyboard,
   Lock,
   MessageSquarePlus,
+  Sparkles,
   Tv,
   Users,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {
   openBirthdayPromptModal,
   openBirthdayWishComposer,
 } from '../../lib/birthdays';
+import { openRecap2026Studio } from '../../lib/recap2026';
 import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -350,6 +352,30 @@ export function DesktopEmptyDashboard({
             </button>
           ))}
         </div>
+
+        {/* 2026 Recap Banner */}
+        <button
+          type="button"
+          onClick={openRecap2026Studio}
+          className="w-full p-4 rounded-2xl bg-gradient-to-r from-[#170A2E] via-[#0E091A] to-[#230E3D] border border-violet-400/35 hover:border-violet-300/60 flex items-center justify-between gap-4 text-left transition-all group"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center shrink-0 text-white shadow-lg shadow-violet-950/60">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-black text-white tracking-tight">
+                TASHAAN 2026 RECAP · Craft Your Year
+              </div>
+              <div className="text-xs text-violet-200/75 truncate">
+                Your year. Your people. Your story. — 10 chapters, personality &amp; vertical video export
+              </div>
+            </div>
+          </div>
+          <span className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 group-hover:brightness-110 text-xs font-extrabold text-white shrink-0 transition-all">
+            Open 2026
+          </span>
+        </button>
 
         {/* Watch Party Feature Banner */}
         <button

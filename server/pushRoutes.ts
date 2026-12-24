@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import type { Express, Request, Response } from 'express';
-import type { PushSubscription } from 'web-push';
-
-const require = createRequire(import.meta.url);
-const webpush = require('web-push') as typeof import('web-push');
+import {
+  generateVAPIDKeys,
+  sendNotification,
+  setVapidDetails,
+  type PushSubscription,
+} from 'web-push';
 
 export type PushCategory = 'messages' | 'calls' | 'gamesAndStreaks' | 'social' | 'test';
 
@@ -94,7 +95,7 @@ function getVapidConfig(): {
     };
   } else {
     // Ephemeral runtime fallback so Web Push works out-of-the-box in Preview/dev without storing private keys on disk
-    const generated = webpush.generateVAPIDKeys();
+    const generated = generateVAPIDKeys();
     vapidKeysCache = {
       publicKey: generated.publicKey,
       privateKey: generated.privateKey,
@@ -103,7 +104,7 @@ function getVapidConfig(): {
     };
   }
 
-  webpush.setVapidDetails(
+  setVapidDetails(
     vapidKeysCache.subject,
     vapidKeysCache.publicKey,
     vapidKeysCache.privateKey
@@ -314,7 +315,7 @@ export async function sendPushToUsers(
       };
 
       try {
-        await webpush.sendNotification(pushSubscription, payload, {
+        await sendNotification(pushSubscription, payload, {
           TTL: input.category === 'calls' ? 35 : 60 * 60,
           urgency: input.category === 'calls' ? 'high' : 'normal',
         });

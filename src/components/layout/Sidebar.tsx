@@ -13,6 +13,7 @@ import {
   Pin,
   Search,
   ShieldCheck,
+  Sparkles,
   Timer,
   Trash2,
   Tv,
@@ -24,6 +25,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { getVisibleBirthdayFriends, openBirthdayWishComposer } from '../../lib/birthdays';
+import { openRecap2026Studio } from '../../lib/recap2026';
 import { getFollowingIdSet } from '../../lib/privacy';
 import { ChatFilterTab } from '../../types';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
@@ -350,6 +352,19 @@ export function Sidebar({
                 >
                   <Users className="w-4 h-4 text-violet-400 shrink-0" />
                   <span>New Group Chat</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false);
+                    openRecap2026Studio();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-amber-200 hover:bg-amber-500/10 transition-colors"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>2026 Recap Studio</span>
                 </button>
 
                 <button
