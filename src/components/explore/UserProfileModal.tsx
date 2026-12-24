@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  Cake,
   Check,
   Clock,
   Dices,
@@ -38,6 +39,11 @@ import { useCall } from '../../contexts/CallContext';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { AMA_ICEBREAKER_QUESTIONS, DEFAULT_AMA_PROMPT } from '../../lib/ama';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
+import {
+  canViewerSeeBirthday,
+  getBirthdayStatus,
+  openBirthdayWishComposer,
+} from '../../lib/birthdays';
 import { getActiveNote } from '../../lib/notes';
 import { buildPublicProfileUrl } from '../../lib/publicLinks';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
@@ -366,6 +372,12 @@ export function UserProfileModal({
 
   const verificationTier = getUserVerificationTier(user);
   const isGupShupOfficial = verificationTier === 'gupshup';
+  const canSeeTargetBirthday =
+    canViewPrivate && canViewerSeeBirthday(user, currentUser.id, followingIds);
+  const targetBirthday = canSeeTargetBirthday ? user.vault_settings?.birthday : undefined;
+  const targetBirthdayStatus = targetBirthday
+    ? getBirthdayStatus(targetBirthday.date)
+    : null;
 
   return (
     <div
@@ -803,6 +815,29 @@ export function UserProfileModal({
                     <div className="text-xs text-zinc-400 pt-0.5">{user.interests.join(' · ')}</div>
                   )}
 
+                  {targetBirthdayStatus && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-violet-200/80 pt-0.5">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Cake className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>
+                          {targetBirthday?.showYear
+                            ? targetBirthdayStatus.formattedFull
+                            : targetBirthdayStatus.formattedShort}
+                        </span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {targetBirthdayStatus.zodiac.emoji} {targetBirthdayStatus.zodiac.name}
+                      </span>
+                      {targetBirthdayStatus.isToday && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-300 font-bold">Birthday today!</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {user.links && user.links.length > 0 && (
                     <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
                       {user.links.map((lnk, idx) => (
@@ -1072,6 +1107,29 @@ export function UserProfileModal({
                     <div className="text-xs text-zinc-400 pt-0.5">{user.interests.join(' · ')}</div>
                   )}
 
+                  {targetBirthdayStatus && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-300 pt-0.5">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Cake className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>
+                          {targetBirthday?.showYear
+                            ? targetBirthdayStatus.formattedFull
+                            : targetBirthdayStatus.formattedShort}
+                        </span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {targetBirthdayStatus.zodiac.emoji} {targetBirthdayStatus.zodiac.name}
+                      </span>
+                      {targetBirthdayStatus.isToday && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-300 font-bold">Birthday today!</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {user.links && user.links.length > 0 && (
                     <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
                       {user.links.map((lnk, idx) => (
@@ -1154,6 +1212,18 @@ export function UserProfileModal({
                     compact
                   />
                 </div>
+              )}
+
+              {/* Birthday Wish Banner CTA */}
+              {!isMe && !isBlocked && targetBirthdayStatus?.isToday && (
+                <button
+                  type="button"
+                  onClick={() => openBirthdayWishComposer(user.id)}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 via-fuchsia-500 to-violet-600 text-zinc-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 hover:brightness-105 active:scale-[0.98] transition-all"
+                >
+                  <Cake className="w-4 h-4 shrink-0" />
+                  <span>Wish {user.display_name.split(' ')[0]} Happy Birthday</span>
+                </button>
               )}
 
               {/* Action Buttons */}

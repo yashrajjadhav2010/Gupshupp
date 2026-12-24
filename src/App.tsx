@@ -28,10 +28,13 @@ import { DesktopNav } from './components/layout/DesktopNav';
 import { OfflineIndicator } from './components/layout/OfflineIndicator';
 import { Sidebar } from './components/layout/Sidebar';
 import { SplashScreen } from './components/layout/SplashScreen';
+import { BirthdayWishCardModal } from './components/chat/BirthdayWishCardModal';
+import { BirthdayPromptModal } from './components/modals/BirthdayPromptModal';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
 import { NoteViewerModal } from './components/notes/NoteViewerModal';
+import { isBirthdayPromptSnoozed } from './lib/birthdays';
 import { canViewerSeeNote } from './lib/notes';
 import { getFollowingIdSet } from './lib/privacy';
 import { canViewerSeeSpark } from './lib/sparkContent';
@@ -135,6 +138,10 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showBreakPrompt, setShowBreakPrompt] = useState(false);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteModalCode, setInviteModalCode] = useState<string | null>(null);
+  const [showBirthdayPrompt, setShowBirthdayPrompt] = useState(false);
+  const [birthdayPromptManual, setBirthdayPromptManual] = useState(false);
+  const [birthdayWishUserId, setBirthdayWishUserId] = useState<string | null>(null);
+  const birthdayAutoPromptedUserRef = useRef<string | null>(null);
   const continuousSecondsRef = useRef(0);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
@@ -253,6 +260,41 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       setShowChatSettings(false);
     }
   }, [activeChatId, showChatSettings]);
+
+  // Prompt already-logged-in users who haven't added a birthdate yet + handle manual birthday events
+  useEffect(() => {
+    if (!currentUser || !currentUser.onboarding_completed) return;
+    const hasBirthday = Boolean(currentUser.vault_settings?.birthday?.date);
+    if (
+      !hasBirthday &&
+      birthdayAutoPromptedUserRef.current !== currentUser.id &&
+      !isBirthdayPromptSnoozed(currentUser.id)
+    ) {
+      birthdayAutoPromptedUserRef.current = currentUser.id;
+      const timer = window.setTimeout(() => {
+        setBirthdayPromptManual(false);
+        setShowBirthdayPrompt(true);
+      }, 900);
+      return () => window.clearTimeout(timer);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    const onOpenPrompt = () => {
+      setBirthdayPromptManual(true);
+      setShowBirthdayPrompt(true);
+    };
+    const onOpenWish = (event: Event) => {
+      const uid = (event as CustomEvent<{ userId?: string }>).detail?.userId;
+      if (uid) setBirthdayWishUserId(uid);
+    };
+    window.addEventListener('gupshup:open-birthday-prompt', onOpenPrompt);
+    window.addEventListener('gupshup:open-birthday-wish', onOpenWish);
+    return () => {
+      window.removeEventListener('gupshup:open-birthday-prompt', onOpenPrompt);
+      window.removeEventListener('gupshup:open-birthday-wish', onOpenWish);
+    };
+  }, []);
 
   // Support "Immediate" (autoLockMinutes === 0) re-locking once user closes locked chats
   useEffect(() => {
@@ -833,6 +875,17 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
         isOpen={watchJoinModalOpen}
         initialCode={watchJoinModalInitialCode}
         onClose={closeWatchJoinModal}
+      />
+
+      {/* Birthday Collection Prompt & Wish Card Composer */}
+      <BirthdayPromptModal
+        isOpen={showBirthdayPrompt}
+        onClose={() => setShowBirthdayPrompt(false)}
+        isManualEdit={birthdayPromptManual}
+      />
+      <BirthdayWishCardModal
+        recipient={birthdayWishUserId ? usersById[birthdayWishUserId] || null : null}
+        onClose={() => setBirthdayWishUserId(null)}
       />
 
       {/* Floating Watch Party Return Card when browsing other tabs while in a screening */}

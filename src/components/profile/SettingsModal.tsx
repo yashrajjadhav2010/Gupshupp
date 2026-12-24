@@ -7,6 +7,7 @@ import {
   Bell,
   BellRing,
   Bookmark,
+  Cake,
   ChevronRight,
   Clock,
   Edit3,
@@ -53,7 +54,9 @@ import {
 } from '../../services/pushService';
 import { StarredMessagesModal } from '../chat/StarredMessagesModal';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
+import { getBirthdayStatus } from '../../lib/birthdays';
 import { LegalPoliciesModal, LegalTab } from '../modals/LegalPoliciesModal';
+import { BirthdayPromptModal } from '../modals/BirthdayPromptModal';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SettingsModalProps {
@@ -126,6 +129,7 @@ export function SettingsModal({
   const [showHiddenWords, setShowHiddenWords] = useState(false);
   const [hiddenWordDraft, setHiddenWordDraft] = useState('');
   const [showStarredMessages, setShowStarredMessages] = useState(false);
+  const [showBirthdayModal, setShowBirthdayModal] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
   const [pushSubscribed, setPushSubscribed] = useState(false);
@@ -148,7 +152,7 @@ export function SettingsModal({
   }, [isOpen, getOfflineCacheStats, messagesByChat]);
 
   useEffect(() => {
-    if (!isOpen || showStarredMessages || Boolean(legalTab)) return;
+    if (!isOpen || showStarredMessages || showBirthdayModal || Boolean(legalTab)) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -157,7 +161,7 @@ export function SettingsModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose, showStarredMessages, legalTab]);
+  }, [isOpen, onClose, showStarredMessages, showBirthdayModal, legalTab]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -304,6 +308,36 @@ export function SettingsModal({
                     <div className="text-sm font-semibold text-white">Edit Profile</div>
                     <div className="text-xs text-zinc-400 truncate">
                       Photo, display name, bio, anthem &amp; links
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowBirthdayModal(true)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center shrink-0">
+                    <Cake className="w-4 h-4 text-amber-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">Birthday &amp; Zodiac</div>
+                    <div className="text-xs text-zinc-400 truncate">
+                      {(() => {
+                        const bday = currentUser.vault_settings?.birthday;
+                        const st = bday?.date ? getBirthdayStatus(bday.date) : null;
+                        if (!st) return 'Add your birthday to celebrate with friends';
+                        const visLabel =
+                          bday?.visibility === 'private'
+                            ? 'Only Me'
+                            : bday?.visibility === 'close_friends'
+                            ? 'Close Friends'
+                            : 'Friends';
+                        return `${bday?.showYear ? st.formattedFull : st.formattedShort} · ${st.zodiac.emoji} ${st.zodiac.name} · ${visLabel}`;
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -1538,6 +1572,12 @@ export function SettingsModal({
         isOpen={Boolean(legalTab)}
         initialTab={legalTab || 'privacy'}
         onClose={() => setLegalTab(null)}
+      />
+
+      <BirthdayPromptModal
+        isOpen={showBirthdayModal}
+        onClose={() => setShowBirthdayModal(false)}
+        isManualEdit
       />
     </div>
   );

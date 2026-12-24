@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Cake,
   Camera,
   Check,
   CheckCircle2,
@@ -11,9 +12,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { validateBirthDate } from '../../lib/birthdays';
 import { INTEREST_OPTIONS, RESERVED_USERNAMES, VIBE_OPTIONS } from '../../lib/constants';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
+import { BirthdayVisibility } from '../../types';
+import { BirthdatePickerField } from '../common/BirthdatePickerField';
 
 export function OnboardingFlow() {
   const {
@@ -31,6 +35,13 @@ export function OnboardingFlow() {
   const [handle, setHandle] = useState(currentUser?.handle || '');
   const [handleStatus, setHandleStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [displayName, setDisplayName] = useState(currentUser?.display_name || '');
+  const [birthdayDate, setBirthdayDate] = useState(currentUser?.vault_settings?.birthday?.date || '');
+  const [birthdayVisibility, setBirthdayVisibility] = useState<BirthdayVisibility>(
+    currentUser?.vault_settings?.birthday?.visibility || 'friends'
+  );
+  const [birthdayShowYear, setBirthdayShowYear] = useState(
+    Boolean(currentUser?.vault_settings?.birthday?.showYear)
+  );
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatar_url || '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [bio, setBio] = useState(currentUser?.bio || '');
@@ -84,10 +95,16 @@ export function OnboardingFlow() {
   const canProceed = () => {
     if (step === 1) return handleStatus === 'available';
     if (step === 2) return displayName.trim().length >= 2;
+    if (step === 3) return Boolean(birthdayDate && validateBirthDate(birthdayDate).ok);
     return true;
   };
 
   const handleFinish = async () => {
+    const birthCheck = validateBirthDate(birthdayDate);
+    if (!birthCheck.ok) {
+      setErrorMsg(birthCheck.error);
+      return;
+    }
     setSubmitting(true);
     setErrorMsg('');
     try {
@@ -99,6 +116,12 @@ export function OnboardingFlow() {
         bio: bio.trim(),
         vibe,
         interests,
+        birthday: {
+          date: birthdayDate,
+          visibility: birthdayVisibility,
+          showYear: birthdayShowYear,
+          updatedAt: new Date().toISOString(),
+        },
       });
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to save profile. Please try again.');
@@ -123,11 +146,11 @@ export function OnboardingFlow() {
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 flex items-center justify-center font-bold text-white text-sm">
               Y
             </div>
-            <span className="text-sm font-semibold text-zinc-300">Step {step} of 7</span>
+            <span className="text-sm font-semibold text-zinc-300">Step {step} of 8</span>
           </div>
           <div className="flex items-center gap-2.5">
             <div className="flex gap-1">
-              {[1, 2, 3, 4, 5, 6, 7].map((s) => (
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
                 <div
                   key={s}
                   className={`h-1.5 rounded-full transition-all duration-200 ${
@@ -203,8 +226,33 @@ export function OnboardingFlow() {
           </div>
         )}
 
-        {/* Step 3: Profile Photo */}
+        {/* Step 3: Birthday */}
         {step === 3 && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400/20 to-fuchsia-500/25 border border-amber-300/30 flex items-center justify-center shrink-0">
+                <Cake className="w-4 h-4 text-amber-300" />
+              </div>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold text-white">When&apos;s your birthday?</h2>
+              </div>
+            </div>
+            <p className="text-sm text-zinc-400">
+              Unlocks your Zodiac badge and lets friends celebrate your birthday. You control who sees it.
+            </p>
+            <BirthdatePickerField
+              value={birthdayDate}
+              onChange={setBirthdayDate}
+              visibility={birthdayVisibility}
+              onVisibilityChange={setBirthdayVisibility}
+              showYear={birthdayShowYear}
+              onShowYearChange={setBirthdayShowYear}
+            />
+          </div>
+        )}
+
+        {/* Step 4: Profile Photo */}
+        {step === 4 && (
           <div className="space-y-5">
             <h2 className="text-xl sm:text-2xl font-bold text-white">Add a profile photo</h2>
             <p className="text-sm text-zinc-400">
@@ -233,8 +281,8 @@ export function OnboardingFlow() {
           </div>
         )}
 
-        {/* Step 4: Bio */}
-        {step === 4 && (
+        {/* Step 5: Bio */}
+        {step === 5 && (
           <div className="space-y-4">
             <h2 className="text-xl sm:text-2xl font-bold text-white">Write a quick bio</h2>
             <p className="text-sm text-zinc-400">Tell people what you are into or leave a vibe check.</p>
@@ -249,8 +297,8 @@ export function OnboardingFlow() {
           </div>
         )}
 
-        {/* Step 5: Vibe */}
-        {step === 5 && (
+        {/* Step 6: Vibe */}
+        {step === 6 && (
           <div className="space-y-4">
             <h2 className="text-2xl font-bold text-white">Pick your current vibe</h2>
             <p className="text-sm text-zinc-400">This displays on your profile and Explore cards.</p>
@@ -273,8 +321,8 @@ export function OnboardingFlow() {
           </div>
         )}
 
-        {/* Step 6: Interests */}
-        {step === 6 && (
+        {/* Step 7: Interests */}
+        {step === 7 && (
           <div className="space-y-4">
             <h2 className="text-2xl font-bold text-white">Select your interests</h2>
             <p className="text-sm text-zinc-400">Helps you connect with friends in Explore.</p>
@@ -301,8 +349,8 @@ export function OnboardingFlow() {
           </div>
         )}
 
-        {/* Step 7: Discover & Follow real users */}
-        {step === 7 && (
+        {/* Step 8: Discover & Follow real users */}
+        {step === 8 && (
           <div className="space-y-4">
             <h2 className="text-2xl font-bold text-white">Discover people on Tashaan</h2>
             <p className="text-sm text-zinc-400">Follow real users to unlock direct chats and Blinks.</p>
@@ -379,7 +427,7 @@ export function OnboardingFlow() {
             <div />
           )}
 
-          {step < 7 ? (
+          {step < 8 ? (
             <button
               type="button"
               disabled={!canProceed()}

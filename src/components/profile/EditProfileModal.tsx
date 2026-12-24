@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, CheckCircle2, Loader2, Music2, Wand2, X, XCircle } from 'lucide-react';
+import { Cake, Camera, CheckCircle2, Loader2, Music2, Wand2, X, XCircle } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { validateBirthDate } from '../../lib/birthdays';
 import { INTEREST_OPTIONS, RESERVED_USERNAMES, VIBE_OPTIONS } from '../../lib/constants';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { loadCustomAvatarConfig, saveCustomAvatarConfig } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
-import { MusicTrack } from '../../types';
+import { BirthdayVisibility, MusicTrack } from '../../types';
 import { AvatarCreatorModal } from '../avatar/AvatarCreatorModal';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
+import { BirthdatePickerField } from '../common/BirthdatePickerField';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -29,6 +31,9 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
   const [profileSong, setProfileSong] = useState<MusicTrack | null>(null);
   const [musicModalOpen, setMusicModalOpen] = useState(false);
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
+  const [birthdayDate, setBirthdayDate] = useState('');
+  const [birthdayVisibility, setBirthdayVisibility] = useState<BirthdayVisibility>('friends');
+  const [birthdayShowYear, setBirthdayShowYear] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -44,6 +49,9 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
     setLinksText((currentUser.links || []).join(', '));
     setIsPrivate(currentUser.is_private);
     setProfileSong(currentUser.profile_song || null);
+    setBirthdayDate(currentUser.vault_settings?.birthday?.date || '');
+    setBirthdayVisibility(currentUser.vault_settings?.birthday?.visibility || 'friends');
+    setBirthdayShowYear(Boolean(currentUser.vault_settings?.birthday?.showYear));
   }, [isOpen, currentUser]);
 
   useEffect(() => {
@@ -79,15 +87,28 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
     }
   };
 
+  const birthdayInvalid = Boolean(birthdayDate && !validateBirthDate(birthdayDate).ok);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (handleValid === 'bad' || handleValid === 'checking' || saving) return;
+    if (handleValid === 'bad' || handleValid === 'checking' || birthdayInvalid || saving) return;
     setSaving(true);
     try {
       const links = linksText
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
+      const nextVaultSettings = { ...(currentUser.vault_settings || {}) };
+      if (birthdayDate) {
+        nextVaultSettings.birthday = {
+          date: birthdayDate,
+          visibility: birthdayVisibility,
+          showYear: birthdayShowYear,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        delete nextVaultSettings.birthday;
+      }
       await updateCurrentUser({
         handle: handle.trim().toLowerCase().replace(/^@/, ''),
         display_name: displayName.trim() || currentUser.display_name,
@@ -98,6 +119,7 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
         links,
         is_private: isPrivate,
         profile_song: profileSong,
+        vault_settings: nextVaultSettings,
       });
       onClose();
     } finally {
@@ -295,6 +317,34 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
             </div>
           </div>
 
+          {/* Birthday & Zodiac */}
+          <div className="p-3.5 rounded-2xl bg-[#0c0e14]/70 border border-white/10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Cake className="w-3.5 h-3.5 text-amber-300" />
+                <span>Birthday &amp; Zodiac</span>
+              </div>
+              {birthdayDate && (
+                <button
+                  type="button"
+                  onClick={() => setBirthdayDate('')}
+                  className="text-[11px] font-semibold text-zinc-400 hover:text-rose-400 transition-colors"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <BirthdatePickerField
+              value={birthdayDate}
+              onChange={setBirthdayDate}
+              visibility={birthdayVisibility}
+              onVisibilityChange={setBirthdayVisibility}
+              showYear={birthdayShowYear}
+              onShowYearChange={setBirthdayShowYear}
+              compact
+            />
+          </div>
+
           {/* Private Account Toggle */}
           <label className="flex items-center justify-between p-3 rounded-2xl bg-[#0c0e14] border border-white/10 cursor-pointer">
             <div>
@@ -314,7 +364,7 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
 
         <button
           type="submit"
-          disabled={saving || handleValid === 'bad' || handleValid === 'checking'}
+          disabled={saving || handleValid === 'bad' || handleValid === 'checking' || birthdayInvalid}
           className="w-full py-3 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2"
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}

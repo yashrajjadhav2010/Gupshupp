@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   AppTab,
+  BirthdayWishCardMeta,
   ChatAmaQuestion,
   ChatTheme,
   EventRsvpStatus,
@@ -44,6 +45,7 @@ import type { AnimatedAvatarStickerMeta } from '../../types/avatar';
 import { AnimatedAvatarSticker } from '../avatar/AnimatedAvatarSticker';
 import { CustomAvatarSvg } from './AvatarStickerStudio';
 import { AmaBoxMessageBubble } from './AmaBoxMessageBubble';
+import { BirthdayWishMessageBubble } from './BirthdayWishMessageBubble';
 import { EventMessageBubble } from './EventMessageBubble';
 import { JamInviteMessageBubble } from './JamInviteMessageBubble';
 import { JamPlaylistMessageBubble } from './JamPlaylistMessageBubble';
@@ -652,12 +654,26 @@ export const MessageBubble = React.memo(function MessageBubble({
     !message.is_deleted && !message.is_view_once && isRevealed
       ? getOfficialAlertMeta(message.media_meta)
       : null;
+  const birthdayWish =
+    !message.is_deleted &&
+    !message.is_view_once &&
+    isRevealed &&
+    message.media_meta?.cardKind === 'birthday_wish'
+      ? (message.media_meta?.birthdayWish as BirthdayWishCardMeta | undefined)
+      : undefined;
   const mentionCard =
     !message.is_deleted && !message.is_view_once && isRevealed
       ? parseMentionChatCard(message.media_meta)
       : null;
   const isStandaloneRichCard =
-    Boolean(jamInvite || jamPlaylistShare || watchPartyInvite || amaBox || officialAlert) &&
+    Boolean(
+      jamInvite ||
+        jamPlaylistShare ||
+        watchPartyInvite ||
+        amaBox ||
+        officialAlert ||
+        birthdayWish
+    ) &&
     !message.reply_to_preview &&
     !isPendingScheduled;
   const emojiOnlyInfo =
@@ -1305,6 +1321,12 @@ export const MessageBubble = React.memo(function MessageBubble({
                   onSubmitChatAma ? onSubmitChatAma(message, txt) : Promise.resolve(false)
                 }
                 onAnswerToBlink={(q) => onAnswerChatAmaToBlink?.(message, q)}
+              />
+            ) : birthdayWish ? (
+              <BirthdayWishMessageBubble
+                wish={birthdayWish}
+                isMine={isMine}
+                onQuickThanks={() => onReply(message)}
               />
             ) : mentionCard ? (
               (() => {

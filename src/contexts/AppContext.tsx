@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import {
   AppTab,
   AvatarFrameId,
+  BirthdaySettings,
   BlinkComment,
   BlinkHighlight,
   BlinkHighlightItem,
@@ -271,6 +272,7 @@ interface AppContextValue {
     bio: string;
     vibe: string;
     interests: string[];
+    birthday?: BirthdaySettings;
   }) => Promise<void>;
   updateCurrentUser: (patch: Partial<UserProfile>) => Promise<void>;
   checkUsernameAvailable: (handle: string) => Promise<boolean>;
@@ -2267,15 +2269,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bio: string;
       vibe: string;
       interests: string[];
+      birthday?: BirthdaySettings;
     }) => {
+      const { birthday, ...rest } = payload;
+      const nextVaultSettings: VaultSettings | undefined = birthday
+        ? {
+            ...(currentUser?.vault_settings || {
+              hideLockedChats: true,
+              autoLockMinutes: 5,
+              maskNotifications: true,
+              biometricsEnabled: false,
+            }),
+            birthday,
+          }
+        : undefined;
       await updateCurrentUser({
-        ...payload,
-        handle: payload.handle.toLowerCase().replace(/^@/, ''),
+        ...rest,
+        handle: rest.handle.toLowerCase().replace(/^@/, ''),
         onboarding_completed: true,
+        ...(nextVaultSettings ? { vault_settings: nextVaultSettings } : {}),
       });
       setPreviewOnboarding(false);
     },
-    [updateCurrentUser]
+    [currentUser?.vault_settings, updateCurrentUser]
   );
 
   const loadChatMessages = useCallback(

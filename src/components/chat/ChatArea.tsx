@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Cake,
   ChevronDown,
   ChevronUp,
   Flame,
@@ -25,7 +26,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
+import { canViewerSeeBirthday, getBirthdayStatus, openBirthdayWishComposer } from '../../lib/birthdays';
 import { CHAT_THEMES } from '../../lib/constants';
+import { getFollowingIdSet } from '../../lib/privacy';
 import {
   formatDisappearingDuration,
   getChatDisappearingSeconds,
@@ -141,6 +144,7 @@ export function ChatArea({
   const {
     currentUser,
     usersById,
+    follows,
     messagesByChat,
     hasMoreMessagesByChat,
     loadChatMessages,
@@ -302,7 +306,10 @@ export function ChatArea({
 
   useEffect(() => {
     setShowHeaderMenu(false);
+    setDismissedBirthdayBanner(false);
   }, [chat.id]);
+
+  const [dismissedBirthdayBanner, setDismissedBirthdayBanner] = useState(false);
 
   useEffect(() => {
     if (!showHeaderMenu) return;
@@ -504,12 +511,22 @@ export function ChatArea({
     });
   }, [inChatQuery, searchStarredOnly, mainMessages, isMessageStarred, usersById]);
 
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
   if (!currentUser) return null;
 
   const otherId = !chat.is_group
     ? chat.participants.find((id) => id !== currentUser.id) || ''
     : '';
   const otherUser = otherId ? usersById[otherId] : null;
+  const otherBirthdayStatus =
+    otherUser && canViewerSeeBirthday(otherUser, currentUser.id, followingIds)
+      ? getBirthdayStatus(otherUser.vault_settings?.birthday?.date)
+      : null;
+  const isOtherBirthdayToday = Boolean(otherBirthdayStatus?.isToday);
   const title = chat.is_group
     ? chat.group_name || 'Group Chat'
     : chat.nicknames?.[otherId] || otherUser?.display_name || 'User';
@@ -1417,6 +1434,36 @@ export function ChatArea({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {/* Friend Birthday Today Banner */}
+      {!isOfficialUpdates && isOtherBirthdayToday && otherUser && !dismissedBirthdayBanner && (
+        <div className="relative z-10 px-4 py-2 bg-gradient-to-r from-amber-500/15 via-fuchsia-500/15 to-violet-600/15 backdrop-blur-md border-b border-amber-400/25 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Cake className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="text-amber-100 font-medium truncate">
+              Today is {otherUser.display_name.split(' ')[0]}&apos;s birthday
+              {otherBirthdayStatus?.zodiac ? ` · ${otherBirthdayStatus.zodiac.emoji} ${otherBirthdayStatus.zodiac.name}` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openBirthdayWishComposer(otherUser.id)}
+              className="min-h-[30px] px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500 to-fuchsia-600 text-[11px] font-bold text-white whitespace-nowrap active:scale-95 transition-transform"
+            >
+              Send Card
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedBirthdayBanner(true)}
+              aria-label="Dismiss birthday banner"
+              className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

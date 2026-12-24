@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import {
+  Cake,
   Camera,
   Compass,
   Flame,
@@ -10,6 +11,13 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import {
+  getBirthdayStatus,
+  getVisibleBirthdayFriends,
+  openBirthdayPromptModal,
+  openBirthdayWishComposer,
+} from '../../lib/birthdays';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -33,11 +41,30 @@ export function DesktopEmptyDashboard({
   const {
     currentUser,
     users,
+    follows,
     chats,
     isUserOnline,
     openOrCreateDirectChat,
     setActiveTab,
   } = useApp();
+
+  const followingIds = useMemo(
+    () => getFollowingIdSet(follows, currentUser?.id),
+    [follows, currentUser?.id]
+  );
+
+  const myBirthdayStatus = useMemo(
+    () => getBirthdayStatus(currentUser?.vault_settings?.birthday?.date),
+    [currentUser?.vault_settings?.birthday?.date]
+  );
+
+  const birthdayFriends = useMemo(
+    () =>
+      getVisibleBirthdayFriends(users, currentUser?.id, followingIds, {
+        maxDaysAhead: 7,
+      }),
+    [currentUser?.id, followingIds, users]
+  );
 
   const onlineFriends = useMemo(
     () =>
@@ -98,7 +125,7 @@ export function DesktopEmptyDashboard({
         <div className="absolute bottom-1/4 right-1/4 w-72 h-72 rounded-full bg-fuchsia-600/10 blur-[120px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-2xl space-y-8">
+      <div className="relative z-10 w-full max-w-2xl space-y-6">
         {/* Hero */}
         <div className="text-center space-y-2.5">
           <img
@@ -109,15 +136,51 @@ export function DesktopEmptyDashboard({
           <h2 className="text-2xl font-extrabold text-white tracking-tight">
             Welcome back, {currentUser?.display_name || 'Friend'}
           </h2>
-          <div className="flex items-center justify-center gap-2 text-xs text-zinc-400">
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-400">
             {currentUser?.vibe && (
               <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-zinc-200 font-medium">
                 {currentUser.vibe}
               </span>
             )}
             <span>Select a conversation on the left or kick off a new moment below.</span>
+            {!currentUser?.vault_settings?.birthday?.date && (
+              <button
+                type="button"
+                onClick={openBirthdayPromptModal}
+                className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 font-semibold transition-colors"
+              >
+                <Cake className="w-3.5 h-3.5" />
+                <span>Add birthday</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Own Birthday Banner */}
+        {myBirthdayStatus?.isToday && (
+          <div className="rounded-2xl bg-gradient-to-r from-amber-500/20 via-fuchsia-600/20 to-violet-600/20 border border-amber-400/35 px-4 py-3.5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-fuchsia-500 flex items-center justify-center shrink-0 text-zinc-950 shadow-lg shadow-amber-500/20">
+                <Cake className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-extrabold text-white truncate">
+                  Happy Birthday, {currentUser?.display_name?.split(' ')[0] || 'Friend'}!
+                </div>
+                <div className="text-xs text-amber-200/90 truncate">
+                  {myBirthdayStatus.zodiac.emoji} {myBirthdayStatus.zodiac.name} · Celebrate with your circle today
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onNewBlink}
+              className="min-h-[38px] px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-fuchsia-500 text-zinc-950 text-xs font-extrabold whitespace-nowrap shrink-0 hover:brightness-110 transition-all"
+            >
+              Drop a Birthday Blink
+            </button>
+          </div>
+        )}
 
         {/* Unread & Group Counters + Online Friends */}
         <div className="grid grid-cols-3 gap-3">
@@ -140,6 +203,90 @@ export function DesktopEmptyDashboard({
             </div>
           </div>
         </div>
+
+        {/* Birthdays & Celebrations */}
+        {(birthdayFriends.today.length > 0 || birthdayFriends.upcoming.length > 0) && (
+          <div className="rounded-2xl bg-[#11121A] border border-amber-400/25 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-amber-200 inline-flex items-center gap-1.5">
+                <Cake className="w-3.5 h-3.5 text-amber-400" />
+                <span>Birthdays &amp; Celebrations</span>
+              </span>
+              {birthdayFriends.today.length > 0 && (
+                <span className="text-[11px] font-semibold text-fuchsia-300 font-mono-num">
+                  {birthdayFriends.today.length} today
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {birthdayFriends.today.map((entry) => (
+                <div
+                  key={`bday_today_${entry.user.id}`}
+                  className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-gradient-to-r from-amber-500/12 to-fuchsia-500/10 border border-amber-400/25"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openOrCreateDirectChat(entry.user.id)}
+                    className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+                  >
+                    <img
+                      src={entry.user.avatar_url || getUserAvatarFallback(entry.user.handle)}
+                      alt={entry.user.display_name}
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 rounded-full object-cover border-2 border-amber-400 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                        <span className="truncate">{entry.user.display_name}</span>
+                        <VerificationBadge tier={getUserVerificationTier(entry.user)} size="xs" />
+                      </div>
+                      <div className="text-[11px] text-amber-200/90 truncate">
+                        Today · {entry.status.zodiac.emoji} {entry.status.zodiac.name}
+                        {entry.settings.showYear ? ` · Turning ${entry.status.turningAge}` : ''}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openBirthdayWishComposer(entry.user.id)}
+                    className="min-h-[34px] px-3 rounded-xl bg-gradient-to-r from-amber-400 to-fuchsia-500 text-zinc-950 text-[11px] font-extrabold whitespace-nowrap shrink-0 hover:brightness-110 transition-all"
+                  >
+                    Send Card
+                  </button>
+                </div>
+              ))}
+              {birthdayFriends.upcoming.slice(0, 4).map((entry) => (
+                <button
+                  key={`bday_up_${entry.user.id}`}
+                  type="button"
+                  onClick={() => openOrCreateDirectChat(entry.user.id)}
+                  className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={entry.user.avatar_url || getUserAvatarFallback(entry.user.handle)}
+                      alt={entry.user.display_name}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                        <span className="truncate">{entry.user.display_name}</span>
+                        <VerificationBadge tier={getUserVerificationTier(entry.user)} size="xs" />
+                      </div>
+                      <div className="text-[11px] text-zinc-400 truncate">
+                        {entry.status.formattedShort} · {entry.status.zodiac.emoji} {entry.status.zodiac.name}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-bold text-amber-300 font-mono-num shrink-0">
+                    {entry.status.isTomorrow ? 'Tomorrow' : `${entry.status.daysUntil}d`}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Online Friends Strip */}
         <div className="rounded-2xl bg-[#11121A] border border-white/10 p-4 space-y-3">

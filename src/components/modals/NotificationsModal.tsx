@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
+  Cake,
   Check,
   Clock,
   Eye,
@@ -18,6 +19,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { parseAmaNotification } from '../../lib/ama';
 import { canViewerSeeBlink, isUserMentionedInBlink } from '../../lib/blinkExtras';
+import { getVisibleBirthdayFriends, openBirthdayWishComposer } from '../../lib/birthdays';
 import { OFFICIAL_ALERT_CATEGORIES, parseOfficialAlertNotification } from '../../lib/officialAlerts';
 import { getFollowingIdSet } from '../../lib/privacy';
 import { getSparkCollab } from '../../lib/sparkContent';
@@ -49,6 +51,7 @@ export function NotificationsModal({
 }: NotificationsModalProps) {
   const {
     currentUser,
+    users,
     notifications,
     follows,
     followRequests,
@@ -90,6 +93,10 @@ export function NotificationsModal({
     return Boolean(collab && collab.status === 'pending' && collab.userId === currentUser.id);
   });
   const followingIds = getFollowingIdSet(follows, currentUser.id);
+  const birthdaySummary = getVisibleBirthdayFriends(users, currentUser.id, followingIds, {
+    maxDaysAhead: 2,
+  });
+  const birthdaysList = [...birthdaySummary.today, ...birthdaySummary.upcoming];
   const requestedIds = new Set(
     followRequests
       .filter((r) => r.requester_id === currentUser.id && r.status === 'pending')
@@ -180,6 +187,77 @@ export function NotificationsModal({
         </div>
 
         <div className="flex-1 overflow-y-auto py-3 space-y-3">
+          {/* Today & Upcoming Friend Birthdays */}
+          {birthdaysList.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                <Cake className="w-3.5 h-3.5 text-amber-400" />
+                <span>Birthdays</span>
+              </div>
+              {birthdaysList.map((entry) => (
+                <div
+                  key={`notif_bday_${entry.user.id}`}
+                  className={`flex items-center justify-between gap-2 p-3 rounded-2xl border ${
+                    entry.status.isToday
+                      ? 'bg-gradient-to-r from-amber-500/15 via-fuchsia-500/10 to-[#0c0e14] border-amber-400/35'
+                      : 'bg-[#0c0e14] border-white/10'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!onViewProfile) return;
+                      onClose();
+                      onViewProfile(entry.user.id);
+                    }}
+                    className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+                  >
+                    <img
+                      src={entry.user.avatar_url || getUserAvatarFallback(entry.user.handle)}
+                      alt={entry.user.display_name}
+                      referrerPolicy="no-referrer"
+                      className={`w-9 h-9 rounded-full object-cover shrink-0 ${
+                        entry.status.isToday ? 'ring-2 ring-amber-400' : ''
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate flex items-center gap-1">
+                        <span className="truncate">{entry.user.display_name}</span>
+                        <VerificationBadge tier={getUserVerificationTier(entry.user)} size="xs" />
+                      </div>
+                      <div className="text-[11px] text-amber-200/90 truncate">
+                        {entry.status.isToday
+                          ? entry.settings.showYear
+                            ? `Turning ${entry.status.turningAge} today`
+                            : 'Birthday today'
+                          : entry.status.isTomorrow
+                          ? `Tomorrow · ${entry.status.formattedShort}`
+                          : `${entry.status.formattedShort}`}{' '}
+                        · {entry.status.zodiac.emoji} {entry.status.zodiac.name}
+                      </div>
+                    </div>
+                  </button>
+                  {entry.status.isToday ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        openBirthdayWishComposer(entry.user.id);
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-fuchsia-500 text-zinc-950 text-[11px] font-extrabold whitespace-nowrap shrink-0 active:scale-95 transition-all"
+                    >
+                      Send Wish
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-zinc-400 shrink-0 font-mono-num">
+                      {entry.status.isTomorrow ? '1d' : `${entry.status.daysUntil}d`}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Pending & Recently Approved Follow Requests */}
           {(incomingFollowReqs.length > 0 || visibleApprovedReqs.length > 0) && (
             <div className="space-y-2">
@@ -334,6 +412,7 @@ export function NotificationsModal({
 
           {/* General Notifications */}
           {notifications.length === 0 &&
+          birthdaysList.length === 0 &&
           incomingFollowReqs.length === 0 &&
           visibleApprovedReqs.length === 0 &&
           pendingCollabSparks.length === 0 ? (

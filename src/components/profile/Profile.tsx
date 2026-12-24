@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Bookmark,
+  Cake,
   Clock,
   Edit3,
   ExternalLink,
@@ -45,6 +46,7 @@ import { SparkCommentPolicy, SparkPost } from '../../types';
 import { CloseFriendsModal } from '../blinks/CloseFriendsModal';
 import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
+import { getBirthdayStatus, openBirthdayPromptModal } from '../../lib/birthdays';
 import { getActiveNote } from '../../lib/notes';
 import {
   getUserVerificationTier,
@@ -307,6 +309,8 @@ export function Profile({
 
   const verificationTier = getUserVerificationTier(currentUser);
   const isGupShupOfficial = verificationTier === 'gupshup';
+  const myBirthday = currentUser.vault_settings?.birthday;
+  const myBirthdayStatus = getBirthdayStatus(myBirthday?.date);
 
   return (
     <div
@@ -400,6 +404,31 @@ export function Profile({
                 <X className="w-4 h-4" />
               </button>
             </div>
+          </div>
+        )}
+
+        {myBirthdayStatus?.isToday && (
+          <div className="rounded-2xl bg-gradient-to-r from-amber-500/20 via-fuchsia-600/20 to-violet-600/20 border border-amber-400/35 px-3.5 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-fuchsia-500 text-zinc-950 flex items-center justify-center shrink-0">
+                <Cake className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold text-white truncate">
+                  Happy Birthday, {currentUser.display_name.split(' ')[0]}!
+                </div>
+                <div className="text-[11px] text-amber-200/90 truncate">
+                  {myBirthdayStatus.zodiac.emoji} {myBirthdayStatus.zodiac.name} · Today is your celebration day
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openBirthdayPromptModal}
+              className="min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors"
+            >
+              Birthday Settings
+            </button>
           </div>
         )}
 
@@ -519,6 +548,47 @@ export function Profile({
                 {currentUser.interests && currentUser.interests.length > 0 && (
                   <div className="text-xs text-zinc-400 pt-0.5">
                     {currentUser.interests.join(' · ')}
+                  </div>
+                )}
+
+                {myBirthdayStatus ? (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-violet-200/80 pt-0.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Cake className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>
+                        {myBirthday?.showYear
+                          ? myBirthdayStatus.formattedFull
+                          : myBirthdayStatus.formattedShort}
+                      </span>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {myBirthdayStatus.zodiac.emoji} {myBirthdayStatus.zodiac.name}
+                    </span>
+                    {myBirthdayStatus.isToday && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-amber-300 font-bold">Birthday today!</span>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openBirthdayPromptModal}
+                      className="text-[11px] font-semibold text-violet-300 hover:text-white underline underline-offset-2 ml-1"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pt-0.5">
+                    <button
+                      type="button"
+                      onClick={openBirthdayPromptModal}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 transition-colors"
+                    >
+                      <Cake className="w-3.5 h-3.5" />
+                      <span>Add birthday · Unlock your Zodiac</span>
+                    </button>
                   </div>
                 )}
 
@@ -691,6 +761,47 @@ export function Profile({
                 {currentUser.interests && currentUser.interests.length > 0 && (
                   <div className="text-xs text-zinc-400 pt-0.5">
                     {currentUser.interests.join(' · ')}
+                  </div>
+                )}
+
+                {myBirthdayStatus ? (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-300 pt-0.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Cake className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>
+                        {myBirthday?.showYear
+                          ? myBirthdayStatus.formattedFull
+                          : myBirthdayStatus.formattedShort}
+                      </span>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {myBirthdayStatus.zodiac.emoji} {myBirthdayStatus.zodiac.name}
+                    </span>
+                    {myBirthdayStatus.isToday && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-amber-300 font-bold">Birthday today!</span>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={openBirthdayPromptModal}
+                      className="text-[11px] font-semibold text-fuchsia-400 hover:text-fuchsia-300 underline underline-offset-2 ml-1"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pt-0.5">
+                    <button
+                      type="button"
+                      onClick={openBirthdayPromptModal}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 transition-colors"
+                    >
+                      <Cake className="w-3.5 h-3.5" />
+                      <span>Add birthday · Unlock your Zodiac</span>
+                    </button>
                   </div>
                 )}
 

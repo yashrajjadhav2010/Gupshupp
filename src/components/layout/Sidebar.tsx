@@ -1,6 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Cake,
   Edit,
   Flame,
   Hourglass,
@@ -22,6 +23,8 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { useWatchParty } from '../../contexts/WatchPartyContext';
+import { getVisibleBirthdayFriends, openBirthdayWishComposer } from '../../lib/birthdays';
+import { getFollowingIdSet } from '../../lib/privacy';
 import { ChatFilterTab } from '../../types';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { getChatStreakStatus } from '../../services/streakService';
@@ -81,7 +84,9 @@ export function Sidebar({
 }: SidebarProps) {
   const {
     currentUser,
+    users,
     usersById,
+    follows,
     chats,
     activeChatId,
     setActiveChatId,
@@ -187,6 +192,12 @@ export function Sidebar({
     () => new Set(currentUser?.vault_settings?.restrictedUserIds || []),
     [currentUser?.vault_settings?.restrictedUserIds]
   );
+
+  const todayBirthdays = useMemo(() => {
+    if (!currentUser) return [];
+    const followingIds = getFollowingIdSet(follows, currentUser.id);
+    return getVisibleBirthdayFriends(users, currentUser.id, followingIds).today;
+  }, [currentUser, follows, users]);
 
   const filteredChats = useMemo(() => {
     if (!currentUser) return [];
@@ -470,6 +481,49 @@ export function Sidebar({
         onOpenCreator={onOpenBlinkCreator}
         onOpenViewer={onOpenBlinkViewer}
       />
+
+      {/* Birthdays Today Spotlight Strip */}
+      {todayBirthdays.length > 0 && (
+        <div className="px-4 py-2 border-b border-white/5 bg-gradient-to-r from-amber-500/[0.08] via-fuchsia-500/[0.06] to-transparent">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="text-[11px] font-bold text-amber-200 flex items-center gap-1.5">
+              <Cake className="w-3.5 h-3.5 text-amber-300" />
+              <span>Birthdays Today</span>
+            </span>
+            <span className="text-[11px] text-zinc-500 font-mono-num">
+              {todayBirthdays.length}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {todayBirthdays.slice(0, 8).map((entry) => (
+              <div
+                key={entry.user.id}
+                className="flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-xl bg-[#11121A] border border-amber-400/25 shrink-0"
+              >
+                <img
+                  src={
+                    entry.user.avatar_url ||
+                    getUserAvatarFallback(entry.user.handle)
+                  }
+                  alt={entry.user.display_name}
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-full object-cover shrink-0"
+                />
+                <span className="text-xs font-semibold text-white max-w-[92px] truncate">
+                  {entry.user.display_name.split(' ')[0]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openBirthdayWishComposer(entry.user.id)}
+                  className="px-2 py-0.5 rounded-lg bg-gradient-to-r from-amber-500 to-fuchsia-600 text-[10px] font-bold text-white hover:brightness-110 active:scale-95 transition-all"
+                >
+                  Wish
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Category Filter Pills */}
       <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">

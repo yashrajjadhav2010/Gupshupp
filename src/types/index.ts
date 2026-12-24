@@ -213,6 +213,28 @@ export interface VaultSettings {
   hostedWatchParty?: HostedWatchPartyRecord | null;
   rewards?: UserRewardsData;
   customAvatar?: CustomAvatarConfig;
+  birthday?: BirthdaySettings;
+}
+
+export type BirthdayVisibility = 'friends' | 'close_friends' | 'private';
+
+export interface BirthdaySettings {
+  date: string; // YYYY-MM-DD
+  visibility: BirthdayVisibility;
+  showYear?: boolean;
+  updatedAt?: string;
+}
+
+export interface BirthdayWishCardMeta {
+  recipientId: string;
+  recipientName: string;
+  senderId: string;
+  senderName: string;
+  wishText: string;
+  zodiacEmoji?: string;
+  zodiacName?: string;
+  turningAge?: number | null;
+  themeAccent?: 'gold' | 'violet' | 'rose';
 }
 
 export type AvatarFrameId =

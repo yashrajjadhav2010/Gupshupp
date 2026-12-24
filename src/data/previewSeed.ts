@@ -21,6 +21,12 @@ import { encodeOfficialAlertNotification } from '../lib/officialAlerts';
 const now = Date.now();
 const minsAgo = (m: number) => new Date(now - m * 60_000).toISOString();
 const hoursAhead = (h: number) => new Date(now + h * 3600_000).toISOString();
+const seedBirthDate = (daysFromToday: number, birthYear: number) => {
+  const target = new Date(now + daysFromToday * 86_400_000);
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const dd = String(target.getDate()).padStart(2, '0');
+  return `${birthYear}-${mm}-${dd}`;
+};
 
 export const PREVIEW_ME_ID = 'preview_me';
 
@@ -94,6 +100,11 @@ export const PREVIEW_USERS: UserProfile[] = [
       maskNotifications: true,
       biometricsEnabled: false,
       closeFriendsIds: [PREVIEW_ME_ID],
+      birthday: {
+        date: seedBirthDate(0, 2001),
+        visibility: 'friends',
+        showYear: false,
+      },
     },
     created_at: minsAgo(9000),
     updated_at: minsAgo(2),
@@ -129,6 +140,11 @@ export const PREVIEW_USERS: UserProfile[] = [
       favoriteUserIds: ['u_zara'],
       hiddenWords: ['crypto', 'giveaway'],
       breakReminderMinutes: 20,
+      birthday: {
+        date: seedBirthDate(2, 2000),
+        visibility: 'friends',
+        showYear: true,
+      },
     },
     created_at: minsAgo(8000),
     updated_at: minsAgo(10),
@@ -164,6 +180,11 @@ export const PREVIEW_USERS: UserProfile[] = [
       maskNotifications: true,
       biometricsEnabled: false,
       closeFriendsIds: [PREVIEW_ME_ID],
+      birthday: {
+        date: seedBirthDate(5, 2002),
+        visibility: 'close_friends',
+        showYear: false,
+      },
     },
     created_at: minsAgo(7500),
     updated_at: minsAgo(18),

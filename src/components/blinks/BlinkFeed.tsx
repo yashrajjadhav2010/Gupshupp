@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Loader2, Plus, Star } from 'lucide-react';
+import { Cake, Loader2, Plus, Star } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { canViewerSeeBirthday, getBirthdayStatus } from '../../lib/birthdays';
 import { canViewerSeeBlink, isCloseFriendsBlink } from '../../lib/blinkExtras';
 import { getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -55,23 +56,24 @@ export const BlinkFeed = React.memo(function BlinkFeed({
     return () => observer.disconnect();
   }, [hasMoreBlinks, loadingMoreBlinks, loadMoreBlinks, blinks.length]);
 
-  const { byAuthor, myBlinks, myHasCloseFriends, otherAuthors } = useMemo(() => {
+  const { byAuthor, myBlinks, myHasCloseFriends, otherAuthors, followingIds } = useMemo(() => {
     const empty = {
       byAuthor: new Map<string, BlinkStory[]>(),
       myBlinks: [] as BlinkStory[],
       myHasCloseFriends: false,
       otherAuthors: [] as string[],
+      followingIds: new Set<string>(),
     };
     if (!currentUser) return empty;
     const now = new Date();
     const mutedSet = new Set(currentUser.vault_settings?.mutedUserIds || []);
-    const followingIds = getFollowingIdSet(follows, currentUser.id);
+    const followSet = getFollowingIdSet(follows, currentUser.id);
     const map = new Map<string, BlinkStory[]>();
     for (const b of blinks) {
       if (
         !mutedSet.has(b.author_id) &&
         new Date(b.expires_at) > now &&
-        canViewerSeeBlink(b, currentUser.id, usersById[b.author_id], followingIds, usersById)
+        canViewerSeeBlink(b, currentUser.id, usersById[b.author_id], followSet, usersById)
       ) {
         const list = map.get(b.author_id) || [];
         list.push(b);
@@ -84,6 +86,7 @@ export const BlinkFeed = React.memo(function BlinkFeed({
       myBlinks: mine,
       myHasCloseFriends: mine.some((b) => isCloseFriendsBlink(b)),
       otherAuthors: Array.from(map.keys()).filter((id) => id !== currentUser.id),
+      followingIds: followSet,
     };
   }, [blinks, currentUser, follows, usersById]);
 
@@ -145,6 +148,11 @@ export const BlinkFeed = React.memo(function BlinkFeed({
           );
           const hasCloseFriendsStory = stories.some((s) => isCloseFriendsBlink(s));
           const isOnline = isUserOnline(author || authorId);
+          const isBirthdayToday = Boolean(
+            author &&
+              canViewerSeeBirthday(author, currentUser.id, followingIds) &&
+              getBirthdayStatus(author.vault_settings?.birthday?.date)?.isToday
+          );
 
           return (
             <button
@@ -156,7 +164,9 @@ export const BlinkFeed = React.memo(function BlinkFeed({
               <div className="relative">
                 <div
                   className={`w-[60px] h-[60px] sm:w-14 sm:h-14 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
-                    hasCloseFriendsStory && hasUnseen
+                    isBirthdayToday
+                      ? 'bg-gradient-to-tr from-amber-400 via-fuchsia-500 to-violet-500 shadow-md shadow-amber-900/30'
+                      : hasCloseFriendsStory && hasUnseen
                       ? 'bg-gradient-to-tr from-emerald-400 via-green-500 to-teal-400 shadow-md shadow-emerald-900/40'
                       : hasUnseen
                       ? 'bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-pink-500 shadow-md shadow-fuchsia-900/30'
@@ -177,7 +187,14 @@ export const BlinkFeed = React.memo(function BlinkFeed({
                     className="w-full h-full rounded-full object-cover border-2 border-[#09090b]"
                   />
                 </div>
-                {hasCloseFriendsStory ? (
+                {isBirthdayToday ? (
+                  <span
+                    title="Birthday Today!"
+                    className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 border-2 border-[#09090b] flex items-center justify-center"
+                  >
+                    <Cake className="w-2.5 h-2.5 text-zinc-950" />
+                  </span>
+                ) : hasCloseFriendsStory ? (
                   <span
                     title="Close Friends Blink"
                     className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-500 border-2 border-[#09090b] flex items-center justify-center"
