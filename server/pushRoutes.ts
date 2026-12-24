@@ -341,6 +341,7 @@ export function attachPushRoutes(app: Express): void {
   app.get('/api/push/config', (_req: Request, res: Response) => {
     res.json({
       supported: true,
+      configured: true,
       publicKey: config.publicKey,
       configuredViaEnv: config.configuredViaEnv,
     });

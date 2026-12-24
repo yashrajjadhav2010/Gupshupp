@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/api/push/:action", "destination": "/api/push?action=:action" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

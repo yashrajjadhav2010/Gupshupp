@@ -22,13 +22,32 @@ export interface RemotePushRequest {
   requireInteraction?: boolean;
 }
 
+export interface PushServerConfig {
+  supported: boolean;
+  configured: boolean;
+  publicKey: string | null;
+}
+
+export type SubscribePushResult =
+  | {
+      ok: true;
+      mode: 'push' | 'device';
+      subscription: PushSubscription | null;
+      pushSubscriptions?: unknown[];
+      notice?: string;
+    }
+  | { ok: false; error: string };
+
 export function isPushSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
     'serviceWorker' in navigator &&
-    'PushManager' in window &&
     'Notification' in window
   );
+}
+
+export function isWebPushManagerSupported(): boolean {
+  return isPushSupported() && 'PushManager' in window;
 }
 
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
@@ -39,8 +58,9 @@ export function getNotificationPermission(): NotificationPermission | 'unsupport
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const clean = base64String.trim();
+  const padding = '='.repeat((4 - (clean.length % 4)) % 4);
+  const base64 = (clean + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
   const outputArray = new Uint8Array(rawData.length);
   for (let i = 0; i < rawData.length; i += 1) {
@@ -49,27 +69,103 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+async function waitForReadyRegistration(
+  fallback: ServiceWorkerRegistration | null
+): Promise<ServiceWorkerRegistration | null> {
+  if (!isPushSupported()) return null;
+  try {
+    const ready = await Promise.race<ServiceWorkerRegistration | null>([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+    ]);
+    return ready || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function safeFetchJson<T>(
+  url: string,
+  init?: RequestInit
+): Promise<{ ok: boolean; status: number; data: T | null; isHtml: boolean; error?: string }> {
+  try {
+    const res = await fetch(url, init);
+    const text = await res.text();
+    const trimmed = text.trim();
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+
+    if (!trimmed) {
+      return {
+        ok: res.ok,
+        status: res.status,
+        data: null,
+        isHtml: false,
+        error: res.ok ? undefined : `Server returned ${res.status}`,
+      };
+    }
+
+    if (
+      trimmed.startsWith('<') ||
+      contentType.includes('text/html')
+    ) {
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        isHtml: true,
+        error: 'Push API endpoint is unavailable on this host.',
+      };
+    }
+
+    try {
+      const parsed = JSON.parse(trimmed) as T & { error?: string };
+      return {
+        ok: res.ok,
+        status: res.status,
+        data: parsed,
+        isHtml: false,
+        error: !res.ok && typeof parsed?.error === 'string' ? parsed.error : undefined,
+      };
+    } catch {
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        isHtml: false,
+        error: `Push server returned an unreadable response (${res.status}).`,
+      };
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      isHtml: false,
+      error: err instanceof Error ? err.message : 'Network error reaching push service.',
+    };
+  }
+}
+
 export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!isPushSupported()) return null;
   try {
     const existing = await navigator.serviceWorker.getRegistration('/');
     if (existing) {
-      return existing;
+      return await waitForReadyRegistration(existing);
     }
     const registered = await navigator.serviceWorker.register('/push-sw.js', { scope: '/' });
-    await navigator.serviceWorker.ready;
-    return registered;
+    return await waitForReadyRegistration(registered);
   } catch {
     return null;
   }
 }
 
 export async function getActivePushSubscription(): Promise<PushSubscription | null> {
-  if (!isPushSupported()) return null;
+  if (!isWebPushManagerSupported()) return null;
   try {
     const reg =
       (await navigator.serviceWorker.getRegistration('/')) ||
-      (await navigator.serviceWorker.ready.catch(() => null));
+      (await waitForReadyRegistration(null));
     if (!reg || !reg.pushManager) return null;
     return await reg.pushManager.getSubscription();
   } catch {
@@ -77,30 +173,43 @@ export async function getActivePushSubscription(): Promise<PushSubscription | nu
   }
 }
 
-async function fetchVapidPublicKey(): Promise<string> {
-  const res = await fetch('/api/push/config');
-  if (!res.ok) {
-    throw new Error('Could not load push configuration from server.');
+export async function fetchPushServerConfig(): Promise<PushServerConfig> {
+  const res = await safeFetchJson<{
+    supported?: boolean;
+    configured?: boolean;
+    publicKey?: string | null;
+  }>('/api/push/config', { cache: 'no-store' });
+
+  if (!res.ok || !res.data || res.isHtml) {
+    return { supported: false, configured: false, publicKey: null };
   }
-  const data = (await res.json()) as { publicKey?: string };
-  if (!data.publicKey || typeof data.publicKey !== 'string') {
-    throw new Error('Server did not provide a valid VAPID public key.');
-  }
-  return data.publicKey;
+
+  const publicKey =
+    typeof res.data.publicKey === 'string' && res.data.publicKey.trim().length > 20
+      ? res.data.publicKey.trim()
+      : null;
+  const configured =
+    res.data.configured !== undefined ? Boolean(res.data.configured && publicKey) : Boolean(publicKey);
+
+  return {
+    supported: res.data.supported !== false,
+    configured,
+    publicKey,
+  };
 }
 
 export async function subscribeToWebPush(
   userId: string,
   prefs: PushPrefsPayload
-): Promise<{ ok: true; subscription: PushSubscription } | { ok: false; error: string }> {
+): Promise<SubscribePushResult> {
   if (!isPushSupported()) {
-    return { ok: false, error: 'Web Push is not supported in this browser.' };
+    return { ok: false, error: 'Notifications are not supported in this browser.' };
   }
 
   try {
     let permission = Notification.permission;
     if (permission === 'default') {
-      permission = await Notification.requestPermission();
+      permission = await Promise.resolve(Notification.requestPermission());
     }
     if (permission !== 'granted') {
       return {
@@ -111,22 +220,37 @@ export async function subscribeToWebPush(
 
     const reg = await ensurePushServiceWorker();
     if (!reg) {
-      return { ok: false, error: 'Could not register background service worker.' };
+      return { ok: false, error: 'Could not activate background notification worker.' };
     }
 
-    const readyReg = await navigator.serviceWorker.ready.catch(() => reg);
-    let subscription = await readyReg.pushManager.getSubscription();
+    const readyReg = (await waitForReadyRegistration(reg)) || reg;
+    const serverConfig = await fetchPushServerConfig();
 
+    if (!isWebPushManagerSupported() || !serverConfig.configured || !serverConfig.publicKey) {
+      return {
+        ok: true,
+        mode: 'device',
+        subscription: null,
+        notice: !serverConfig.configured
+          ? 'Device alerts enabled! (To also wake closed tabs via Web Push, add VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in host env settings.)'
+          : 'Device notifications enabled!',
+      };
+    }
+
+    let subscription = await readyReg.pushManager.getSubscription();
     if (!subscription) {
-      const publicKey = await fetchVapidPublicKey();
-      const applicationServerKey = urlBase64ToUint8Array(publicKey);
+      const applicationServerKey = urlBase64ToUint8Array(serverConfig.publicKey);
       subscription = await readyReg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
       });
     }
 
-    const saveRes = await fetch('/api/push/subscribe', {
+    const saveRes = await safeFetchJson<{
+      ok?: boolean;
+      error?: string;
+      pushSubscriptions?: unknown[];
+    }>('/api/push/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -136,12 +260,21 @@ export async function subscribeToWebPush(
       }),
     });
 
-    if (!saveRes.ok) {
-      const errData = (await saveRes.json().catch(() => ({}))) as { error?: string };
-      return { ok: false, error: errData.error || 'Failed to save push subscription.' };
+    if (!saveRes.ok || saveRes.data?.ok === false) {
+      return {
+        ok: false,
+        error: saveRes.error || saveRes.data?.error || 'Failed to save push subscription.',
+      };
     }
 
-    return { ok: true, subscription };
+    return {
+      ok: true,
+      mode: 'push',
+      subscription,
+      pushSubscriptions: Array.isArray(saveRes.data?.pushSubscriptions)
+        ? saveRes.data.pushSubscriptions
+        : undefined,
+    };
   } catch (err) {
     return {
       ok: false,
@@ -150,20 +283,24 @@ export async function subscribeToWebPush(
   }
 }
 
-export async function unsubscribeFromWebPush(userId: string): Promise<void> {
+export async function unsubscribeFromWebPush(userId: string): Promise<unknown[] | undefined> {
   try {
     const sub = await getActivePushSubscription();
     const endpoint = sub?.endpoint || '';
     if (sub) {
       await sub.unsubscribe().catch(() => {});
     }
-    await fetch('/api/push/unsubscribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, endpoint }),
-    }).catch(() => {});
+    const res = await safeFetchJson<{ ok?: boolean; pushSubscriptions?: unknown[] }>(
+      '/api/push/unsubscribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, endpoint }),
+      }
+    );
+    return Array.isArray(res.data?.pushSubscriptions) ? res.data.pushSubscriptions : undefined;
   } catch {
-    // Best-effort cleanup
+    return undefined;
   }
 }
 
@@ -183,27 +320,76 @@ export async function syncPushPrefsToServer(
   }
 }
 
+export async function showDeviceNotificationBanner(params: {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+}): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    !('Notification' in window) ||
+    Notification.permission !== 'granted'
+  ) {
+    return false;
+  }
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await ensurePushServiceWorker();
+      if (reg && 'showNotification' in reg) {
+        await reg.showNotification(params.title, {
+          body: params.body,
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: params.tag || 'tashaan-device-alert',
+          data: { url: params.url || '/', tab: 'chats' },
+        });
+        return true;
+      }
+    }
+    new Notification(params.title, {
+      body: params.body,
+      icon: '/pwa-192x192.png',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendTestWebPush(
   userId: string
-): Promise<{ ok: boolean; sent?: number; error?: string }> {
-  try {
-    const res = await fetch('/api/push/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      ok?: boolean;
-      sent?: number;
-      error?: string;
-    };
-    if (!res.ok) {
-      return { ok: false, error: data.error || 'Failed to send test alert.' };
-    }
-    return { ok: Boolean(data.ok), sent: data.sent ?? 0 };
-  } catch {
-    return { ok: false, error: 'Network error while sending test alert.' };
+): Promise<{ ok: boolean; sent?: number; mode?: 'push' | 'device'; error?: string }> {
+  const res = await safeFetchJson<{
+    ok?: boolean;
+    configured?: boolean;
+    sent?: number;
+    error?: string;
+  }>('/api/push/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId }),
+  });
+
+  if (res.ok && res.data?.ok && res.data.configured !== false && (res.data.sent || 0) > 0) {
+    return { ok: true, mode: 'push', sent: res.data.sent ?? 0 };
   }
+
+  // Fallback to local Service Worker notification banner when VAPID push isn't configured or endpoint returned 0
+  const showedLocal = await showDeviceNotificationBanner({
+    title: 'Tashaan Alerts Active 🔔',
+    body: 'Notifications are working on this device for chats, calls, games & streaks.',
+    url: '/?pushTab=chats',
+    tag: 'tashaan-test',
+  });
+  if (showedLocal) {
+    return { ok: true, mode: 'device', sent: 1 };
+  }
+
+  if (!res.ok) {
+    return { ok: false, error: res.error || res.data?.error || 'Failed to send test alert.' };
+  }
+  return { ok: Boolean(res.data?.ok), mode: 'push', sent: res.data?.sent ?? 0 };
 }
 
 export function triggerRemoteWebPush(request: RemotePushRequest): void {

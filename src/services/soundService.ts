@@ -108,9 +108,30 @@ export function showBrowserNotification(
   ) {
     return;
   }
+  const finalTitle = masked ? 'Tashaan' : title;
+  const finalBody = masked ? 'New message received' : body;
   try {
-    new Notification(masked ? 'Tashaan' : title, {
-      body: masked ? 'New message received' : body,
+    if ('serviceWorker' in navigator) {
+      void navigator.serviceWorker.ready
+        .then((reg) =>
+          reg.showNotification(finalTitle, {
+            body: finalBody,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-192x192.png',
+            tag: 'tashaan-foreground',
+          })
+        )
+        .catch(() => {
+          try {
+            new Notification(finalTitle, { body: finalBody, silent: false });
+          } catch {
+            // Ignore browser constructor errors
+          }
+        });
+      return;
+    }
+    new Notification(finalTitle, {
+      body: finalBody,
       silent: false,
     });
   } catch {

@@ -209,6 +209,7 @@ export interface VaultSettings {
   pushCalls?: boolean;
   pushGamesAndStreaks?: boolean;
   pushSocial?: boolean;
+  pushSubscriptions?: unknown[];
   watchPartyAlerts?: boolean;
   hostedWatchParty?: HostedWatchPartyRecord | null;
   rewards?: UserRewardsData;

@@ -511,6 +511,7 @@ interface AppContextValue {
       pushGamesAndStreaks: boolean;
       pushSocial: boolean;
       maskNotifications: boolean;
+      pushSubscriptions: unknown[];
     }>
   ) => Promise<void>;
   submitChatAmaQuestion: (message: Message, questionText: string) => Promise<boolean>;
@@ -5404,8 +5405,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateVaultSettings = useCallback(
     async (patch: Partial<VaultSettings>) => {
       if (!currentUser) return;
+      let baseVault: VaultSettings = (currentUser.vault_settings || {}) as VaultSettings;
+      if (!isPreviewMode && isSupabaseConfigured && authUserId) {
+        try {
+          const { data: freshRow } = await supabase
+            .from('users')
+            .select('vault_settings')
+            .eq('id', authUserId)
+            .maybeSingle();
+          const freshVault = (freshRow as { vault_settings?: VaultSettings } | null)?.vault_settings;
+          if (freshVault && typeof freshVault === 'object') {
+            baseVault = {
+              ...baseVault,
+              ...(Array.isArray(freshVault.pushSubscriptions) &&
+              patch.pushSubscriptions === undefined
+                ? { pushSubscriptions: freshVault.pushSubscriptions }
+                : {}),
+              ...(freshVault.hostedWatchParty !== undefined &&
+              patch.hostedWatchParty === undefined
+                ? { hostedWatchParty: freshVault.hostedWatchParty }
+                : {}),
+            };
+          }
+        } catch {
+          // Proceed with local vault settings if fresh fetch fails
+        }
+      }
       const merged: VaultSettings = {
-        ...(currentUser.vault_settings || {}),
+        ...baseVault,
         ...patch,
       } as VaultSettings;
       await updateCurrentUser({
@@ -5428,7 +5455,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [currentUser, updateCurrentUser]
+    [authUserId, currentUser, isPreviewMode, updateCurrentUser]
   );
 
   const maxChatStreak = useMemo(() => {
@@ -5568,6 +5595,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushGamesAndStreaks: boolean;
         pushSocial: boolean;
         maskNotifications: boolean;
+        pushSubscriptions: unknown[];
       }>
     ) => {
       await updateVaultSettings(patch);
