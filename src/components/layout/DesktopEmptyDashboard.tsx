@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Camera,
   Compass,
@@ -39,18 +39,30 @@ export function DesktopEmptyDashboard({
     setActiveTab,
   } = useApp();
 
-  const onlineFriends = users.filter(
-    (u) => u.id !== currentUser?.id && u.onboarding_completed && isUserOnline(u)
+  const onlineFriends = useMemo(
+    () =>
+      users.filter(
+        (u) => u.id !== currentUser?.id && u.onboarding_completed && isUserOnline(u)
+      ),
+    [currentUser?.id, isUserOnline, users]
   );
 
-  const unreadCount = chats.reduce((sum, c) => {
-    if (!currentUser || c.deleted_by?.includes(currentUser.id)) return sum;
-    return sum + (c.unread_counts?.[currentUser.id] || 0);
-  }, 0);
+  const unreadCount = useMemo(
+    () =>
+      chats.reduce((sum, c) => {
+        if (!currentUser || c.deleted_by?.includes(currentUser.id)) return sum;
+        return sum + (c.unread_counts?.[currentUser.id] || 0);
+      }, 0),
+    [chats, currentUser]
+  );
 
-  const groupCount = chats.filter(
-    (c) => c.is_group && !c.deleted_by?.includes(currentUser?.id || '')
-  ).length;
+  const groupCount = useMemo(
+    () =>
+      chats.filter(
+        (c) => c.is_group && !c.deleted_by?.includes(currentUser?.id || '')
+      ).length,
+    [chats, currentUser?.id]
+  );
 
   const quickActions = [
     {

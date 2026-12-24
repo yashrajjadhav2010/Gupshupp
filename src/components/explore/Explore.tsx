@@ -86,6 +86,8 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
   const [selectedSpark, setSelectedSpark] = useState<SparkPost | null>(null);
   const [commentSpark, setCommentSpark] = useState<SparkPost | null>(null);
   const [repostTarget, setRepostTarget] = useState<SparkPost | null>(null);
+  const [peopleLimit, setPeopleLimit] = useState(36);
+  const [sparksLimit, setSparksLimit] = useState(36);
 
   const blockedIds = useMemo(() => {
     if (!currentUser) return new Set<string>();
@@ -110,6 +112,26 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
     () => getFollowingIdSet(follows, currentUser?.id),
     [follows, currentUser?.id]
   );
+
+  const followerIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!currentUser?.id) return set;
+    for (const f of follows) {
+      if (f.following_id === currentUser.id) set.add(f.follower_id);
+    }
+    return set;
+  }, [follows, currentUser?.id]);
+
+  const pendingRequestedTargetSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!currentUser?.id) return set;
+    for (const r of followRequests) {
+      if (r.requester_id === currentUser.id && r.status === 'pending') {
+        set.add(r.target_id);
+      }
+    }
+    return set;
+  }, [followRequests, currentUser?.id]);
 
   const visibleSparks = useMemo(() => {
     const viewerId = currentUser?.id || '';
@@ -642,44 +664,57 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                 No Sparks match your search or filter.
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
-                {(discoveryTab === 'all' && !query.trim()
-                  ? matchingSparks.slice(0, 6)
-                  : matchingSparks
-                ).map((s) => {
-                  const likesHidden = isSparkLikeCountHidden(s, hideFeedLikes);
-                  return (
+              <>
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                  {(discoveryTab === 'all' && !query.trim()
+                    ? matchingSparks.slice(0, 6)
+                    : matchingSparks.slice(0, sparksLimit)
+                  ).map((s) => {
+                    const likesHidden = isSparkLikeCountHidden(s, hideFeedLikes);
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSelectedSpark(s)}
+                        className="group relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-[#11121A] border border-white/10 text-left active:scale-[0.98] transition-transform"
+                      >
+                        <SparkVisualCard
+                          spark={s}
+                          author={usersById[s.author_id]}
+                          currentUserId={currentUser.id}
+                          variant="tile"
+                        />
+                        {s.music_track && (
+                          <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/55 md:backdrop-blur-md flex items-center justify-center text-white">
+                            <Music2 className="w-3 h-3 text-fuchsia-300" />
+                          </span>
+                        )}
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between text-[11px] font-bold text-white">
+                          <span className="inline-flex items-center gap-1 font-mono-num">
+                            <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
+                            {likesHidden ? '••' : s.likes.length}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono-num">
+                            <MessageCircle className="w-3 h-3" />
+                            {s.comments_count}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {discoveryTab === 'sparks' && matchingSparks.length > sparksLimit && (
+                  <div className="flex justify-center pt-1">
                     <button
-                      key={s.id}
                       type="button"
-                      onClick={() => setSelectedSpark(s)}
-                      className="group relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden bg-[#11121A] border border-white/10 text-left active:scale-[0.98] transition-transform"
+                      onClick={() => setSparksLimit((n) => n + 36)}
+                      className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 transition-colors"
                     >
-                      <SparkVisualCard
-                        spark={s}
-                        author={usersById[s.author_id]}
-                        currentUserId={currentUser.id}
-                        variant="tile"
-                      />
-                      {s.music_track && (
-                        <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 md:bg-black/55 md:backdrop-blur-md flex items-center justify-center text-white">
-                          <Music2 className="w-3 h-3 text-fuchsia-300" />
-                        </span>
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between text-[11px] font-bold text-white">
-                        <span className="inline-flex items-center gap-1 font-mono-num">
-                          <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
-                          {likesHidden ? '••' : s.likes.length}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-mono-num">
-                          <MessageCircle className="w-3 h-3" />
-                          {s.comments_count}
-                        </span>
-                      </div>
+                      Show more Sparks ({matchingSparks.length - sparksLimit} remaining)
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+                )}
+              </>
             )}
           </section>
         )}
@@ -731,121 +766,140 @@ export function Explore({ onViewProfile, onHashtagClick, onOpenWatchParty }: Exp
                 No people found matching your filter.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredUsers.map((u) => {
-                  const iFollow = follows.some(
-                    (f) => f.follower_id === currentUser.id && f.following_id === u.id
-                  );
-                  const followsMe = follows.some(
-                    (f) => f.follower_id === u.id && f.following_id === currentUser.id
-                  );
-                  const requested = followRequests.some(
-                    (r) =>
-                      r.requester_id === currentUser.id &&
-                      r.target_id === u.id &&
-                      r.status === 'pending'
-                  );
-                  const isMutual = iFollow && followsMe;
-                  const isOnline = isUserOnline(u);
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {(discoveryTab === 'all' && !query.trim()
+                    ? filteredUsers.slice(0, 12)
+                    : filteredUsers.slice(0, peopleLimit)
+                  ).map((u) => {
+                    const iFollow = followingIds.has(u.id);
+                    const followsMe = followerIdSet.has(u.id);
+                    const requested = pendingRequestedTargetSet.has(u.id);
+                    const isMutual = iFollow && followsMe;
+                    const isOnline = isUserOnline(u);
 
-                  return (
-                    <div
-                      key={u.id}
-                      className="rounded-2xl bg-[#11121A] border border-white/10 hover:border-white/20 p-4 flex flex-col justify-between gap-4 transition-colors"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onViewProfile(u.id)}
-                        className="text-left space-y-3"
+                    return (
+                      <div
+                        key={u.id}
+                        className="rounded-2xl bg-[#11121A] border border-white/10 hover:border-white/20 p-4 flex flex-col justify-between gap-4 transition-colors"
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="relative shrink-0">
-                              <img
-                                src={optimizeCloudinaryUrl(
-                                  u.avatar_url || getUserAvatarFallback(u.handle),
-                                  { width: 120 }
-                                )}
-                                alt={u.display_name}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-12 h-12 rounded-full object-cover border border-white/10"
-                              />
-                              {isOnline && (
-                                <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-white truncate flex items-center gap-1">
-                                <span className="truncate">{u.display_name}</span>
-                                <VerificationBadge tier={getUserVerificationTier(u)} size="sm" />
-                                {u.is_private && (
-                                  <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                        <button
+                          type="button"
+                          onClick={() => onViewProfile(u.id)}
+                          className="text-left space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative shrink-0">
+                                <img
+                                  src={optimizeCloudinaryUrl(
+                                    u.avatar_url || getUserAvatarFallback(u.handle),
+                                    { width: 120 }
+                                  )}
+                                  alt={u.display_name}
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-12 rounded-full object-cover border border-white/10"
+                                />
+                                {isOnline && (
+                                  <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
                                 )}
                               </div>
-                              <div className="text-xs text-zinc-400 truncate">
-                                @{u.handle} · {u.vibe}
+                              <div className="min-w-0">
+                                <div className="text-sm font-bold text-white truncate flex items-center gap-1">
+                                  <span className="truncate">{u.display_name}</span>
+                                  <VerificationBadge tier={getUserVerificationTier(u)} size="sm" />
+                                  {u.is_private && (
+                                    <Lock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-xs text-zinc-400 truncate">
+                                  @{u.handle} · {u.vibe}
+                                </div>
                               </div>
                             </div>
                           </div>
-                        </div>
 
-                        {u.bio && <p className="text-xs text-zinc-300 line-clamp-2">{u.bio}</p>}
+                          {u.bio && <p className="text-xs text-zinc-300 line-clamp-2">{u.bio}</p>}
 
-                        <div className="text-[11px] text-zinc-400 truncate">
-                          {isMutual ? 'Mutual connection · ' : followsMe ? 'Follows you · ' : ''}
-                          {u.interests?.slice(0, 3).join(' · ')}
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            iFollow || requested ? unfollowUser(u.id) : followUser(u.id)
-                          }
-                          className={`flex-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all ${
-                            iFollow
-                              ? 'bg-white/10 hover:bg-white/15 text-zinc-200'
-                              : requested
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                              : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
-                          }`}
-                        >
-                          {iFollow ? (
-                            <>
-                              <UserCheck className="w-3.5 h-3.5" />
-                              <span>Following</span>
-                            </>
-                          ) : requested ? (
-                            <>
-                              <Clock className="w-3.5 h-3.5" />
-                              <span>Requested</span>
-                            </>
-                          ) : (
-                            <>
-                              <UserPlus className="w-3.5 h-3.5" />
-                              <span>
-                                {followsMe ? 'Follow Back' : u.is_private ? 'Request' : 'Follow'}
-                              </span>
-                            </>
-                          )}
+                          <div className="text-[11px] text-zinc-400 truncate">
+                            {isMutual ? 'Mutual connection · ' : followsMe ? 'Follows you · ' : ''}
+                            {u.interests?.slice(0, 3).join(' · ')}
+                          </div>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => openOrCreateDirectChat(u.id)}
-                          className="min-h-[42px] py-2 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 text-fuchsia-400" />
-                          <span>Chat</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              iFollow || requested ? unfollowUser(u.id) : followUser(u.id)
+                            }
+                            className={`flex-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-all ${
+                              iFollow
+                                ? 'bg-white/10 hover:bg-white/15 text-zinc-200'
+                                : requested
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
+                            }`}
+                          >
+                            {iFollow ? (
+                              <>
+                                <UserCheck className="w-3.5 h-3.5" />
+                                <span>Following</span>
+                              </>
+                            ) : requested ? (
+                              <>
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>Requested</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserPlus className="w-3.5 h-3.5" />
+                                <span>
+                                  {followsMe ? 'Follow Back' : u.is_private ? 'Request' : 'Follow'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openOrCreateDirectChat(u.id)}
+                            className="min-h-[42px] py-2 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-all"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-fuchsia-400" />
+                            <span>Chat</span>
+                          </button>
+                        </div>
                       </div>
+                    );
+                  })}
+                </div>
+                {discoveryTab === 'all' && !query.trim() && filteredUsers.length > 12 && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setDiscoveryTab('people')}
+                      className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 text-xs font-bold text-fuchsia-300 transition-colors"
+                    >
+                      View all {filteredUsers.length} people
+                    </button>
+                  </div>
+                )}
+                {(discoveryTab === 'people' || query.trim().length > 0) &&
+                  filteredUsers.length > peopleLimit && (
+                    <div className="flex justify-center pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setPeopleLimit((n) => n + 36)}
+                        className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 text-xs font-bold text-zinc-200 transition-colors"
+                      >
+                        Show more people ({filteredUsers.length - peopleLimit} remaining)
+                      </button>
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+              </>
             )}
           </section>
         )}

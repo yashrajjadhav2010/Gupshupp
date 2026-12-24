@@ -154,6 +154,7 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
     chats,
     blockedUsers,
     soundEnabled,
+    activeTab,
     setActiveTab,
     pushLocalNotification,
     openOrCreateDirectChat,
@@ -182,6 +183,12 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
   currentUserRef.current = currentUser;
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const modalsOpenRef = useRef(false);
+  modalsOpenRef.current = createModalOpen || joinModalOpen;
+  const lastLobbyFetchAtRef = useRef(0);
+  const lobbyRefreshTimerRef = useRef<number | null>(null);
 
   // Dual transport refs: 'express' (Express + Socket.IO) or 'serverless' (Supabase + localStorage)
   const roomTransportRef = useRef<'express' | 'serverless'>('express');
@@ -260,6 +267,7 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
 
   const refreshLobby = useCallback(async () => {
     if (!currentUserRef.current) return;
+    lastLobbyFetchAtRef.current = Date.now();
     setLobbyLoading(true);
     setLobbyError(null);
     try {
@@ -282,6 +290,33 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       setLobbyLoading(false);
     }
   }, [blockedUserIds, friendIds, resolveAuthToken]);
+
+  const schedulePassiveLobbyRefresh = useCallback(() => {
+    if (activeRoomRef.current) return;
+    if (lobbyRefreshTimerRef.current !== null) return;
+    const isActivelyBrowsing =
+      activeTabRef.current === 'watch' || modalsOpenRef.current;
+    const minIntervalMs = isActivelyBrowsing ? 3_000 : 15_000;
+    const elapsed = Date.now() - lastLobbyFetchAtRef.current;
+    const waitMs = Math.max(0, minIntervalMs - elapsed);
+    const jitterMs = isActivelyBrowsing
+      ? 350 + Math.floor(Math.random() * 500)
+      : 1000 + Math.floor(Math.random() * 2500);
+    lobbyRefreshTimerRef.current = window.setTimeout(() => {
+      lobbyRefreshTimerRef.current = null;
+      if (!activeRoomRef.current) {
+        void refreshLobby();
+      }
+    }, waitMs + jitterMs);
+  }, [refreshLobby]);
+
+  useEffect(() => {
+    return () => {
+      if (lobbyRefreshTimerRef.current !== null) {
+        window.clearTimeout(lobbyRefreshTimerRef.current);
+      }
+    };
+  }, []);
 
   const pushReactionBurst = useCallback(
     (incoming: {
@@ -427,9 +462,7 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
     };
 
     const handleLobbyUpdated = () => {
-      if (!activeRoomRef.current) {
-        void refreshLobby();
-      }
+      schedulePassiveLobbyRefresh();
     };
 
     const handleNotification = (payload: { notification?: NotificationItem }) => {
@@ -438,7 +471,7 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       if (soundEnabledRef.current) {
         playReceiveChime();
       }
-      void refreshLobby();
+      schedulePassiveLobbyRefresh();
     };
 
     socket.on('wp:state', handleState);
@@ -477,7 +510,14 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       socket.off('wp:lobby_updated', handleLobbyUpdated);
       socket.off('wp:notification', handleNotification);
     };
-  }, [getSocket, pushLocalNotification, pushReactionBurst, refreshLobby, socketConnected]);
+  }, [
+    getSocket,
+    pushLocalNotification,
+    pushReactionBurst,
+    refreshLobby,
+    schedulePassiveLobbyRefresh,
+    socketConnected,
+  ]);
 
   // Supabase Realtime lobby subscription (cross-device live lobby updates without Socket.IO)
   useEffect(() => {
@@ -488,14 +528,14 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
         config: { broadcast: { self: false } },
       })
       .on('broadcast', { event: 'wp:lobby_updated' }, () => {
-        void refreshLobby();
+        schedulePassiveLobbyRefresh();
       })
       .subscribe();
 
     return () => {
       void supabase.removeChannel(ch);
     };
-  }, [activeRoom, currentUser, refreshLobby]);
+  }, [activeRoom, currentUser, schedulePassiveLobbyRefresh]);
 
   // Supabase Realtime room subscription (Presence + Broadcast for serverless / Vercel / mobile / desktop)
   useEffect(() => {
@@ -541,13 +581,17 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
 
       setActiveRoom((prev) => {
         if (!prev || prev.code !== roomCode) return prev;
-        const existingIds = new Set(prev.participants.map((p) => p.id));
-        const merged = prev.participants.map((p) => ({
-          ...p,
-          online: onlineMap.has(p.id) || p.id === me.id,
-        }));
+        let changed = false;
+        const existingIds = new Set<string>();
+        const merged = prev.participants.map((p) => {
+          existingIds.add(p.id);
+          const nextOnline = onlineMap.has(p.id) || p.id === me.id;
+          if (p.online !== nextOnline) changed = true;
+          return p.online === nextOnline ? p : { ...p, online: nextOnline };
+        });
         for (const [uid, pres] of onlineMap.entries()) {
           if (!existingIds.has(uid)) {
+            changed = true;
             merged.push({
               ...pres,
               isHost: uid === prev.hostId,
@@ -556,7 +600,7 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
             });
           }
         }
-        return { ...prev, participants: merged };
+        return changed ? { ...prev, participants: merged } : prev;
       });
     });
 

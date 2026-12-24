@@ -275,41 +275,61 @@ export function UserProfileModal({
     void voteSparkPoll(targetSpark, optionId);
   };
 
+  const profileRelations = useMemo(() => {
+    const empty = {
+      followers: [] as typeof follows,
+      following: [] as typeof follows,
+      mutualFollowers: [] as UserProfile[],
+      iFollow: false,
+      followsMe: false,
+      requested: false,
+      isBlocked: false,
+    };
+    if (!activeUserId || !currentUser?.id) return empty;
+    const targetFollowers = follows.filter((f) => f.following_id === activeUserId);
+    const targetFollowing = follows.filter((f) => f.follower_id === activeUserId);
+    const iFollow = followingIds.has(activeUserId);
+    const followsMe = targetFollowing.some((f) => f.following_id === currentUser.id);
+    const requested = followRequests.some(
+      (r) =>
+        r.requester_id === currentUser.id &&
+        r.target_id === activeUserId &&
+        r.status === 'pending'
+    );
+    const isBlocked = blockedUsers.some(
+      (b) => b.blocker_id === currentUser.id && b.blocked_id === activeUserId
+    );
+    const isMeTarget = activeUserId === currentUser.id;
+    const mutualFollowers = isMeTarget
+      ? []
+      : targetFollowers
+          .map((f) => usersById[f.follower_id])
+          .filter(
+            (u): u is UserProfile =>
+              Boolean(u && u.id !== currentUser.id && followingIds.has(u.id))
+          );
+    return {
+      followers: targetFollowers,
+      following: targetFollowing,
+      mutualFollowers,
+      iFollow,
+      followsMe,
+      requested,
+      isBlocked,
+    };
+  }, [activeUserId, blockedUsers, currentUser?.id, followRequests, followingIds, follows, usersById]);
+
   if (!activeUserId || !currentUser) return null;
   const user = usersById[activeUserId];
   if (!user) return null;
 
   const isMe = user.id === currentUser.id;
-  const iFollow = follows.some(
-    (f) => f.follower_id === currentUser.id && f.following_id === user.id
-  );
-  const followsMe = follows.some(
-    (f) => f.follower_id === user.id && f.following_id === currentUser.id
-  );
-  const requested = followRequests.some(
-    (r) =>
-      r.requester_id === currentUser.id &&
-      r.target_id === user.id &&
-      r.status === 'pending'
-  );
-  const isBlocked = blockedUsers.some(
-    (b) => b.blocker_id === currentUser.id && b.blocked_id === user.id
-  );
+  const { iFollow, followsMe, requested, isBlocked, followers, following, mutualFollowers } =
+    profileRelations;
   const isMuted = Boolean(currentUser.vault_settings?.mutedUserIds?.includes(user.id));
   const isRestricted = Boolean(currentUser.vault_settings?.restrictedUserIds?.includes(user.id));
   const isFavorite = Boolean(currentUser.vault_settings?.favoriteUserIds?.includes(user.id));
   const hideFeedLikes = Boolean(currentUser.vault_settings?.hideFeedLikeCounts);
-
-  const followers = follows.filter((f) => f.following_id === user.id);
-  const following = follows.filter((f) => f.follower_id === user.id);
-  const myFollowingIds = new Set(
-    follows.filter((f) => f.follower_id === currentUser.id).map((f) => f.following_id)
-  );
-  const mutualFollowers = isMe
-    ? []
-    : followers
-        .map((f) => usersById[f.follower_id])
-        .filter((u): u is UserProfile => Boolean(u && u.id !== currentUser.id && myFollowingIds.has(u.id)));
   const canViewPrivate = !user.is_private || iFollow || isMe;
   const isOnline = isUserOnline(user);
 

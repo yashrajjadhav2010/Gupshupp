@@ -733,6 +733,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const currentUserRef = useRef<UserProfile | null>(null);
   const authenticatedEmailRef = useRef<string | null>(null);
   const chatsRef = useRef<Chat[]>(chats);
+  const usersRef = useRef<UserProfile[]>(users);
+  const onlineUserIdsRef = useRef<Set<string>>(onlineUserIds);
   const messagesByChatRef = useRef<Record<string, Message[]>>(messagesByChat);
   const chatSyncMetaRef = useRef<Record<string, ChatSyncMeta>>({});
   const syncedChatIdsRef = useRef<Set<string>>(new Set());
@@ -754,6 +756,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [chats]);
 
   useEffect(() => {
+    usersRef.current = users;
+  }, [users]);
+
+  useEffect(() => {
+    onlineUserIdsRef.current = onlineUserIds;
+  }, [onlineUserIds]);
+
+  useEffect(() => {
     messagesByChatRef.current = messagesByChat;
   }, [messagesByChat]);
 
@@ -761,27 +771,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     activeChatIdRef.current = activeChatId;
   }, [activeChatId]);
 
-  // Write-through cache: persist any changed chat messages into IndexedDB automatically
+  // Write-through cache: persist only newly added or updated chat messages into IndexedDB
   useEffect(() => {
     if (isPreviewMode || !authUserId) return;
     const prevMap = prevPersistedMsgRefs.current;
-    const changedEntries: [string, Message[]][] = [];
+    const dirtyMessages: Message[] = [];
 
     for (const [chatId, list] of Object.entries(messagesByChat) as [string, Message[]][]) {
-      if (prevMap.get(chatId) !== list) {
+      const prevList = prevMap.get(chatId);
+      if (prevList !== list) {
         prevMap.set(chatId, list);
         if (list.length > 0) {
-          changedEntries.push([chatId, list]);
+          if (!prevList || prevList.length === 0) {
+            dirtyMessages.push(...list);
+          } else {
+            const prevSet = new Set(prevList);
+            for (const m of list) {
+              if (!prevSet.has(m)) dirtyMessages.push(m);
+            }
+          }
         }
       }
     }
 
-    if (changedEntries.length === 0) return;
+    if (dirtyMessages.length === 0) return;
     const timer = window.setTimeout(() => {
-      for (const [, list] of changedEntries) {
-        void putCachedMessages(authUserId, list);
-      }
-    }, 250);
+      void putCachedMessages(authUserId, dirtyMessages);
+    }, 400);
     return () => window.clearTimeout(timer);
   }, [authUserId, isPreviewMode, messagesByChat]);
 
@@ -1314,32 +1330,391 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isPreviewMode || !authUserId) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      const hasStaleCandidate = users.some((u) => u.is_online && !onlineUserIds.has(u.id));
+      const online = onlineUserIdsRef.current;
+      const hasStaleCandidate = usersRef.current.some((u) => u.is_online && !online.has(u.id));
       if (hasStaleCandidate) {
         setPresenceNowMs(Date.now());
       }
     }, 20_000);
     return () => window.clearInterval(timer);
-  }, [authUserId, isPreviewMode, onlineUserIds, users]);
+  }, [authUserId, isPreviewMode]);
 
-  // Supabase Realtime Subscriptions when live
+  // Supabase Realtime Subscriptions when live (micro-batched to stay smooth under heavy multi-user traffic)
   useEffect(() => {
     if (isPreviewMode || !authUserId || !isSupabaseConfigured) return;
+
+    const pendingUserUpserts = new Map<string, UserProfile>();
+    const pendingChatUpserts = new Map<string, Chat>();
+    const pendingChatDeletes = new Set<string>();
+    const pendingMsgInserts = new Map<string, Message>();
+    const pendingMsgUpdates = new Map<string, Message>();
+    const pendingMsgDeletes: Array<{ id: string; chat_id?: string }> = [];
+    const pendingMsgReqEvents: Array<{ eventType: string; row: MessageRequest }> = [];
+    const pendingNotifEvents: Array<{ eventType: string; row: NotificationItem }> = [];
+    const pendingSparkUpserts = new Map<string, SparkPost>();
+    const pendingSparkDeletes = new Set<string>();
+    const pendingSparkComments: Array<{ eventType: string; comment?: SparkComment; id?: string }> = [];
+    const pendingBlinkUpserts = new Map<string, BlinkStory>();
+    const pendingBlinkDeletes = new Set<string>();
+    const pendingBlinkComments: BlinkComment[] = [];
+    const pendingFollowEvents: Array<{ eventType: string; row: Partial<FollowRelation> }> = [];
+    const pendingFollowReqEvents: Array<{ eventType: string; row: FollowRequest }> = [];
+    const pendingBlockEvents: Array<{ eventType: string; row: Partial<BlockedUser> }> = [];
+
+    let dbFlushTimer: number | null = null;
+    let presenceSyncTimer: number | null = null;
+    let presenceSyncedOnce = false;
+
+    const sortMessagesChrono = (list: Message[]) =>
+      list.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+    const flushRealtimeDbBatch = () => {
+      dbFlushTimer = null;
+
+      if (pendingUserUpserts.size > 0) {
+        const updates = new Map(pendingUserUpserts);
+        pendingUserUpserts.clear();
+        const meRow = updates.get(authUserId);
+        if (meRow) setCurrentUser(meRow);
+        setUsers((prev) => {
+          const copy = [...prev];
+          const indexById = new Map<string, number>();
+          for (let i = 0; i < copy.length; i++) indexById.set(copy[i].id, i);
+          const inserted: UserProfile[] = [];
+          for (const [uid, row] of updates.entries()) {
+            const idx = indexById.get(uid);
+            if (idx === undefined) inserted.push(row);
+            else copy[idx] = row;
+          }
+          return inserted.length > 0 ? [...inserted, ...copy] : copy;
+        });
+      }
+
+      if (pendingChatUpserts.size > 0 || pendingChatDeletes.size > 0) {
+        const upserts = new Map(pendingChatUpserts);
+        const deletes = new Set(pendingChatDeletes);
+        pendingChatUpserts.clear();
+        pendingChatDeletes.clear();
+        setChats((prev) => {
+          const filtered = prev.filter((c) => !deletes.has(c.id) && !upserts.has(c.id));
+          if (upserts.size === 0 && filtered.length === prev.length) return prev;
+          return [...upserts.values(), ...filtered].sort(
+            (a, b) =>
+              new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
+          );
+        });
+      }
+
+      if (pendingMsgInserts.size > 0 || pendingMsgUpdates.size > 0 || pendingMsgDeletes.length > 0) {
+        const inserts = Array.from(pendingMsgInserts.values());
+        const updates = Array.from(pendingMsgUpdates.values());
+        const deletes = pendingMsgDeletes.splice(0, pendingMsgDeletes.length);
+        pendingMsgInserts.clear();
+        pendingMsgUpdates.clear();
+
+        let notifySample: Message | null = null;
+        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const touchedMetaChats = new Set<string>();
+
+        for (const msg of inserts) {
+          const isDeliveredNow =
+            msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for).getTime() <= nowMs);
+          if ((isDeliveredNow || msg.sender_id === authUserId) && !isMessageDisappeared(msg, nowMs)) {
+            const prevMeta = chatSyncMetaRef.current[msg.chat_id];
+            chatSyncMetaRef.current[msg.chat_id] = {
+              userId: authUserId,
+              chatId: msg.chat_id,
+              latestMessageAt:
+                !prevMeta?.latestMessageAt || msg.created_at > prevMeta.latestMessageAt
+                  ? msg.created_at
+                  : prevMeta.latestMessageAt,
+              oldestMessageAt:
+                !prevMeta?.oldestMessageAt || msg.created_at < prevMeta.oldestMessageAt
+                  ? msg.created_at
+                  : prevMeta.oldestMessageAt,
+              lastSyncedAt: nowIso,
+              hasMoreOnServer: prevMeta?.hasMoreOnServer ?? true,
+            };
+            touchedMetaChats.add(msg.chat_id);
+
+            const isRestrictedSender = Boolean(
+              currentUserRef.current?.vault_settings?.restrictedUserIds?.includes(msg.sender_id)
+            );
+            if (msg.sender_id !== authUserId && isDeliveredNow && !isRestrictedSender) {
+              notifySample = msg;
+            }
+          }
+        }
+
+        for (const msg of updates) {
+          const prevMeta = chatSyncMetaRef.current[msg.chat_id];
+          if (prevMeta) {
+            chatSyncMetaRef.current[msg.chat_id] = { ...prevMeta, lastSyncedAt: nowIso };
+            touchedMetaChats.add(msg.chat_id);
+          }
+        }
+
+        for (const cid of touchedMetaChats) {
+          void saveChatSyncMeta(chatSyncMetaRef.current[cid]);
+        }
+        for (const d of deletes) {
+          void deleteCachedMessage(authUserId, d.id);
+        }
+
+        setMessagesByChat((prev) => {
+          let next: Record<string, Message[]> | null = null;
+          const ensureNext = () => {
+            if (!next) next = { ...prev };
+            return next;
+          };
+
+          for (const msg of inserts) {
+            const isDeliveredNow =
+              msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for).getTime() <= nowMs);
+            if ((!isDeliveredNow && msg.sender_id !== authUserId) || isMessageDisappeared(msg, nowMs)) {
+              continue;
+            }
+            const curMap = next || prev;
+            const existing = curMap[msg.chat_id] || [];
+            if (existing.some((m) => m.id === msg.id)) continue;
+            const copy = [...existing, msg];
+            if (existing.length > 0 && msg.created_at < existing[existing.length - 1].created_at) {
+              sortMessagesChrono(copy);
+            }
+            ensureNext()[msg.chat_id] = copy;
+          }
+
+          for (const msg of updates) {
+            const isDeliveredNow =
+              msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for).getTime() <= nowMs);
+            const curMap = next || prev;
+            const existing = curMap[msg.chat_id] || [];
+            const idx = existing.findIndex((m) => m.id === msg.id);
+            if (idx === -1) {
+              if (!isDeliveredNow && msg.sender_id !== authUserId) continue;
+              if (msg.sender_id !== authUserId && isDeliveredNow) {
+                const isRestrictedSender = Boolean(
+                  currentUserRef.current?.vault_settings?.restrictedUserIds?.includes(msg.sender_id)
+                );
+                if (!isRestrictedSender) notifySample = msg;
+              }
+              const copy = [...existing, msg];
+              if (existing.length > 0 && msg.created_at < existing[existing.length - 1].created_at) {
+                sortMessagesChrono(copy);
+              }
+              ensureNext()[msg.chat_id] = copy;
+            } else {
+              const prevItem = existing[idx];
+              const copy = [...existing];
+              copy[idx] = msg;
+              if (prevItem.created_at !== msg.created_at) {
+                sortMessagesChrono(copy);
+              }
+              ensureNext()[msg.chat_id] = copy;
+            }
+          }
+
+          for (const d of deletes) {
+            if (!d.chat_id) continue;
+            const curMap = next || prev;
+            const list = curMap[d.chat_id];
+            if (!list) continue;
+            const filtered = list.filter((m) => m.id !== d.id);
+            if (filtered.length !== list.length) {
+              ensureNext()[d.chat_id] = filtered;
+            }
+          }
+
+          return next || prev;
+        });
+
+        if (notifySample) {
+          playReceiveChime(soundEnabledRef.current);
+          const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
+          showBrowserNotification('Tashaan', notifySample.text || 'Sent an attachment', masked);
+        }
+      }
+
+      if (pendingMsgReqEvents.length > 0) {
+        const batch = pendingMsgReqEvents.splice(0, pendingMsgReqEvents.length);
+        setMessageRequests((prev) => {
+          let next = prev;
+          for (const { eventType, row } of batch) {
+            const filtered = next.filter((r) => r.id !== row.id);
+            next = eventType !== 'DELETE' && row.status === 'pending' ? [row, ...filtered] : filtered;
+          }
+          return next;
+        });
+      }
+
+      if (pendingNotifEvents.length > 0) {
+        const batch = pendingNotifEvents.splice(0, pendingNotifEvents.length);
+        setNotifications((prev) => {
+          let next = prev;
+          for (const { eventType, row } of batch) {
+            next =
+              eventType === 'DELETE'
+                ? next.filter((n) => n.id !== row.id)
+                : [row, ...next.filter((n) => n.id !== row.id)];
+          }
+          return next;
+        });
+      }
+
+      if (pendingSparkUpserts.size > 0 || pendingSparkDeletes.size > 0) {
+        const upserts = new Map(pendingSparkUpserts);
+        const deletes = new Set(pendingSparkDeletes);
+        pendingSparkUpserts.clear();
+        pendingSparkDeletes.clear();
+        setSparks((prev) => {
+          const updatedIds = new Set<string>();
+          const mapped = prev
+            .filter((s) => !deletes.has(s.id))
+            .map((s) => {
+              const u = upserts.get(s.id);
+              if (u) {
+                updatedIds.add(s.id);
+                return u;
+              }
+              return s;
+            });
+          const inserted: SparkPost[] = [];
+          for (const [sid, s] of upserts.entries()) {
+            if (!updatedIds.has(sid) && !deletes.has(sid)) inserted.push(s);
+          }
+          return inserted.length > 0 ? [...inserted, ...mapped] : mapped;
+        });
+      }
+
+      if (pendingSparkComments.length > 0) {
+        const batch = pendingSparkComments.splice(0, pendingSparkComments.length);
+        setSparkCommentsBySpark((prev) => {
+          const next = { ...prev };
+          for (const item of batch) {
+            if (item.eventType === 'DELETE' && item.id) {
+              for (const sid of Object.keys(next)) {
+                next[sid] = next[sid].filter((x) => x.id !== item.id);
+              }
+            } else if (item.comment) {
+              const c = item.comment;
+              const list = next[c.spark_id] || [];
+              next[c.spark_id] = list.some((x) => x.id === c.id)
+                ? list.map((x) => (x.id === c.id ? c : x))
+                : [...list, c];
+            }
+          }
+          return next;
+        });
+      }
+
+      if (pendingBlinkUpserts.size > 0 || pendingBlinkDeletes.size > 0) {
+        const upserts = new Map(pendingBlinkUpserts);
+        const deletes = new Set(pendingBlinkDeletes);
+        pendingBlinkUpserts.clear();
+        pendingBlinkDeletes.clear();
+        const nowMs = Date.now();
+        setBlinks((prev) => {
+          const filtered = prev.filter((b) => !deletes.has(b.id) && !upserts.has(b.id));
+          const validNew = Array.from(upserts.values()).filter(
+            (row) => new Date(row.expires_at).getTime() > nowMs
+          );
+          return [...filtered, ...validNew];
+        });
+      }
+
+      if (pendingBlinkComments.length > 0) {
+        const batch = pendingBlinkComments.splice(0, pendingBlinkComments.length);
+        setBlinkCommentsByBlink((prev) => {
+          const next = { ...prev };
+          for (const c of batch) {
+            const list = next[c.blink_id] || [];
+            if (!list.some((x) => x.id === c.id)) {
+              next[c.blink_id] = [...list, c];
+            }
+          }
+          return next;
+        });
+      }
+
+      if (pendingFollowEvents.length > 0) {
+        const batch = pendingFollowEvents.splice(0, pendingFollowEvents.length);
+        setFollows((prev) => {
+          let next = prev;
+          for (const ev of batch) {
+            if (ev.eventType === 'INSERT') {
+              const f = ev.row as FollowRelation;
+              next = [
+                ...next.filter(
+                  (x) =>
+                    x.id !== f.id &&
+                    !(x.follower_id === f.follower_id && x.following_id === f.following_id)
+                ),
+                f,
+              ];
+            } else if (ev.eventType === 'DELETE') {
+              const old = ev.row;
+              next = next.filter(
+                (x) =>
+                  x.id !== old.id &&
+                  !(
+                    old.follower_id &&
+                    old.following_id &&
+                    x.follower_id === old.follower_id &&
+                    x.following_id === old.following_id
+                  )
+              );
+            }
+          }
+          return next;
+        });
+      }
+
+      if (pendingFollowReqEvents.length > 0) {
+        const batch = pendingFollowReqEvents.splice(0, pendingFollowReqEvents.length);
+        setFollowRequests((prev) => {
+          let next = prev;
+          for (const { eventType, row } of batch) {
+            const filtered = next.filter(
+              (r) =>
+                r.id !== row.id &&
+                !(r.requester_id === row.requester_id && r.target_id === row.target_id)
+            );
+            next = eventType !== 'DELETE' && row.status === 'pending' ? [row, ...filtered] : filtered;
+          }
+          return next;
+        });
+      }
+
+      if (pendingBlockEvents.length > 0) {
+        const batch = pendingBlockEvents.splice(0, pendingBlockEvents.length);
+        setBlockedUsers((prev) => {
+          let next = prev;
+          for (const ev of batch) {
+            if (ev.eventType === 'INSERT') {
+              const b = ev.row as BlockedUser;
+              if (!next.some((x) => x.id === b.id)) next = [...next, b];
+            } else if (ev.eventType === 'DELETE') {
+              next = next.filter((x) => x.id !== ev.row.id);
+            }
+          }
+          return next;
+        });
+      }
+    };
+
+    const scheduleDbFlush = () => {
+      if (dbFlushTimer !== null) return;
+      dbFlushTimer = window.setTimeout(flushRealtimeDbBatch, 80);
+    };
 
     const channel = supabase
       .channel('gupshup-realtime-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, (payload) => {
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
           const row = payload.new as UserProfile;
-          setUsers((prev) => {
-            const idx = prev.findIndex((u) => u.id === row.id);
-            if (idx === -1) return [row, ...prev];
-            const copy = [...prev];
-            copy[idx] = row;
-            return copy;
-          });
+          pendingUserUpserts.set(row.id, row);
           if (row.id === authUserId) {
-            setCurrentUser(row);
             // If another tab closed and flipped DB is_online to false while this tab is active, re-assert online
             const nowMs = Date.now();
             if (
@@ -1359,121 +1734,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 .then(() => {});
             }
           }
+          scheduleDbFlush();
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
           const chat = payload.new as Chat;
           if (!chat.participants?.includes(authUserId)) return;
-          setChats((prev) => {
-            const filtered = prev.filter((c) => c.id !== chat.id);
-            return [chat, ...filtered].sort(
-              (a, b) =>
-                new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime()
-            );
-          });
+          pendingChatDeletes.delete(chat.id);
+          pendingChatUpserts.set(chat.id, chat);
+          scheduleDbFlush();
         } else if (payload.eventType === 'DELETE') {
           const oldRow = payload.old as { id: string };
-          setChats((prev) => prev.filter((c) => c.id !== oldRow.id));
+          pendingChatUpserts.delete(oldRow.id);
+          pendingChatDeletes.add(oldRow.id);
+          scheduleDbFlush();
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (payload) => {
         if (payload.eventType === 'INSERT') {
           const msg = payload.new as Message;
-          const isDeliveredNow =
-            msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for) <= new Date());
-          if ((isDeliveredNow || msg.sender_id === authUserId) && !isMessageDisappeared(msg)) {
-            setMessagesByChat((prev) => {
-              const existing = prev[msg.chat_id] || [];
-              if (existing.some((m) => m.id === msg.id)) return prev;
-              return {
-                ...prev,
-                [msg.chat_id]: [...existing, msg].sort(
-                  (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-                ),
-              };
-            });
-            const prevMeta = chatSyncMetaRef.current[msg.chat_id];
-            const nextMeta: ChatSyncMeta = {
-              userId: authUserId,
-              chatId: msg.chat_id,
-              latestMessageAt:
-                !prevMeta?.latestMessageAt || msg.created_at > prevMeta.latestMessageAt
-                  ? msg.created_at
-                  : prevMeta.latestMessageAt,
-              oldestMessageAt:
-                !prevMeta?.oldestMessageAt || msg.created_at < prevMeta.oldestMessageAt
-                  ? msg.created_at
-                  : prevMeta.oldestMessageAt,
-              lastSyncedAt: new Date().toISOString(),
-              hasMoreOnServer: prevMeta?.hasMoreOnServer ?? true,
-            };
-            chatSyncMetaRef.current[msg.chat_id] = nextMeta;
-            void saveChatSyncMeta(nextMeta);
-            const isRestrictedSender = Boolean(
-              currentUserRef.current?.vault_settings?.restrictedUserIds?.includes(msg.sender_id)
-            );
-            if (msg.sender_id !== authUserId && isDeliveredNow && !isRestrictedSender) {
-              playReceiveChime(soundEnabledRef.current);
-              const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
-              showBrowserNotification('Tashaan', msg.text || 'Sent an attachment', masked);
-            }
-          }
+          pendingMsgInserts.set(msg.id, msg);
+          scheduleDbFlush();
         } else if (payload.eventType === 'UPDATE') {
           const msg = payload.new as Message;
-          const isDeliveredNow =
-            msg.is_delivered && (!msg.scheduled_for || new Date(msg.scheduled_for) <= new Date());
-          let becameNewlyVisibleToRecipient = false;
-
-          setMessagesByChat((prev) => {
-            const existing = prev[msg.chat_id] || [];
-            const idx = existing.findIndex((m) => m.id === msg.id);
-            if (idx === -1) {
-              if (!isDeliveredNow && msg.sender_id !== authUserId) return prev;
-              if (msg.sender_id !== authUserId && isDeliveredNow) {
-                becameNewlyVisibleToRecipient = true;
-              }
-              return {
-                ...prev,
-                [msg.chat_id]: [...existing, msg].sort(
-                  (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-                ),
-              };
-            }
-            const copy = [...existing];
-            copy[idx] = msg;
-            copy.sort(
-              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-            );
-            return { ...prev, [msg.chat_id]: copy };
-          });
-
-          const prevMeta = chatSyncMetaRef.current[msg.chat_id];
-          if (prevMeta) {
-            const nextMeta: ChatSyncMeta = {
-              ...prevMeta,
-              lastSyncedAt: new Date().toISOString(),
-            };
-            chatSyncMetaRef.current[msg.chat_id] = nextMeta;
-            void saveChatSyncMeta(nextMeta);
-          }
-
-          const isRestrictedSender = Boolean(
-            currentUserRef.current?.vault_settings?.restrictedUserIds?.includes(msg.sender_id)
-          );
-          if (becameNewlyVisibleToRecipient && !isRestrictedSender) {
-            playReceiveChime(soundEnabledRef.current);
-            const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
-            showBrowserNotification('Tashaan', msg.text || 'Sent an attachment', masked);
-          }
+          pendingMsgUpdates.set(msg.id, msg);
+          scheduleDbFlush();
         } else if (payload.eventType === 'DELETE') {
-          const oldMsg = payload.old as { id: string; chat_id: string };
-          void deleteCachedMessage(authUserId, oldMsg.id);
-          setMessagesByChat((prev) => {
-            const list = prev[oldMsg.chat_id];
-            if (!list) return prev;
-            return { ...prev, [oldMsg.chat_id]: list.filter((m) => m.id !== oldMsg.id) };
-          });
+          const oldMsg = payload.old as { id: string; chat_id?: string };
+          pendingMsgInserts.delete(oldMsg.id);
+          pendingMsgUpdates.delete(oldMsg.id);
+          pendingMsgDeletes.push(oldMsg);
+          scheduleDbFlush();
         }
       })
       .on(
@@ -1482,12 +1774,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (payload) => {
           const row = (payload.new || payload.old) as MessageRequest;
           if (row.recipient_id !== authUserId && row.sender_id !== authUserId) return;
-          setMessageRequests((prev) => {
-            const filtered = prev.filter((r) => r.id !== row.id);
-            return payload.eventType !== 'DELETE' && row.status === 'pending'
-              ? [row, ...filtered]
-              : filtered;
-          });
+          pendingMsgReqEvents.push({ eventType: payload.eventType, row });
+          scheduleDbFlush();
         }
       )
       .on(
@@ -1496,96 +1784,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (payload) => {
           const row = (payload.new || payload.old) as NotificationItem;
           if (row.recipient_id !== authUserId) return;
-          if (payload.eventType === 'DELETE') {
-            setNotifications((prev) => prev.filter((n) => n.id !== row.id));
-          } else {
-            setNotifications((prev) => [row, ...prev.filter((n) => n.id !== row.id)]);
-          }
+          pendingNotifEvents.push({ eventType: payload.eventType, row });
+          scheduleDbFlush();
         }
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sparks' }, (payload) => {
         if (payload.eventType === 'DELETE') {
-          setSparks((prev) => prev.filter((s) => s.id !== (payload.old as { id: string }).id));
+          const oldId = (payload.old as { id: string }).id;
+          pendingSparkUpserts.delete(oldId);
+          pendingSparkDeletes.add(oldId);
         } else {
           const row = payload.new as SparkPost;
-          setSparks((prev) =>
-            prev.some((s) => s.id === row.id)
-              ? prev.map((s) => (s.id === row.id ? row : s))
-              : [row, ...prev]
-          );
+          pendingSparkDeletes.delete(row.id);
+          pendingSparkUpserts.set(row.id, row);
         }
+        scheduleDbFlush();
       })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'spark_comments' },
         (payload) => {
           if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old as { id: string; spark_id?: string };
-            setSparkCommentsBySpark((prev) => {
-              const next = { ...prev };
-              for (const sid of Object.keys(next)) {
-                next[sid] = next[sid].filter((x) => x.id !== oldRow.id);
-              }
-              return next;
+            const oldRow = payload.old as { id: string };
+            pendingSparkComments.push({ eventType: 'DELETE', id: oldRow.id });
+          } else {
+            pendingSparkComments.push({
+              eventType: payload.eventType,
+              comment: payload.new as SparkComment,
             });
-            return;
           }
-          const c = payload.new as SparkComment;
-          setSparkCommentsBySpark((prev) => {
-            const list = prev[c.spark_id] || [];
-            if (list.some((x) => x.id === c.id)) {
-              return { ...prev, [c.spark_id]: list.map((x) => (x.id === c.id ? c : x)) };
-            }
-            return { ...prev, [c.spark_id]: [...list, c] };
-          });
+          scheduleDbFlush();
         }
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'blinks' }, (payload) => {
         if (payload.eventType === 'DELETE') {
-          setBlinks((prev) => prev.filter((b) => b.id !== (payload.old as { id: string }).id));
+          const oldId = (payload.old as { id: string }).id;
+          pendingBlinkUpserts.delete(oldId);
+          pendingBlinkDeletes.add(oldId);
         } else {
           const row = payload.new as BlinkStory;
-          if (new Date(row.expires_at) <= new Date()) return;
-          setBlinks((prev) => [...prev.filter((b) => b.id !== row.id), row]);
+          pendingBlinkDeletes.delete(row.id);
+          pendingBlinkUpserts.set(row.id, row);
         }
+        scheduleDbFlush();
       })
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'blink_comments' },
         (payload) => {
-          const c = payload.new as BlinkComment;
-          setBlinkCommentsByBlink((prev) => {
-            const list = prev[c.blink_id] || [];
-            if (list.some((x) => x.id === c.id)) return prev;
-            return { ...prev, [c.blink_id]: [...list, c] };
-          });
+          pendingBlinkComments.push(payload.new as BlinkComment);
+          scheduleDbFlush();
         }
       )
       .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, (payload) => {
-        if (payload.eventType === 'INSERT') {
-          const f = payload.new as FollowRelation;
-          setFollows((prev) => [
-            ...prev.filter(
-              (x) =>
-                x.id !== f.id &&
-                !(x.follower_id === f.follower_id && x.following_id === f.following_id)
-            ),
-            f,
-          ]);
-        } else if (payload.eventType === 'DELETE') {
-          const old = payload.old as Partial<FollowRelation>;
-          setFollows((prev) =>
-            prev.filter(
-              (x) =>
-                x.id !== old.id &&
-                !(
-                  old.follower_id &&
-                  old.following_id &&
-                  x.follower_id === old.follower_id &&
-                  x.following_id === old.following_id
-                )
-            )
-          );
+        if (payload.eventType === 'INSERT' || payload.eventType === 'DELETE') {
+          pendingFollowEvents.push({
+            eventType: payload.eventType,
+            row: (payload.eventType === 'INSERT' ? payload.new : payload.old) as Partial<FollowRelation>,
+          });
+          scheduleDbFlush();
         }
       })
       .on(
@@ -1593,29 +1850,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         { event: '*', schema: 'public', table: 'follow_requests' },
         (payload) => {
           const row = (payload.new || payload.old) as FollowRequest;
-          setFollowRequests((prev) => {
-            const filtered = prev.filter(
-              (r) =>
-                r.id !== row.id &&
-                !(r.requester_id === row.requester_id && r.target_id === row.target_id)
-            );
-            return payload.eventType !== 'DELETE' && row.status === 'pending'
-              ? [row, ...filtered]
-              : filtered;
-          });
+          pendingFollowReqEvents.push({ eventType: payload.eventType, row });
+          scheduleDbFlush();
         }
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'blocked_users' },
         (payload) => {
-          if (payload.eventType === 'INSERT') {
-            const b = payload.new as BlockedUser;
-            setBlockedUsers((prev) => (prev.some((x) => x.id === b.id) ? prev : [...prev, b]));
-          } else if (payload.eventType === 'DELETE') {
-            setBlockedUsers((prev) =>
-              prev.filter((x) => x.id !== (payload.old as { id: string }).id)
-            );
+          if (payload.eventType === 'INSERT' || payload.eventType === 'DELETE') {
+            pendingBlockEvents.push({
+              eventType: payload.eventType,
+              row: (payload.eventType === 'INSERT' ? payload.new : payload.old) as Partial<BlockedUser>,
+            });
+            scheduleDbFlush();
           }
         }
       )
@@ -1625,50 +1873,77 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       config: { presence: { key: authUserId } },
     });
 
-    presenceChannel
-      .on('presence', { event: 'sync' }, () => {
-        const state = presenceChannel.presenceState() as Record<
-          string,
-          Array<{ online_at?: string }>
-        >;
-        const nowMs = Date.now();
-        const ids = new Set<string>(Object.keys(state));
+    const applyPresenceSync = () => {
+      presenceSyncTimer = null;
+      const state = presenceChannel.presenceState() as Record<
+        string,
+        Array<{ online_at?: string }>
+      >;
+      const nowMs = Date.now();
+      const ids = new Set<string>(Object.keys(state));
 
-        for (const uid of ids) {
-          const metas = state[uid] || [];
-          let newestJoinedAt = 0;
-          for (const meta of metas) {
-            if (meta?.online_at) {
-              const parsed = Date.parse(meta.online_at);
-              if (!Number.isNaN(parsed) && parsed > newestJoinedAt) {
-                newestJoinedAt = parsed;
-              }
+      for (const uid of ids) {
+        const metas = state[uid] || [];
+        let newestJoinedAt = 0;
+        for (const meta of metas) {
+          if (meta?.online_at) {
+            const parsed = Date.parse(meta.online_at);
+            if (!Number.isNaN(parsed) && parsed > newestJoinedAt) {
+              newestJoinedAt = parsed;
             }
           }
-          presenceJoinedAtRef.current[uid] = newestJoinedAt || presenceJoinedAtRef.current[uid] || nowMs;
-          delete presenceLeftAtRef.current[uid];
         }
+        presenceJoinedAtRef.current[uid] =
+          newestJoinedAt || presenceJoinedAtRef.current[uid] || nowMs;
+        delete presenceLeftAtRef.current[uid];
+      }
 
-        for (const prevUid of presencePrevIdsRef.current) {
-          if (!ids.has(prevUid)) {
-            presenceLeftAtRef.current[prevUid] = nowMs;
+      for (const prevUid of presencePrevIdsRef.current) {
+        if (!ids.has(prevUid)) {
+          presenceLeftAtRef.current[prevUid] = nowMs;
+        }
+      }
+
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        !isSigningOutRef.current
+      ) {
+        ids.add(authUserId);
+        if (!presenceJoinedAtRef.current[authUserId]) {
+          presenceJoinedAtRef.current[authUserId] = nowMs;
+        }
+      }
+
+      const prevIds = presencePrevIdsRef.current;
+      let changed = ids.size !== prevIds.size;
+      if (!changed) {
+        for (const id of ids) {
+          if (!prevIds.has(id)) {
+            changed = true;
+            break;
           }
         }
+      }
 
-        if (
-          typeof document !== 'undefined' &&
-          document.visibilityState === 'visible' &&
-          !isSigningOutRef.current
-        ) {
-          ids.add(authUserId);
-          if (!presenceJoinedAtRef.current[authUserId]) {
-            presenceJoinedAtRef.current[authUserId] = nowMs;
-          }
-        }
-
-        presencePrevIdsRef.current = ids;
+      presencePrevIdsRef.current = ids;
+      if (!presenceSyncedOnce) {
+        presenceSyncedOnce = true;
         setPresenceSynced(true);
+      }
+      if (changed) {
         setOnlineUserIds(ids);
+      }
+    };
+
+    presenceChannel
+      .on('presence', { event: 'sync' }, () => {
+        if (!presenceSyncedOnce) {
+          applyPresenceSync();
+          return;
+        }
+        if (presenceSyncTimer !== null) return;
+        presenceSyncTimer = window.setTimeout(applyPresenceSync, 250);
       })
       .on('presence', { event: 'leave' }, ({ key }) => {
         if (!key) return;
@@ -1716,6 +1991,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             });
           }
         } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          presenceSyncedOnce = false;
           setPresenceSynced(false);
         }
       });
@@ -1723,6 +1999,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     presenceChannelRef.current = presenceChannel;
 
     return () => {
+      if (dbFlushTimer !== null) window.clearTimeout(dbFlushTimer);
+      if (presenceSyncTimer !== null) window.clearTimeout(presenceSyncTimer);
       setPresenceSynced(false);
       presenceChannelRef.current = null;
       void presenceChannel.untrack();
@@ -6916,9 +7194,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authUserId, fetchAllInitialData, flushOfflineOutbox, isPreviewMode, loadChatMessages]);
 
-  // Real-time Socket.IO official alert delivery listener (from CallContext 'gupshup:official-alert')
+  // Real-time Socket.IO official alert delivery listener (jittered lightweight sync to avoid thundering herd)
   useEffect(() => {
     if (!authUserId) return;
+    let alertSyncTimer: number | null = null;
+
     const onOfficialAlert = (event: Event) => {
       const detail = (
         event as CustomEvent<{
@@ -6929,13 +7209,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ).detail;
       if (!detail || !detail.alert) return;
 
-      if (!isPreviewMode && isSupabaseConfigured) {
-        void (async () => {
-          await fetchAllInitialData(authUserId);
-          if (activeChatIdRef.current) {
-            await loadChatMessages(activeChatIdRef.current, false);
-          }
-        })();
+      if (!isPreviewMode && isSupabaseConfigured && alertSyncTimer === null) {
+        const jitterMs = 350 + Math.floor(Math.random() * 2400);
+        alertSyncTimer = window.setTimeout(() => {
+          alertSyncTimer = null;
+          void (async () => {
+            const [chatsRes, notifRes] = await Promise.all([
+              supabase
+                .from('chats')
+                .select('*')
+                .contains('participants', [authUserId])
+                .order('last_message_at', { ascending: false }),
+              supabase
+                .from('notifications')
+                .select('*')
+                .eq('recipient_id', authUserId)
+                .order('created_at', { ascending: false })
+                .limit(30),
+            ]);
+            if (chatsRes.data) setChats(chatsRes.data as Chat[]);
+            if (notifRes.data) setNotifications(notifRes.data as NotificationItem[]);
+            if (activeChatIdRef.current) {
+              await loadChatMessages(activeChatIdRef.current, false);
+            }
+          })();
+        }, jitterMs);
       }
 
       if (detail.senderId !== authUserId && detail.alert.actorUserId !== authUserId) {
@@ -6950,8 +7248,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     window.addEventListener('gupshup:official-alert', onOfficialAlert);
-    return () => window.removeEventListener('gupshup:official-alert', onOfficialAlert);
-  }, [authUserId, fetchAllInitialData, isPreviewMode, loadChatMessages]);
+    return () => {
+      if (alertSyncTimer !== null) window.clearTimeout(alertSyncTimer);
+      window.removeEventListener('gupshup:official-alert', onOfficialAlert);
+    };
+  }, [authUserId, isPreviewMode, loadChatMessages]);
 
   const sendOfficialAlertBroadcast = useCallback(
     async (payload: {

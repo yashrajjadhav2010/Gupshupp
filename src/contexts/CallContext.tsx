@@ -1149,14 +1149,38 @@ export function CallProvider({
     });
 
     socket.on('call:presence', (payload: { userId?: string; online?: boolean }) => {
-      if (!payload?.userId) return;
+      const uid = payload?.userId;
+      if (!uid) return;
+      const isOnline = Boolean(payload.online);
       setCallOnlineUserIds((prev) => {
+        if (prev.has(uid) === isOnline) return prev;
         const next = new Set(prev);
-        if (payload.online) next.add(payload.userId!);
-        else next.delete(payload.userId!);
+        if (isOnline) next.add(uid);
+        else next.delete(uid);
         return next;
       });
     });
+
+    socket.on(
+      'call:presence-batch',
+      (payload: { changes?: Array<{ userId?: string; online?: boolean }> }) => {
+        if (!Array.isArray(payload?.changes) || payload.changes.length === 0) return;
+        setCallOnlineUserIds((prev) => {
+          let next: Set<string> | null = null;
+          for (const ch of payload.changes!) {
+            if (!ch?.userId) continue;
+            const target = next || prev;
+            const isOnline = Boolean(ch.online);
+            if (target.has(ch.userId) !== isOnline) {
+              if (!next) next = new Set(prev);
+              if (isOnline) next.add(ch.userId);
+              else next.delete(ch.userId);
+            }
+          }
+          return next || prev;
+        });
+      }
+    );
 
     socket.on(
       'call:incoming',

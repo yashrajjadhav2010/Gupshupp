@@ -333,10 +333,18 @@ async function supabaseFetch(
   return firstRes;
 }
 
+const PROFILE_CACHE_TTL_MS = 60_000;
+const profileLookupCache = new Map<string, { profile: ServerCallParticipant; expiresAt: number }>();
+
 export async function fetchSupabaseUserProfile(
   userId: string,
   bearerToken?: string
 ): Promise<ServerCallParticipant | null> {
+  const now = Date.now();
+  const cached = profileLookupCache.get(userId);
+  if (cached && cached.expiresAt > now) {
+    return cached.profile;
+  }
   try {
     const res = await supabaseFetch(
       `/rest/v1/users?id=eq.${encodeURIComponent(
@@ -347,7 +355,15 @@ export async function fetchSupabaseUserProfile(
     );
     if (!res || !res.ok) return null;
     const rows = (await res.json()) as ServerCallParticipant[];
-    return rows[0] || null;
+    const row = rows[0] || null;
+    if (row) {
+      if (profileLookupCache.size > 2500) {
+        const oldestKey = profileLookupCache.keys().next().value;
+        if (oldestKey) profileLookupCache.delete(oldestKey);
+      }
+      profileLookupCache.set(userId, { profile: row, expiresAt: now + PROFILE_CACHE_TTL_MS });
+    }
+    return row;
   } catch {
     return null;
   }
@@ -491,6 +507,11 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
     transports: ['polling', 'websocket'],
     pingInterval: 20_000,
     pingTimeout: 25_000,
+    httpCompression: { threshold: 2048 },
+    perMessageDeflate: {
+      threshold: 2048,
+    },
+    maxHttpBufferSize: 1_000_000,
   });
 
   // Active call state & metadata store
@@ -502,6 +523,27 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
   const userActiveCall = new Map<string, string>();
   const disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const callHistoryStore: ServerCallLog[] = [];
+  const pendingPresenceChanges = new Map<string, boolean>();
+  let presenceFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const queuePresenceBroadcast = (uid: string, online: boolean) => {
+    pendingPresenceChanges.set(uid, online);
+    if (presenceFlushTimer) return;
+    presenceFlushTimer = setTimeout(() => {
+      presenceFlushTimer = null;
+      if (pendingPresenceChanges.size === 0) return;
+      const changes: Array<{ userId: string; online: boolean }> = [];
+      for (const [id, isOnline] of pendingPresenceChanges.entries()) {
+        changes.push({ userId: id, online: isOnline });
+      }
+      pendingPresenceChanges.clear();
+      if (changes.length === 1) {
+        io.emit('call:presence', changes[0]);
+      } else {
+        io.emit('call:presence-batch', { changes });
+      }
+    }, 250);
+  };
 
   const recordCallHistory = (log: ServerCallLog, bearerToken?: string) => {
     const idx = callHistoryStore.findIndex((item) => item.id === log.id);
@@ -521,9 +563,7 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
   function emitToUser(userId: string, event: string, payload: unknown): void {
     const sockets = userSockets.get(userId);
     if (!sockets || sockets.size === 0) return;
-    for (const sid of sockets) {
-      io.to(sid).emit(event, payload);
-    }
+    io.to(`user:${userId}`).emit(event, payload);
   }
 
   function clearCallTimers(call: ActiveServerCall): void {
@@ -696,11 +736,14 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
       socketTokens.set(socket.id, authData.bearerToken);
     }
 
+    void socket.join(`user:${userId}`);
+
     let set = userSockets.get(userId);
     if (!set) {
       set = new Set();
       userSockets.set(userId, set);
     }
+    const isFirstSocket = set.size === 0;
     set.add(socket.id);
 
     // Cancel any pending disconnect teardown if user reconnected within grace window
@@ -710,12 +753,14 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
       disconnectTimers.delete(userId);
     }
 
-    // Broadcast presence of connected call peers
+    // Send initial snapshot to connecting socket, and coalesce presence delta only on first tab
     socket.emit('call:ready', {
       userId,
       onlineUserIds: Array.from(userSockets.keys()),
     });
-    socket.broadcast.emit('call:presence', { userId, online: true });
+    if (isFirstSocket) {
+      queuePresenceBroadcast(userId, true);
+    }
 
     // Sync active/ringing call if user refreshed or opened a second tab
     const syncCallForSocket = () => {
@@ -918,18 +963,6 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
             chatId,
             caller: callerProfile,
             startedAt,
-          });
-
-          void sendPushToUsers([calleeId], {
-            category: 'calls',
-            title: `${callerProfile.display_name} is calling`,
-            body: 'Incoming Tashaan voice call — tap to answer',
-            maskedTitle: 'Incoming Voice Call',
-            maskedBody: 'Tap to open Tashaan',
-            chatId: chatId || undefined,
-            tab: 'chats',
-            tag: `tashaan-call-${callId}`,
-            requireInteraction: true,
           });
 
           void sendPushToUsers([calleeId], {
@@ -1158,7 +1191,7 @@ export function attachCallSignaling(app: Express, httpServer: HttpServer): Socke
         sockets.delete(socket.id);
         if (sockets.size === 0) {
           userSockets.delete(userId);
-          socket.broadcast.emit('call:presence', { userId, online: false });
+          queuePresenceBroadcast(userId, false);
 
           const activeId = userActiveCall.get(userId);
           if (activeId) {

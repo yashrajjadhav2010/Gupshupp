@@ -148,6 +148,7 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 let memoryRooms: Map<string, ServerWatchPartyRoom> | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
 function generateRoomCode(existing: Map<string, ServerWatchPartyRoom>): string {
   for (let attempt = 0; attempt < 25; attempt++) {
@@ -425,28 +426,31 @@ function loadRoomsSync(): Map<string, ServerWatchPartyRoom> {
 }
 
 function persistRooms(rooms: Map<string, ServerWatchPartyRoom>): Promise<void> {
-  // Trim oldest closed/expired rooms if exceeding cap
-  if (rooms.size > MAX_STORED_ROOMS) {
-    const sorted = Array.from(rooms.values()).sort(
-      (a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt)
-    );
-    for (const old of sorted) {
-      if (rooms.size <= MAX_STORED_ROOMS) break;
-      if (old.status === 'closed' || isRoomExpired(old)) {
-        rooms.delete(old.code);
+  if (persistTimer) return writeQueue;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    if (rooms.size > MAX_STORED_ROOMS) {
+      const sorted = Array.from(rooms.values()).sort(
+        (a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt)
+      );
+      for (const old of sorted) {
+        if (rooms.size <= MAX_STORED_ROOMS) break;
+        if (old.status === 'closed' || isRoomExpired(old)) {
+          rooms.delete(old.code);
+        }
       }
     }
-  }
 
-  const snapshot = JSON.stringify(Array.from(rooms.values()).slice(-MAX_STORED_ROOMS), null, 2);
-  writeQueue = writeQueue
-    .then(async () => {
-      await fsp.mkdir(DATA_DIR, { recursive: true });
-      await fsp.writeFile(DATA_FILE, snapshot, 'utf8');
-    })
-    .catch((err) => {
-      console.error('Failed to persist watch parties:', err);
-    });
+    const snapshot = JSON.stringify(Array.from(rooms.values()).slice(-MAX_STORED_ROOMS));
+    writeQueue = writeQueue
+      .then(async () => {
+        await fsp.mkdir(DATA_DIR, { recursive: true });
+        await fsp.writeFile(DATA_FILE, snapshot, 'utf8');
+      })
+      .catch((err) => {
+        console.error('Failed to persist watch parties:', err);
+      });
+  }, 1500);
   return writeQueue;
 }
 
@@ -611,8 +615,13 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
 
   const wpRoomChannel = (code: string) => `wp:${code}`;
 
+  let lobbyBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
   function emitLobbyUpdated(): void {
-    io.emit('wp:lobby_updated', { atMs: Date.now() });
+    if (lobbyBroadcastTimer) return;
+    lobbyBroadcastTimer = setTimeout(() => {
+      lobbyBroadcastTimer = null;
+      io.emit('wp:lobby_updated', { atMs: Date.now() });
+    }, 2500);
   }
 
   function emitNotificationToUsers(
@@ -636,26 +645,25 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         : {}),
     })}`;
 
-    const targetSet = new Set(recipientIds);
-    for (const [, sock] of io.sockets.sockets) {
-      const uid = (sock.data as { userId?: string } | undefined)?.userId;
-      if (uid && targetSet.has(uid)) {
-        sock.emit('wp:notification', {
-          notification: {
-            id: payload.id,
-            recipient_id: uid,
-            actor_id: payload.actorId,
-            type: 'blink_mention',
-            entity_id: WATCH_PARTY_NOTIF_ENTITY_ID,
-            message,
-            is_read: false,
-            created_at: new Date().toISOString(),
-          },
-          code: payload.room.code,
-          roomName: payload.room.name,
-          kind: payload.kind,
-        });
-      }
+    const createdAt = new Date().toISOString();
+    const uniqueRecipients = new Set(recipientIds);
+    for (const uid of uniqueRecipients) {
+      if (!uid) continue;
+      io.to(`user:${uid}`).emit('wp:notification', {
+        notification: {
+          id: payload.id,
+          recipient_id: uid,
+          actor_id: payload.actorId,
+          type: 'blink_mention',
+          entity_id: WATCH_PARTY_NOTIF_ENTITY_ID,
+          message,
+          is_read: false,
+          created_at: createdAt,
+        },
+        code: payload.room.code,
+        roomName: payload.room.name,
+        kind: payload.kind,
+      });
     }
   }
 
@@ -1291,6 +1299,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
       sanitizeProfileSummary(userId, authData?.profile);
     const chatTimestamps: number[] = [];
     const reactionTimestamps: number[] = [];
+    const joinedWatchCodes = new Set<string>();
 
     const verifyMembership = (codeRaw: unknown): ServerWatchPartyRoom | null => {
       const code = typeof codeRaw === 'string' ? codeRaw.trim().toUpperCase() : '';
@@ -1347,6 +1356,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         };
 
         void socket.join(wpRoomChannel(code));
+        joinedWatchCodes.add(code);
         refreshRoomExpiry(room);
 
         const nowMs = Date.now();
@@ -1362,6 +1372,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
     socket.on('wp:leave_room', (payload: { code?: unknown }) => {
       const code = typeof payload?.code === 'string' ? payload.code.trim().toUpperCase() : '';
       const room = rooms.get(code);
+      joinedWatchCodes.delete(code);
       void socket.leave(wpRoomChannel(code));
       if (!room) return;
 
@@ -1631,15 +1642,20 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         refreshRoomExpiry(room);
         void persistRooms(rooms);
 
-        // Eject target user's sockets from the room immediately
-        for (const [, sock] of io.sockets.sockets) {
-          const sidUser = (sock.data as { userId?: string } | undefined)?.userId;
-          if (sidUser === targetUserId) {
-            void sock.leave(wpRoomChannel(room.code));
-            sock.emit('wp:kicked', {
-              code: room.code,
-              reason: 'You were removed from this Watch Party by the host.',
-            });
+        // Eject target user's sockets from the room immediately (scoped to room adapter)
+        const roomSocketIds = io.sockets.adapter.rooms.get(wpRoomChannel(room.code));
+        if (roomSocketIds) {
+          for (const sid of roomSocketIds) {
+            const sock = io.sockets.sockets.get(sid);
+            if (!sock) continue;
+            const sidUser = (sock.data as { userId?: string } | undefined)?.userId;
+            if (sidUser === targetUserId) {
+              void sock.leave(wpRoomChannel(room.code));
+              sock.emit('wp:kicked', {
+                code: room.code,
+                reason: 'You were removed from this Watch Party by the host.',
+              });
+            }
           }
         }
 
@@ -1837,11 +1853,13 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
       });
     });
 
-    // Mark participant offline cleanly on socket disconnect (unless they still have another active tab in room)
+    // Mark participant offline cleanly on socket disconnect (scoped only to rooms this socket joined)
     socket.on('disconnect', () => {
+      if (joinedWatchCodes.size === 0) return;
       const nowIso = new Date().toISOString();
-      for (const room of rooms.values()) {
-        if (room.status !== 'active') continue;
+      for (const code of joinedWatchCodes) {
+        const room = rooms.get(code);
+        if (!room || room.status !== 'active') continue;
         const part = room.participants.find((p) => p.id === userId);
         if (!part || !part.online) continue;
 
@@ -1868,6 +1886,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           });
         }
       }
+      joinedWatchCodes.clear();
     });
   });
 }

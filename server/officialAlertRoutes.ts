@@ -268,22 +268,34 @@ async function fetchAllSupabaseUsers(cfg: {
   apiKey: string;
   authBearer: string;
 }): Promise<SupabaseUserRow[]> {
-  const res = await fetch(
-    `${cfg.url}/rest/v1/users?select=id,handle,display_name,email,avatar_url,badges,is_admin&limit=1000`,
-    {
-      headers: {
-        apikey: cfg.apiKey,
-        Authorization: `Bearer ${cfg.authBearer}`,
-      },
-      signal: AbortSignal.timeout(12000),
+  const pageSize = 1000;
+  const maxPages = 5;
+  const allRows: SupabaseUserRow[] = [];
+
+  for (let page = 0; page < maxPages; page++) {
+    const offset = page * pageSize;
+    const res = await fetch(
+      `${cfg.url}/rest/v1/users?select=id,handle,display_name,email,avatar_url,badges,is_admin&limit=${pageSize}&offset=${offset}`,
+      {
+        headers: {
+          apikey: cfg.apiKey,
+          Authorization: `Bearer ${cfg.authBearer}`,
+        },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) {
+      if (allRows.length > 0) break;
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Could not load recipients (${res.status}). ${detail.slice(0, 120)}`);
     }
-  );
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`Could not load recipients (${res.status}). ${detail.slice(0, 120)}`);
+    const rows = (await res.json()) as unknown;
+    if (!Array.isArray(rows) || rows.length === 0) break;
+    allRows.push(...(rows as SupabaseUserRow[]));
+    if (rows.length < pageSize) break;
   }
-  const rows = (await res.json()) as unknown;
-  return Array.isArray(rows) ? (rows as SupabaseUserRow[]) : [];
+
+  return allRows;
 }
 
 async function fetchSenderDirectChats(

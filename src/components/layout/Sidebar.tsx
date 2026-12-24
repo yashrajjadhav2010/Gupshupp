@@ -139,10 +139,18 @@ export function Sidebar({
     };
   }, [headerMenuOpen]);
 
-  const pendingIncomingRequests = messageRequests.filter(
-    (r) => r.recipient_id === currentUser?.id && r.status === 'pending'
+  const pendingIncomingRequests = useMemo(
+    () =>
+      messageRequests.filter(
+        (r) => r.recipient_id === currentUser?.id && r.status === 'pending'
+      ),
+    [currentUser?.id, messageRequests]
   );
-  const unreadNotifs = notifications.filter((n) => !n.is_read).length;
+  const unreadNotifs = useMemo(
+    () => notifications.filter((n) => !n.is_read).length,
+    [notifications]
+  );
+  const [visibleChatLimit, setVisibleChatLimit] = useState(50);
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
@@ -518,7 +526,8 @@ export function Sidebar({
             )}
           </div>
         ) : (
-          filteredChats.map((chat) => {
+          <>
+          {filteredChats.slice(0, visibleChatLimit).map((chat) => {
             const otherId = !chat.is_group
               ? chat.participants.find((id) => id !== currentUser?.id) || ''
               : '';
@@ -726,7 +735,17 @@ export function Sidebar({
                 </div>
               </div>
             );
-          })
+          })}
+          {filteredChats.length > visibleChatLimit && (
+            <button
+              type="button"
+              onClick={() => setVisibleChatLimit((n) => n + 50)}
+              className="w-full py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-semibold text-zinc-300 transition-colors"
+            >
+              Show more chats ({filteredChats.length - visibleChatLimit} remaining)
+            </button>
+          )}
+          </>
         )}
       </div>
 

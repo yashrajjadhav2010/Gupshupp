@@ -31,6 +31,7 @@ export const NotesFeed = React.memo(function NotesFeed({
   const localLikedIds = getLocallyLikedNoteIds(currentUser?.id);
 
   const replyCountsByNoteId = useMemo(() => {
+    if (!myActiveNote) return {};
     const counts: Record<string, number> = {};
     for (const msgs of Object.values(messagesByChat)) {
       for (const m of msgs) {
@@ -41,7 +42,7 @@ export const NotesFeed = React.memo(function NotesFeed({
       }
     }
     return counts;
-  }, [messagesByChat]);
+  }, [messagesByChat, myActiveNote]);
 
   const orderedFriendNotesUsers = useMemo(() => {
     if (!currentUser) return [];
@@ -155,7 +156,7 @@ export const NotesFeed = React.memo(function NotesFeed({
           </div>
 
           {/* Friends' Compact Notes */}
-          {orderedFriendNotesUsers.map((u) => {
+          {orderedFriendNotesUsers.slice(0, 40).map((u) => {
             const note = getActiveNote(u)!;
             const nTheme = NOTE_THEMES.find((t) => t.id === note.themeId) || NOTE_THEMES[0];
             return (
@@ -325,7 +326,7 @@ export const NotesFeed = React.memo(function NotesFeed({
           </button>
         )}
 
-        {orderedFriendNotesUsers.map((u) => {
+        {orderedFriendNotesUsers.slice(0, 40).map((u) => {
           const note = getActiveNote(u)!;
           const nTheme = NOTE_THEMES.find((t) => t.id === note.themeId) || NOTE_THEMES[0];
           return (

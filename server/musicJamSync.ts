@@ -214,8 +214,13 @@ export function attachMusicJamSync(io: SocketIOServer): void {
       const participants = Array.isArray(rows[0]?.participants) ? rows[0].participants : [];
       const allowed = participants.includes(userId);
       if (membershipCache.size > 2000) {
-        const firstKey = membershipCache.keys().next().value;
-        if (firstKey) membershipCache.delete(firstKey);
+        for (const [k, v] of membershipCache.entries()) {
+          if (v.expiresAt <= now) membershipCache.delete(k);
+        }
+        if (membershipCache.size > 2000) {
+          const firstKey = membershipCache.keys().next().value;
+          if (firstKey) membershipCache.delete(firstKey);
+        }
       }
       membershipCache.set(cacheKey, { allowed, expiresAt: now + MEMBERSHIP_CACHE_TTL_MS });
       return allowed;
