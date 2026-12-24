@@ -280,16 +280,16 @@ async function writeUserSubs(
   userId: string,
   vault: Record<string, unknown>,
   subs: StoredPushSubscription[]
-): Promise<StoredPushSubscription[]> {
+): Promise<{ subs: StoredPushSubscription[]; dbError?: string }> {
   const cleanSubs = subs.slice(0, MAX_SUBSCRIPTIONS_PER_USER);
   memoryFallbackSubs.set(userId, cleanSubs);
-  if (!sb) return cleanSubs;
+  if (!sb) return { subs: cleanSubs };
 
   const nextVault = {
     ...vault,
     pushSubscriptions: cleanSubs,
   };
-  await sb
+  const { error } = await sb
     .from('users')
     .update({
       vault_settings: nextVault,
@@ -297,17 +297,23 @@ async function writeUserSubs(
     })
     .eq('id', userId);
 
-  return cleanSubs;
+  return { subs: cleanSubs, dbError: error?.message };
 }
 
 async function sendPushToRecipients(
   sb: SupabaseClient | null,
   recipientIds: string[],
   input: PushNotificationInput
-): Promise<{ sent: number; removed: number; attempted: number }> {
+): Promise<{
+  sent: number;
+  removed: number;
+  attempted: number;
+  failed: number;
+  lastStatusCode?: number;
+}> {
   const vapid = getVapidConfig();
   if (!vapid.configured) {
-    return { sent: 0, removed: 0, attempted: 0 };
+    return { sent: 0, removed: 0, attempted: 0, failed: 0 };
   }
 
   const cleanIds = Array.from(
@@ -319,7 +325,7 @@ async function sendPushToRecipients(
   ).slice(0, 30);
 
   if (cleanIds.length === 0) {
-    return { sent: 0, removed: 0, attempted: 0 };
+    return { sent: 0, removed: 0, attempted: 0, failed: 0 };
   }
 
   const userRows = new Map<
@@ -367,11 +373,13 @@ async function sendPushToRecipients(
   }
 
   if (targets.length === 0) {
-    return { sent: 0, removed: 0, attempted: 0 };
+    return { sent: 0, removed: 0, attempted: 0, failed: 0 };
   }
 
   const staleEndpoints = new Set<string>();
   let sent = 0;
+  let failed = 0;
+  let lastStatusCode: number | undefined;
 
   await Promise.all(
     targets.map(async (sub) => {
@@ -409,11 +417,20 @@ async function sendPushToRecipients(
         });
         sent += 1;
       } catch (err: unknown) {
+        failed += 1;
         const statusCode =
           typeof err === 'object' && err !== null && 'statusCode' in err
             ? Number((err as { statusCode?: unknown }).statusCode)
             : 0;
-        if (statusCode === 404 || statusCode === 410) {
+        if (statusCode) {
+          lastStatusCode = statusCode;
+        }
+        if (
+          statusCode === 401 ||
+          statusCode === 403 ||
+          statusCode === 404 ||
+          statusCode === 410
+        ) {
           staleEndpoints.add(sub.endpoint);
         }
       }
@@ -435,6 +452,8 @@ async function sendPushToRecipients(
     sent,
     removed: staleEndpoints.size,
     attempted: targets.length,
+    failed,
+    ...(lastStatusCode !== undefined ? { lastStatusCode } : {}),
   };
 }
 
@@ -512,11 +531,12 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
         updatedAt: new Date().toISOString(),
       };
 
-      const savedSubs = await writeUserSubs(sb, userId, vault, [nextSub, ...filtered]);
+      const saved = await writeUserSubs(sb, userId, vault, [nextSub, ...filtered]);
       res.status(201).json({
         ok: true,
-        subscriptionCount: savedSubs.length,
-        pushSubscriptions: savedSubs,
+        subscriptionCount: saved.subs.length,
+        pushSubscriptions: saved.subs,
+        ...(saved.dbError ? { dbError: saved.dbError } : {}),
       });
     } catch {
       res.status(500).json({ error: 'Unable to save Web Push subscription.' });

@@ -23,6 +23,7 @@ import {
   RelayAudioTransport,
   unlockCallAudioElements,
 } from '../services/audioRelayService';
+import { triggerRemoteWebPush } from '../services/pushService';
 import {
   playCallConnectedTone,
   playCallEndedTone,
@@ -2132,6 +2133,19 @@ export function CallProvider({
           return;
         }
 
+        triggerRemoteWebPush({
+          recipientIds: [targetUser.id],
+          category: 'calls',
+          title: `Incoming call from ${currentUser.display_name}`,
+          body: 'Tap to answer voice call on Tashaan',
+          maskedTitle: 'Tashaan',
+          maskedBody: 'Incoming voice call',
+          chatId: chatId || undefined,
+          tab: 'chats',
+          tag: `tashaan-call-${rtCallId}`,
+          requireInteraction: true,
+        });
+
         const rtSession: ActiveCallSession = {
           callId: rtCallId,
           callerId: currentUser.id,
@@ -2215,6 +2229,18 @@ export function CallProvider({
               stage: 'outgoing_ringing',
               startedAt: resp.call.startedAt,
             };
+            triggerRemoteWebPush({
+              recipientIds: [targetUser.id],
+              category: 'calls',
+              title: `Incoming call from ${currentUser.display_name}`,
+              body: 'Tap to answer voice call on Tashaan',
+              maskedTitle: 'Tashaan',
+              maskedBody: 'Incoming voice call',
+              chatId: chatId || undefined,
+              tab: 'chats',
+              tag: `tashaan-call-${resp.call.callId}`,
+              requireInteraction: true,
+            });
             activeCallRef.current = startedSession;
             setActiveCall(startedSession);
             startOutgoingRingtone(soundEnabledRef.current);

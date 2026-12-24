@@ -744,6 +744,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const prevPersistedMsgRefs = useRef<Map<string, Message[]>>(new Map());
   const flushingOutboxRef = useRef(false);
   const activeChatIdRef = useRef<string | null>(activeChatId);
+  const activeTabRef = useRef<AppTab>(activeTab);
   const prevOnlineRef = useRef<boolean>(isOnlineNetwork);
 
   useEffect(() => {
@@ -773,6 +774,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
   }, [activeChatId]);
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
 
   // Write-through cache: persist only newly added or updated chat messages into IndexedDB
   useEffect(() => {
@@ -1533,9 +1538,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (notifySample) {
+          const sample = notifySample;
           playReceiveChime(soundEnabledRef.current);
-          const masked = currentUserRef.current?.vault_settings?.maskNotifications ?? true;
-          showBrowserNotification('Tashaan', notifySample.text || 'Sent an attachment', masked);
+          const vs = currentUserRef.current?.vault_settings;
+          const alertsEnabled = vs?.pushEnabled !== false && (vs?.pushMessages ?? true);
+          if (alertsEnabled) {
+            const masked = vs?.maskNotifications ?? true;
+            const sender = usersRef.current.find((u) => u.id === sample.sender_id);
+            const targetChat = chatsRef.current.find((c) => c.id === sample.chat_id);
+            const senderTitle = targetChat?.is_group
+              ? `${sender?.display_name || 'Friend'} in ${targetChat.group_name || 'Group'}`
+              : sender?.display_name || 'Tashaan';
+            const bodyText =
+              sample.is_view_once
+                ? 'Sent a view-once photo'
+                : sample.is_hidden
+                ? 'Sent a spoiler message'
+                : sample.text || 'Sent an attachment';
+
+            showBrowserNotification(senderTitle, bodyText, masked);
+
+            if (
+              typeof window !== 'undefined' &&
+              (sample.chat_id !== activeChatIdRef.current || activeTabRef.current !== 'chats')
+            ) {
+              window.dispatchEvent(
+                new CustomEvent('tashaan:inapp-alert', {
+                  detail: {
+                    chatId: sample.chat_id,
+                    title: masked ? 'Tashaan' : senderTitle,
+                    body: masked ? 'New message received' : bodyText,
+                    avatarUrl: masked ? '' : sender?.avatar_url || '',
+                  },
+                })
+              );
+            }
+          }
         }
       }
 

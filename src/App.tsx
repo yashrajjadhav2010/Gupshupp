@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react';
-import { Coffee, Film, Loader2, Shield, Sparkles, Tv, X } from 'lucide-react';
+import { Coffee, Film, Loader2, MessageCircle, Shield, Sparkles, Tv, X } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
@@ -56,7 +56,10 @@ import { useWatchParty, WatchPartyProvider } from './contexts/WatchPartyContext'
 import { isClerkConfigured, isSupabaseConfigured } from './lib/supabase';
 import { canAccessAdminPanel } from './lib/admin';
 import { ensureSeedScreenTimeForPreview, recordActiveSeconds } from './lib/safetyFilters';
-import { ensurePushServiceWorker } from './services/pushService';
+import {
+  ensurePushServiceWorker,
+  syncActivePushSubscription,
+} from './services/pushService';
 import { requestBrowserNotifications } from './services/soundService';
 
 interface GupShupShellProps {
@@ -88,6 +91,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     setBreakReminderMinutes,
     lastRewardBanner,
     clearLastRewardBanner,
+    updatePushPreferences,
   } = useApp();
   const {
     activeRoom: activeWatchRoom,
@@ -141,7 +145,13 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showBirthdayPrompt, setShowBirthdayPrompt] = useState(false);
   const [birthdayPromptManual, setBirthdayPromptManual] = useState(false);
   const [birthdayWishUserId, setBirthdayWishUserId] = useState<string | null>(null);
+  const [inAppAlert, setInAppAlert] = useState<{
+    chatId: string;
+    title: string;
+    body: string;
+  } | null>(null);
   const birthdayAutoPromptedUserRef = useRef<string | null>(null);
+  const pushAutoSyncedUserRef = useRef<string | null>(null);
   const continuousSecondsRef = useRef(0);
 
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
@@ -321,6 +331,54 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
     };
     window.addEventListener('click', ask, { once: true });
     return () => window.removeEventListener('click', ask);
+  }, []);
+
+  // Automatically verify/refresh Web Push subscription & sync endpoint into Supabase when notifications are enabled
+  useEffect(() => {
+    if (!currentUser?.id || currentUser.vault_settings?.pushEnabled === false) return;
+    if (pushAutoSyncedUserRef.current === currentUser.id) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+
+    pushAutoSyncedUserRef.current = currentUser.id;
+    void syncActivePushSubscription({
+      userId: currentUser.id,
+      prefs: {
+        maskNotifications: Boolean(currentUser.vault_settings?.maskNotifications),
+        messages: currentUser.vault_settings?.pushMessages ?? true,
+        calls: currentUser.vault_settings?.pushCalls ?? true,
+        gamesAndStreaks: currentUser.vault_settings?.pushGamesAndStreaks ?? true,
+        social: currentUser.vault_settings?.pushSocial ?? true,
+      },
+      knownSubscriptions: currentUser.vault_settings?.pushSubscriptions,
+    }).then((res) => {
+      if (res.synced && res.pushSubscriptions) {
+        void updatePushPreferences({ pushSubscriptions: res.pushSubscriptions });
+      }
+    });
+  }, [currentUser, updatePushPreferences]);
+
+  // Foreground interactive banner when a message arrives while browsing another chat or tab
+  useEffect(() => {
+    let hideTimer: number | null = null;
+    const onAlert = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ chatId?: string; title?: string; body?: string }>
+      ).detail;
+      if (!detail?.chatId || !detail?.title) return;
+      setInAppAlert({
+        chatId: detail.chatId,
+        title: detail.title,
+        body: detail.body || 'Sent a message',
+      });
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => setInAppAlert(null), 4500);
+    };
+    window.addEventListener('tashaan:inapp-alert', onAlert);
+    return () => {
+      window.removeEventListener('tashaan:inapp-alert', onAlert);
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+    };
   }, []);
 
   // Support deep links from Web Push notifications (?pushChat=...&pushTab=... and SW postMessage)
@@ -1014,6 +1072,44 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
             </button>
           </div>
         )}
+
+      {/* Foreground In-App Message Alert Banner */}
+      {inAppAlert && (
+        <div className="fixed top-[calc(0.75rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-1.5rem)] max-w-sm">
+          <div className="rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-fuchsia-500/40 px-3.5 py-2.5 shadow-2xl flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setViewProfileUserId(null);
+                setActiveTab('chats');
+                setActiveChatId(inAppAlert.chatId);
+                setInAppAlert(null);
+              }}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+            >
+              <span className="w-9 h-9 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/35 flex items-center justify-center shrink-0">
+                <MessageCircle className="w-4 h-4 text-fuchsia-300" />
+              </span>
+              <span className="min-w-0 flex-1 block">
+                <span className="block text-xs font-bold text-white truncate">
+                  {inAppAlert.title}
+                </span>
+                <span className="block text-[11px] text-zinc-300 truncate">
+                  {inAppAlert.body}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInAppAlert(null)}
+              aria-label="Dismiss message notification"
+              className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

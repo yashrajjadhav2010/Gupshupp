@@ -250,7 +250,13 @@ function buildSafeUrl(url?: string, chatId?: string, tab?: string): string {
 export async function sendPushToUsers(
   recipientIds: string[],
   input: PushNotificationInput
-): Promise<{ sent: number; removed: number; attempted: number }> {
+): Promise<{
+  sent: number;
+  removed: number;
+  attempted: number;
+  failed: number;
+  lastStatusCode?: number;
+}> {
   const cleanIds = Array.from(
     new Set(
       recipientIds
@@ -260,7 +266,7 @@ export async function sendPushToUsers(
   ).slice(0, 30);
 
   if (cleanIds.length === 0) {
-    return { sent: 0, removed: 0, attempted: 0 };
+    return { sent: 0, removed: 0, attempted: 0, failed: 0 };
   }
 
   getVapidConfig();
@@ -270,11 +276,13 @@ export async function sendPushToUsers(
   );
 
   if (targets.length === 0) {
-    return { sent: 0, removed: 0, attempted: 0 };
+    return { sent: 0, removed: 0, attempted: 0, failed: 0 };
   }
 
   const staleEndpoints = new Set<string>();
   let sent = 0;
+  let failed = 0;
+  let lastStatusCode: number | undefined;
 
   await Promise.all(
     targets.map(async (sub) => {
@@ -312,11 +320,18 @@ export async function sendPushToUsers(
         });
         sent += 1;
       } catch (err: unknown) {
+        failed += 1;
         const statusCode =
           typeof err === 'object' && err !== null && 'statusCode' in err
             ? Number((err as { statusCode?: unknown }).statusCode)
             : 0;
-        if (statusCode === 404 || statusCode === 410) {
+        if (statusCode) lastStatusCode = statusCode;
+        if (
+          statusCode === 401 ||
+          statusCode === 403 ||
+          statusCode === 404 ||
+          statusCode === 410
+        ) {
           staleEndpoints.add(sub.endpoint);
         }
       }
@@ -332,6 +347,8 @@ export async function sendPushToUsers(
     sent,
     removed: staleEndpoints.size,
     attempted: targets.length,
+    failed,
+    ...(lastStatusCode !== undefined ? { lastStatusCode } : {}),
   };
 }
 

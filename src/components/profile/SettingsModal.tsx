@@ -243,6 +243,44 @@ export function SettingsModal({
     }
   };
 
+  const handleResyncPush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushNotice(null);
+    try {
+      const res = await subscribeToWebPush(
+        currentUser.id,
+        {
+          maskNotifications: maskNotificationsEnabled,
+          messages: pushMessagesEnabled,
+          calls: pushCallsEnabled,
+          gamesAndStreaks: pushGamesAndStreaksEnabled,
+          social: pushSocialEnabled,
+        },
+        { forceResubscribe: true }
+      );
+      if (res.ok) {
+        await updatePushPreferences({
+          pushEnabled: true,
+          ...(res.pushSubscriptions !== undefined
+            ? { pushSubscriptions: res.pushSubscriptions }
+            : {}),
+        });
+        setPushSubscribed(res.mode === 'push' && Boolean(res.subscription));
+        setPushServerConfigured(res.mode === 'push');
+        setPushNotice(
+          res.mode === 'push'
+            ? 'Device push subscription refreshed and synced!'
+            : res.notice || 'Device alerts refreshed!'
+        );
+      } else {
+        setPushNotice(res.error);
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const handleTestPush = async () => {
     if (testingPush) return;
     setTestingPush(true);
@@ -275,7 +313,9 @@ export function SettingsModal({
       } else if (res.mode === 'device') {
         setPushNotice('Test notification shown on this device!');
       } else if ((res.sent || 0) > 0) {
-        setPushNotice('Test Web Push sent! Check your device notification tray.');
+        setPushNotice(
+          `Test Web Push delivered to ${res.sent} device${res.sent === 1 ? '' : 's'}! Check your notification tray.`
+        );
       } else {
         setPushNotice(
           'Push endpoint accepted request, or waiting on browser push channel delivery.'
@@ -556,21 +596,36 @@ export function SettingsModal({
                 ))}
               </div>
 
-              <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <div className="px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 text-xs text-zinc-400 min-w-0">
                   <Bell className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                   <span className="truncate">
-                    Verify browser delivery &amp; click deep-link
+                    {Array.isArray(currentUser.vault_settings?.pushSubscriptions) &&
+                    currentUser.vault_settings.pushSubscriptions.length > 0
+                      ? `${currentUser.vault_settings.pushSubscriptions.length} device${
+                          currentUser.vault_settings.pushSubscriptions.length === 1 ? '' : 's'
+                        } linked for background push`
+                      : 'Verify browser delivery & click deep-link'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  disabled={!pushSupported || testingPush}
-                  onClick={() => void handleTestPush()}
-                  className="min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-xs font-bold text-white shrink-0"
-                >
-                  {testingPush ? 'Sending...' : 'Send Test Push'}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!pushSupported || pushBusy}
+                    onClick={() => void handleResyncPush()}
+                    className="min-h-[36px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/10 disabled:opacity-40 text-xs font-semibold text-zinc-200 shrink-0"
+                  >
+                    {pushBusy ? 'Syncing...' : 'Re-sync Device'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!pushSupported || testingPush}
+                    onClick={() => void handleTestPush()}
+                    className="min-h-[36px] px-3 rounded-xl bg-white/10 hover:bg-white/15 disabled:opacity-40 text-xs font-bold text-white shrink-0"
+                  >
+                    {testingPush ? 'Sending...' : 'Send Test Push'}
+                  </button>
+                </div>
               </div>
 
               {pushNotice && (

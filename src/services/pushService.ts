@@ -69,14 +69,34 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+function subscriptionMatchesPublicKey(
+  sub: PushSubscription,
+  expectedPublicKey: string
+): boolean {
+  try {
+    const existingBuf = sub.options?.applicationServerKey;
+    if (!existingBuf) return false;
+    const existingBytes = new Uint8Array(existingBuf);
+    const expectedBytes = urlBase64ToUint8Array(expectedPublicKey);
+    if (existingBytes.length !== expectedBytes.length) return false;
+    for (let i = 0; i < existingBytes.length; i += 1) {
+      if (existingBytes[i] !== expectedBytes[i]) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function waitForReadyRegistration(
-  fallback: ServiceWorkerRegistration | null
+  fallback: ServiceWorkerRegistration | null,
+  timeoutMs = 6000
 ): Promise<ServiceWorkerRegistration | null> {
   if (!isPushSupported()) return null;
   try {
     const ready = await Promise.race<ServiceWorkerRegistration | null>([
       navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
     ]);
     return ready || fallback;
   } catch {
@@ -104,10 +124,7 @@ async function safeFetchJson<T>(
       };
     }
 
-    if (
-      trimmed.startsWith('<') ||
-      contentType.includes('text/html')
-    ) {
+    if (trimmed.startsWith('<') || contentType.includes('text/html')) {
       return {
         ok: false,
         status: res.status,
@@ -153,6 +170,15 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
     if (existing) {
       return await waitForReadyRegistration(existing);
     }
+    // In production builds VitePWA registers /sw.js right after mount; wait briefly before falling back to /push-sw.js
+    const waitedReady = await waitForReadyRegistration(null, 900);
+    if (waitedReady) {
+      return waitedReady;
+    }
+    const afterWait = await navigator.serviceWorker.getRegistration('/');
+    if (afterWait) {
+      return await waitForReadyRegistration(afterWait);
+    }
     const registered = await navigator.serviceWorker.register('/push-sw.js', { scope: '/' });
     return await waitForReadyRegistration(registered);
   } catch {
@@ -165,7 +191,7 @@ export async function getActivePushSubscription(): Promise<PushSubscription | nu
   try {
     const reg =
       (await navigator.serviceWorker.getRegistration('/')) ||
-      (await waitForReadyRegistration(null));
+      (await waitForReadyRegistration(null, 2500));
     if (!reg || !reg.pushManager) return null;
     return await reg.pushManager.getSubscription();
   } catch {
@@ -200,7 +226,8 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig> {
 
 export async function subscribeToWebPush(
   userId: string,
-  prefs: PushPrefsPayload
+  prefs: PushPrefsPayload,
+  options?: { forceResubscribe?: boolean }
 ): Promise<SubscribePushResult> {
   if (!isPushSupported()) {
     return { ok: false, error: 'Notifications are not supported in this browser.' };
@@ -232,12 +259,20 @@ export async function subscribeToWebPush(
         mode: 'device',
         subscription: null,
         notice: !serverConfig.configured
-          ? 'Device alerts enabled! (To also wake closed tabs via Web Push, add VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in host env settings.)'
+          ? 'Device alerts enabled! (Add VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY on Vercel for closed-app push.)'
           : 'Device notifications enabled!',
       };
     }
 
     let subscription = await readyReg.pushManager.getSubscription();
+    if (
+      subscription &&
+      (options?.forceResubscribe || !subscriptionMatchesPublicKey(subscription, serverConfig.publicKey))
+    ) {
+      await subscription.unsubscribe().catch(() => {});
+      subscription = null;
+    }
+
     if (!subscription) {
       const applicationServerKey = urlBase64ToUint8Array(serverConfig.publicKey);
       subscription = await readyReg.pushManager.subscribe({
@@ -280,6 +315,58 @@ export async function subscribeToWebPush(
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to enable push notifications.',
     };
+  }
+}
+
+export async function syncActivePushSubscription(params: {
+  userId: string;
+  prefs: PushPrefsPayload;
+  knownSubscriptions?: unknown[];
+}): Promise<{ synced: boolean; pushSubscriptions?: unknown[] }> {
+  if (
+    !params.userId ||
+    !isWebPushManagerSupported() ||
+    getNotificationPermission() !== 'granted'
+  ) {
+    return { synced: false };
+  }
+
+  try {
+    const serverConfig = await fetchPushServerConfig();
+    if (!serverConfig.configured || !serverConfig.publicKey) {
+      return { synced: false };
+    }
+
+    const reg = await ensurePushServiceWorker();
+    if (!reg || !reg.pushManager) return { synced: false };
+
+    let sub = await reg.pushManager.getSubscription();
+    const keyMismatch = Boolean(
+      sub && !subscriptionMatchesPublicKey(sub, serverConfig.publicKey)
+    );
+    const knownEndpoints = new Set(
+      (params.knownSubscriptions || [])
+        .map((item) =>
+          item && typeof item === 'object' && typeof (item as { endpoint?: unknown }).endpoint === 'string'
+            ? (item as { endpoint: string }).endpoint
+            : ''
+        )
+        .filter(Boolean)
+    );
+
+    if (sub && !keyMismatch && knownEndpoints.has(sub.endpoint)) {
+      return { synced: true };
+    }
+
+    const res = await subscribeToWebPush(params.userId, params.prefs, {
+      forceResubscribe: keyMismatch,
+    });
+    if (res.ok && res.mode === 'push') {
+      return { synced: true, pushSubscriptions: res.pushSubscriptions };
+    }
+    return { synced: false };
+  } catch {
+    return { synced: false };
   }
 }
 
@@ -357,13 +444,22 @@ export async function showDeviceNotificationBanner(params: {
   }
 }
 
-export async function sendTestWebPush(
-  userId: string
-): Promise<{ ok: boolean; sent?: number; mode?: 'push' | 'device'; error?: string }> {
+export async function sendTestWebPush(userId: string): Promise<{
+  ok: boolean;
+  sent?: number;
+  attempted?: number;
+  failed?: number;
+  lastStatusCode?: number;
+  mode?: 'push' | 'device';
+  error?: string;
+}> {
   const res = await safeFetchJson<{
     ok?: boolean;
     configured?: boolean;
     sent?: number;
+    attempted?: number;
+    failed?: number;
+    lastStatusCode?: number;
     error?: string;
   }>('/api/push/test', {
     method: 'POST',
@@ -371,25 +467,45 @@ export async function sendTestWebPush(
     body: JSON.stringify({ userId }),
   });
 
-  if (res.ok && res.data?.ok && res.data.configured !== false && (res.data.sent || 0) > 0) {
-    return { ok: true, mode: 'push', sent: res.data.sent ?? 0 };
+  if (res.ok && res.data?.ok && res.data.configured !== false) {
+    const sent = res.data.sent ?? 0;
+    const attempted = res.data.attempted ?? 0;
+    if (sent > 0) {
+      return { ok: true, mode: 'push', sent, attempted };
+    }
+    return {
+      ok: false,
+      mode: 'push',
+      sent,
+      attempted,
+      failed: res.data.failed ?? 0,
+      lastStatusCode: res.data.lastStatusCode,
+      error:
+        attempted === 0
+          ? 'This device is not saved in push subscriptions yet. Tap Re-sync Device below.'
+          : res.data.lastStatusCode
+          ? `Push service rejected delivery (${res.data.lastStatusCode}). Tap Re-sync Device to refresh keys.`
+          : 'Push service accepted 0 deliveries. Tap Re-sync Device and try again.',
+    };
   }
 
-  // Fallback to local Service Worker notification banner when VAPID push isn't configured or endpoint returned 0
-  const showedLocal = await showDeviceNotificationBanner({
-    title: 'Tashaan Alerts Active 🔔',
-    body: 'Notifications are working on this device for chats, calls, games & streaks.',
-    url: '/?pushTab=chats',
-    tag: 'tashaan-test',
-  });
-  if (showedLocal) {
-    return { ok: true, mode: 'device', sent: 1 };
+  // Only show local device banner if server has no VAPID keys configured
+  if (res.data?.configured === false || res.isHtml) {
+    const showedLocal = await showDeviceNotificationBanner({
+      title: 'Tashaan Alerts Active 🔔',
+      body: 'Device notifications are working while the app is open or minimized.',
+      url: '/?pushTab=chats',
+      tag: 'tashaan-test',
+    });
+    if (showedLocal) {
+      return { ok: true, mode: 'device', sent: 1 };
+    }
   }
 
-  if (!res.ok) {
-    return { ok: false, error: res.error || res.data?.error || 'Failed to send test alert.' };
-  }
-  return { ok: Boolean(res.data?.ok), mode: 'push', sent: res.data?.sent ?? 0 };
+  return {
+    ok: false,
+    error: res.error || res.data?.error || 'Failed to send test alert.',
+  };
 }
 
 export function triggerRemoteWebPush(request: RemotePushRequest): void {
