@@ -24,6 +24,12 @@ import {
   X,
 } from 'lucide-react';
 import { Message, UserProfile } from '../../types';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { ExpressiveDrawerTab } from './ExpressiveMediaDrawer';
 import { VoiceRecorder } from './VoiceRecorder';
 import { AnimatedEmoji } from '../common/AnimatedEmoji';
@@ -77,6 +83,7 @@ interface ChatComposerProps {
   onSendStagedPhotoWithCaption: (caption: string) => Promise<void>;
   onSaveEditText: (trimmedText: string) => Promise<void>;
   onSendTyping: (chatId: string, isTyping: boolean) => void;
+  onRestrictedEmoji?: (message: string) => void;
 }
 
 const TYPING_THROTTLE_MS = 1500;
@@ -125,6 +132,7 @@ export const ChatComposer = memo(
       onSendStagedPhotoWithCaption,
       onSaveEditText,
       onSendTyping,
+      onRestrictedEmoji,
     },
     ref
   ) {
@@ -171,17 +179,20 @@ export const ChatComposer = memo(
       ref,
       () => ({
         appendText: (snippet: string) => {
+          const { value: cleanSnippet } = sanitizeRestrictedInput(snippet, onRestrictedEmoji);
+          if (!cleanSnippet) return;
           setText((prev) => {
-            const next = prev + snippet;
+            const next = prev + cleanSnippet;
             textRef.current = next;
             scheduleResize(next);
             return next;
           });
         },
         setText: (value: string) => {
-          textRef.current = value;
-          setText(value);
-          scheduleResize(value);
+          const { value: cleanVal } = sanitizeRestrictedInput(value, onRestrictedEmoji);
+          textRef.current = cleanVal;
+          setText(cleanVal);
+          scheduleResize(cleanVal);
         },
         getText: () => textRef.current,
         clearText: () => {
@@ -193,7 +204,7 @@ export const ChatComposer = memo(
           textareaRef.current?.focus();
         },
       }),
-      [scheduleResize]
+      [onRestrictedEmoji, scheduleResize]
     );
 
     // Clear pending typing timers on chat change or unmount
@@ -246,16 +257,29 @@ export const ChatComposer = memo(
     );
 
     const handleInputChange = (val: string) => {
-      setText(val);
-      scheduleResize(val);
-      emitTypingThrottled(val.trim().length > 0);
+      const { value: cleanVal } = sanitizeRestrictedInput(val, onRestrictedEmoji);
+      setText(cleanVal);
+      scheduleResize(cleanVal);
+      emitTypingThrottled(cleanVal.trim().length > 0);
     };
 
     const handleSendText = async (e?: React.FormEvent) => {
       e?.preventDefault();
+      if (containsRestrictedEmoji(text)) {
+        const cleaned = sanitizeRestrictedInput(text, onRestrictedEmoji).value;
+        setText(cleaned);
+        scheduleResize(cleaned);
+        notifyRestrictedEmoji();
+        return;
+      }
       const trimmed = text.trim();
 
       if (stagedPhoto) {
+        if (containsRestrictedEmoji(trimmed)) {
+          notifyRestrictedEmoji();
+          onRestrictedEmoji?.(RESTRICTED_EMOJI_ERROR);
+          return;
+        }
         setText('');
         scheduleResize('');
         emitTypingThrottled(false);

@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import type { Server as SocketIOServer } from 'socket.io';
 import { sendPushToUsers } from './pushRoutes.ts';
+import { containsRestrictedEmoji, RESTRICTED_EMOJI_ERROR } from './restrictedContent.ts';
 
 export type ServerOfficialAlertCategory = 'feature' | 'update' | 'announcement' | 'security';
 export type ServerOfficialAlertTab = 'chats' | 'sparks' | 'explore' | 'profile';
@@ -404,6 +405,12 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
 
       if (!actorUserId || !title || !message) {
         res.status(400).json({ error: 'actorUserId, title, and message are required.' });
+        return;
+      }
+      if (
+        containsRestrictedEmoji([title, message, pollQuestion, pollOptions, highlights, ctaLabel])
+      ) {
+        res.status(400).json({ error: RESTRICTED_EMOJI_ERROR });
         return;
       }
 

@@ -3,6 +3,11 @@ import { AtSign, BarChart3, Loader2, Lock, Repeat2, Sparkles, X } from 'lucide-r
 import { useApp } from '../../contexts/AppContext';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { parseSparkContent } from '../../lib/sparkContent';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
 import { SparkPost, UserProfile } from '../../types';
@@ -90,6 +95,10 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
 
   const handlePublish = async (asQuote: boolean) => {
     if (submitting || isPrivateSource) return;
+    if (asQuote && containsRestrictedEmoji(quoteText)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSubmitting(true);
     try {
       await repostSpark(spark, asQuote ? quoteText : '');
@@ -182,7 +191,7 @@ export function RepostModal({ spark, onClose }: RepostModalProps) {
                   rows={3}
                   value={quoteText}
                   onChange={(e) => {
-                    const val = e.target.value.slice(0, MAX_QUOTE_CHARS);
+                    const { value: val } = sanitizeRestrictedInput(e.target.value.slice(0, MAX_QUOTE_CHARS));
                     setQuoteText(val);
                     setCursorPos(e.target.selectionStart ?? val.length);
                   }}

@@ -2,6 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Heart, MessageSquare, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { Chat, Message } from '../../types';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
@@ -63,6 +68,10 @@ export function ChannelThreadModal({
     e.preventDefault();
     const trimmed = draft.trim();
     if (!trimmed || sending) return;
+    if (containsRestrictedEmoji(trimmed)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSending(true);
     try {
       await sendMessage({
@@ -236,7 +245,7 @@ export function ChannelThreadModal({
           <input
             type="text"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => setDraft(sanitizeRestrictedInput(e.target.value).value)}
             placeholder="Write a comment on this post..."
             className="flex-1 min-w-0 min-h-[42px] px-3.5 rounded-xl bg-[#151721] border border-white/10 focus:border-emerald-500 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none"
           />

@@ -28,6 +28,12 @@ import {
   NOTE_QUICK_REACTIONS,
 } from '../../lib/notes';
 import { getFollowingIdSet } from '../../lib/privacy';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { Message, UserProfile } from '../../types';
 import { AnimatedEmojiPicker } from '../chat/AnimatedEmojiPicker';
@@ -196,6 +202,11 @@ export function NoteViewerModal({
   const sendNoteResponse = async (rawText: string, stayOnScreen: boolean) => {
     const clean = rawText.trim();
     if (!clean || isMe || sending) return;
+    if (containsRestrictedEmoji(clean)) {
+      notifyRestrictedEmoji();
+      setFeedback({ type: 'err', text: RESTRICTED_EMOJI_ERROR });
+      return;
+    }
     setSending(true);
     setFeedback(null);
     setShowEmojiPicker(false);
@@ -709,6 +720,11 @@ export function NoteViewerModal({
                 <AnimatedEmojiPicker
                   compact
                   onSelect={(emoji) => {
+                    if (containsRestrictedEmoji(emoji)) {
+                      notifyRestrictedEmoji();
+                      setFeedback({ type: 'err', text: RESTRICTED_EMOJI_ERROR });
+                      return;
+                    }
                     const next = `${replyText}${emoji}`;
                     setReplyText(next);
                     setReplyCursor(next.length);
@@ -750,8 +766,11 @@ export function NoteViewerModal({
                   type="text"
                   value={replyText}
                   onChange={(e) => {
-                    setReplyText(e.target.value);
-                    setReplyCursor(e.target.selectionStart ?? e.target.value.length);
+                    const { value: cleaned } = sanitizeRestrictedInput(e.target.value, (msg) =>
+                      setFeedback({ type: 'err', text: msg })
+                    );
+                    setReplyText(cleaned);
+                    setReplyCursor(e.target.selectionStart ?? cleaned.length);
                   }}
                   onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
                   onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}

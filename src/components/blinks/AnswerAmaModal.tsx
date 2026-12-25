@@ -3,6 +3,11 @@ import { Check, EyeOff, Globe, Loader2, Music2, Sparkles, Star, X } from 'lucide
 import { useApp } from '../../contexts/AppContext';
 import { AmaAnswerBlinkPayload, encodeBlinkResharePayload } from '../../lib/blinkExtras';
 import { BLINK_GRADIENTS } from '../../lib/constants';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { BlinkStory, MusicTrack } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
 import { BlinkReshareCard } from './BlinkReshareCard';
@@ -61,6 +66,10 @@ export function AnswerAmaModal({ source, onClose, onPublished }: AnswerAmaModalP
   const handlePublish = async () => {
     const cleanAnswer = answerText.trim().slice(0, MAX_ANSWER_CHARS);
     if (!cleanAnswer || submitting) return;
+    if (containsRestrictedEmoji(cleanAnswer)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSubmitting(true);
     try {
       const payload: AmaAnswerBlinkPayload = {
@@ -159,7 +168,7 @@ export function AnswerAmaModal({ source, onClose, onPublished }: AnswerAmaModalP
           <textarea
             rows={2}
             value={answerText}
-            onChange={(e) => setAnswerText(e.target.value.slice(0, MAX_ANSWER_CHARS))}
+            onChange={(e) => setAnswerText(sanitizeRestrictedInput(e.target.value.slice(0, MAX_ANSWER_CHARS)).value)}
             placeholder="Write your reply to share on your 24h Blink..."
             autoFocus
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500 resize-none"

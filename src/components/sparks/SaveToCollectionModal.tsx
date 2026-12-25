@@ -2,6 +2,11 @@ import React, { useState } from 'react';
 import { Bookmark, Check, FolderPlus, Layers, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getSparkSummaryText } from '../../lib/sparkContent';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { SparkPost } from '../../types';
 
 interface SaveToCollectionModalProps {
@@ -30,6 +35,10 @@ export function SaveToCollectionModal({ spark, onClose }: SaveToCollectionModalP
     e.preventDefault();
     const clean = newName.trim();
     if (!clean || creating) return;
+    if (containsRestrictedEmoji(clean)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setCreating(true);
     try {
       await createSparkCollection(clean, spark.id);
@@ -75,7 +84,7 @@ export function SaveToCollectionModal({ spark, onClose }: SaveToCollectionModalP
             <input
               type="text"
               value={newName}
-              onChange={(e) => setNewName(e.target.value.slice(0, 32))}
+              onChange={(e) => setNewName(sanitizeRestrictedInput(e.target.value.slice(0, 32)).value)}
               placeholder="New private collection (e.g. Inspo, Music)..."
               className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
             />

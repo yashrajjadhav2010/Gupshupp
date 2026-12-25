@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarClock, MapPin, Sparkles, X } from 'lucide-react';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { ChatEventData, EventAccentId } from '../../types';
 
 interface CreateEventModalProps {
@@ -54,6 +59,10 @@ export function CreateEventModal({ isOpen, onClose, onCreateEvent }: CreateEvent
     e.preventDefault();
     const cleanTitle = title.trim();
     if (!cleanTitle || !isValidDate || submitting) return;
+    if (containsRestrictedEmoji([cleanTitle, location, description, emoji])) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSubmitting(true);
     try {
       const event: ChatEventData = {
@@ -129,7 +138,7 @@ export function CreateEventModal({ isOpen, onClose, onCreateEvent }: CreateEvent
           <input
             type="text"
             value={title}
-            onChange={(e) => setTitle(e.target.value.slice(0, 80))}
+            onChange={(e) => setTitle(sanitizeRestrictedInput(e.target.value).value.slice(0, 80))}
             placeholder="e.g. Friday Rooftop Hangout..."
             autoFocus
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
@@ -184,7 +193,7 @@ export function CreateEventModal({ isOpen, onClose, onCreateEvent }: CreateEvent
           <input
             type="text"
             value={location}
-            onChange={(e) => setLocation(e.target.value.slice(0, 60))}
+            onChange={(e) => setLocation(sanitizeRestrictedInput(e.target.value).value.slice(0, 60))}
             placeholder="Location or link (optional)"
             className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
           />
@@ -194,7 +203,7 @@ export function CreateEventModal({ isOpen, onClose, onCreateEvent }: CreateEvent
         <input
           type="text"
           value={description}
-          onChange={(e) => setDescription(e.target.value.slice(0, 140))}
+          onChange={(e) => setDescription(sanitizeRestrictedInput(e.target.value).value.slice(0, 140))}
           placeholder="Short note (e.g. Bring snacks!)"
           className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
         />

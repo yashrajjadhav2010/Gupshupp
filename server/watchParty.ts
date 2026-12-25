@@ -12,6 +12,7 @@ import {
   type ServerCallParticipant,
 } from './callSignaling.ts';
 import { sendPushToUsers } from './pushRoutes.ts';
+import { containsRestrictedEmoji, RESTRICTED_EMOJI_ERROR } from './restrictedContent.ts';
 
 export type WatchPartyVisibility = 'public' | 'private';
 export type WatchPartyRoomStatus = 'active' | 'closed';
@@ -844,6 +845,10 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         res.status(400).json({ error: 'Please enter a room name (at least 2 characters).' });
         return;
       }
+      if (containsRestrictedEmoji(name)) {
+        res.status(400).json({ error: RESTRICTED_EMOJI_ERROR });
+        return;
+      }
 
       const visibility: WatchPartyVisibility =
         body.visibility === 'private' ? 'private' : 'public';
@@ -1577,6 +1582,10 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           room.visibility = payload.visibility;
         }
         if (typeof payload.name === 'string') {
+          if (containsRestrictedEmoji(payload.name)) {
+            ack?.({ ok: false, error: RESTRICTED_EMOJI_ERROR });
+            return;
+          }
           const cleanName = sanitizePlainText(payload.name, 80);
           if (cleanName.length >= 2) room.name = cleanName;
         }
@@ -1743,6 +1752,10 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
+        if (containsRestrictedEmoji(text) || containsRestrictedEmoji(payload?.text)) {
+          ack?.({ ok: false, error: RESTRICTED_EMOJI_ERROR });
+          return;
+        }
         chatTimestamps.push(now);
 
         let replyTo: ServerWatchPartyChatReplyPreview | null = null;
@@ -1796,7 +1809,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         if (!room) return;
         const messageId = typeof payload?.messageId === 'string' ? payload.messageId.trim() : '';
         const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : '';
-        if (!messageId || !ALLOWED_CHAT_REACTIONS.has(emoji)) return;
+        if (!messageId || !ALLOWED_CHAT_REACTIONS.has(emoji) || containsRestrictedEmoji(emoji)) return;
 
         const target = room.messages.find((m) => m.id === messageId && !m.isSystem);
         if (!target) return;
@@ -1826,7 +1839,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
       const room = verifyMembership(payload?.code);
       if (!room) return;
       const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : '';
-      if (!ALLOWED_LIVE_REACTIONS.has(emoji)) return;
+      if (!ALLOWED_LIVE_REACTIONS.has(emoji) || containsRestrictedEmoji(emoji)) return;
 
       const now = Date.now();
       while (

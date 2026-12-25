@@ -3,6 +3,11 @@ import { Cake, Camera, CheckCircle2, Loader2, Music2, Wand2, X, XCircle } from '
 import { useApp } from '../../contexts/AppContext';
 import { validateBirthDate } from '../../lib/birthdays';
 import { INTEREST_OPTIONS, RESERVED_USERNAMES, VIBE_OPTIONS } from '../../lib/constants';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { loadCustomAvatarConfig, saveCustomAvatarConfig } from '../../services/avatarStickerService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
@@ -92,6 +97,10 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (handleValid === 'bad' || handleValid === 'checking' || birthdayInvalid || saving) return;
+    if ([displayName, bio, linksText, vibe].some((v) => containsRestrictedEmoji(v))) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSaving(true);
     try {
       const links = linksText
@@ -210,7 +219,7 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
               <input
                 type="text"
                 value={displayName}
-                onChange={(e) => setDisplayName(e.target.value.slice(0, 40))}
+                onChange={(e) => setDisplayName(sanitizeRestrictedInput(e.target.value.slice(0, 40)).value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
               />
             </div>
@@ -221,7 +230,7 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
             <textarea
               rows={2}
               value={bio}
-              onChange={(e) => setBio(e.target.value.slice(0, 160))}
+              onChange={(e) => setBio(sanitizeRestrictedInput(e.target.value.slice(0, 160)).value)}
               className="w-full px-3.5 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500 resize-none"
             />
           </div>
@@ -233,7 +242,7 @@ export function EditProfileModal({ isOpen, onClose }: EditProfileModalProps) {
             <input
               type="text"
               value={linksText}
-              onChange={(e) => setLinksText(e.target.value)}
+              onChange={(e) => setLinksText(sanitizeRestrictedInput(e.target.value).value)}
               placeholder="instagram.com/you, github.com/you"
               className="w-full px-3.5 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
             />

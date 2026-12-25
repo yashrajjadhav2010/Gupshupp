@@ -35,6 +35,12 @@ import {
   formatOfficialInboxDate,
 } from '../../lib/officialAlerts';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { UserProfile } from '../../types';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -316,6 +322,21 @@ export function OfficialAlertComposer({
       return;
     }
 
+    if (
+      [
+        title,
+        message,
+        ctaLabel,
+        pollQuestion,
+        ...pollOptions,
+        ...highlights.map((h) => `${h.title} ${h.detail || ''}`),
+      ].some((v) => containsRestrictedEmoji(v))
+    ) {
+      setErrorMsg(RESTRICTED_EMOJI_ERROR);
+      notifyRestrictedEmoji();
+      return;
+    }
+
     setSending(true);
     try {
       const res = await sendOfficialAlertBroadcast({
@@ -550,7 +571,7 @@ export function OfficialAlertComposer({
               type="text"
               maxLength={100}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => setTitle(sanitizeRestrictedInput(e.target.value).value)}
               placeholder="e.g. Disappearing Messages & 24h Note Likes are live"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#06070c] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
             />
@@ -642,7 +663,7 @@ export function OfficialAlertComposer({
             rows={4}
             maxLength={1000}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => setMessage(sanitizeRestrictedInput(e.target.value).value)}
             placeholder="Use **bold**, `highlights`, or `- bullet points` to make updates easy to scan..."
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#06070c] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500 resize-none"
           />
@@ -684,7 +705,7 @@ export function OfficialAlertComposer({
                       onChange={(e) =>
                         setHighlights((prev) =>
                           prev.map((item, i) =>
-                            i === idx ? { ...item, title: e.target.value } : item
+                            i === idx ? { ...item, title: sanitizeRestrictedInput(e.target.value).value } : item
                           )
                         )
                       }
@@ -709,7 +730,7 @@ export function OfficialAlertComposer({
                     onChange={(e) =>
                       setHighlights((prev) =>
                         prev.map((item, i) =>
-                          i === idx ? { ...item, detail: e.target.value } : item
+                          i === idx ? { ...item, detail: sanitizeRestrictedInput(e.target.value).value } : item
                         )
                       )
                     }
@@ -748,7 +769,7 @@ export function OfficialAlertComposer({
                 type="text"
                 maxLength={120}
                 value={pollQuestion}
-                onChange={(e) => setPollQuestion(e.target.value)}
+                onChange={(e) => setPollQuestion(sanitizeRestrictedInput(e.target.value).value)}
                 placeholder="Poll question (e.g. Which feature should we launch next?)"
                 className="w-full px-3 py-2 rounded-lg bg-[#111420] border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
               />
@@ -761,7 +782,7 @@ export function OfficialAlertComposer({
                       value={opt}
                       onChange={(e) =>
                         setPollOptions((prev) =>
-                          prev.map((val, i) => (i === idx ? e.target.value : val))
+                          prev.map((val, i) => (i === idx ? sanitizeRestrictedInput(e.target.value).value : val))
                         )
                       }
                       placeholder={`Option ${idx + 1}`}
@@ -837,7 +858,7 @@ export function OfficialAlertComposer({
                 type="text"
                 maxLength={36}
                 value={ctaLabel}
-                onChange={(e) => setCtaLabel(e.target.value)}
+                onChange={(e) => setCtaLabel(sanitizeRestrictedInput(e.target.value).value)}
                 placeholder="Open Explore"
                 className="w-full px-3 py-2 rounded-xl bg-[#06070c] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
               />

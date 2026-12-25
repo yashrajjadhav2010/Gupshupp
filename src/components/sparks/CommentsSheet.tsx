@@ -24,6 +24,11 @@ import {
   isSparkAuthorOrCollab,
 } from '../../lib/sparkContent';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { SparkComment, SparkPost, UserProfile } from '../../types';
 import { GifPicker } from '../chat/GifPicker';
@@ -256,6 +261,10 @@ export function CommentsSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if ((!text.trim() && !pendingGif) || !canComment) return;
+    if (containsRestrictedEmoji(text)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     const parentId = replyTarget?.parentId || null;
     const sendAsWhisper = Boolean(whisperMode || replyTarget?.isWhisper);
     await addSparkComment(spark.id, text, parentId, sendAsWhisper, pendingGif?.url || null);
@@ -746,8 +755,9 @@ export function CommentsSheet({
               type="text"
               value={text}
               onChange={(e) => {
-                setText(e.target.value);
-                setCursorPos(e.target.selectionStart ?? e.target.value.length);
+                const { value: sanitized } = sanitizeRestrictedInput(e.target.value);
+                setText(sanitized);
+                setCursorPos(e.target.selectionStart ?? sanitized.length);
               }}
               onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}
               onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? text.length)}

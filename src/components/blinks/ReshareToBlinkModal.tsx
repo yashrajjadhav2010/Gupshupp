@@ -18,6 +18,11 @@ import {
 } from '../../lib/blinkExtras';
 import { BLINK_GRADIENTS } from '../../lib/constants';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { BlinkStory, MusicTrack, SparkPost, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
 import { MentionSuggestionList } from '../common/MentionAutocomplete';
@@ -99,6 +104,10 @@ export function ReshareToBlinkModal({ source, onClose, onPublished }: ReshareToB
 
   const handlePublish = async () => {
     if (submitting) return;
+    if (containsRestrictedEmoji(commentary)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSubmitting(true);
     try {
       const encodedPayload = encodeBlinkResharePayload(payload);
@@ -215,7 +224,7 @@ export function ReshareToBlinkModal({ source, onClose, onPublished }: ReshareToB
               type="text"
               value={commentary}
               onChange={(e) => {
-                const next = e.target.value.slice(0, MAX_NOTE_CHARS);
+                const { value: next } = sanitizeRestrictedInput(e.target.value.slice(0, MAX_NOTE_CHARS));
                 setCommentary(next);
                 setCursorPos(e.target.selectionStart ?? next.length);
               }}

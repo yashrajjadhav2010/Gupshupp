@@ -46,6 +46,12 @@ import {
   YouTubeLookupResult,
 } from '../../lib/musicJam';
 import { getFollowingIdSet } from '../../lib/privacy';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { shareOrCopyLink } from '../../lib/publicLinks';
 import {
   buildWatchPartyInviteUrl,
@@ -1012,9 +1018,10 @@ export function WatchPartyRoom() {
   };
 
   const handleChatInputChange = (val: string) => {
-    setChatText(val);
-    const caret = chatInputRef.current?.selectionStart ?? val.length;
-    const prefix = val.slice(0, caret);
+    const { value: sanitized } = sanitizeRestrictedInput(val);
+    setChatText(sanitized);
+    const caret = chatInputRef.current?.selectionStart ?? sanitized.length;
+    const prefix = sanitized.slice(0, caret);
     const match = /(?:^|\s)@([a-z0-9_.-]{0,30})$/i.exec(prefix);
     setMentionQuery(match ? match[1] : null);
   };
@@ -1032,6 +1039,11 @@ export function WatchPartyRoom() {
     e.preventDefault();
     const clean = chatText.trim();
     if (!clean || sendingChat) return;
+    if (containsRestrictedEmoji(clean)) {
+      setChatError(RESTRICTED_EMOJI_ERROR);
+      notifyRestrictedEmoji();
+      return;
+    }
     setSendingChat(true);
     setChatError(null);
     try {
@@ -2304,7 +2316,7 @@ export function WatchPartyRoom() {
                   <input
                     type="text"
                     value={editRoomName}
-                    onChange={(e) => setEditRoomName(e.target.value)}
+                    onChange={(e) => setEditRoomName(sanitizeRestrictedInput(e.target.value).value)}
                     maxLength={80}
                     className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[#151118] border border-white/10 text-xs text-[#F7F3EA] focus:outline-none focus:border-[#D4AF37]/60"
                   />
@@ -2312,8 +2324,13 @@ export function WatchPartyRoom() {
                     type="button"
                     disabled={savingSettings || editRoomName.trim().length < 2}
                     onClick={async () => {
+                      const nextName = editRoomName.trim();
+                      if (containsRestrictedEmoji(nextName)) {
+                        notifyRestrictedEmoji();
+                        return;
+                      }
                       setSavingSettings(true);
-                      await updateRoomSettings({ name: editRoomName.trim() });
+                      await updateRoomSettings({ name: nextName });
                       setSavingSettings(false);
                     }}
                     className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-xs font-bold text-[#140E05] whitespace-nowrap shrink-0"

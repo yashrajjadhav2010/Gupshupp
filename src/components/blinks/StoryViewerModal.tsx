@@ -34,6 +34,11 @@ import {
   parseBlinkResharePayload,
 } from '../../lib/blinkExtras';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { canViewerSeePrivateAccount, getFollowingIdSet } from '../../lib/privacy';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { optimizeCloudinaryUrl } from '../../services/cloudinaryService';
@@ -428,6 +433,10 @@ export function StoryViewerModal({
   const deliverBlinkReply = async (rawText: string, options?: { isEmojiReaction?: boolean }) => {
     const clean = rawText.trim();
     if (!clean || sendingReply) return;
+    if (containsRestrictedEmoji(clean)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     if (isOwner) {
       await addBlinkComment(currentStory.id, clean);
       setReplyText('');
@@ -947,7 +956,7 @@ export function StoryViewerModal({
                 <input
                   type="text"
                   value={newHighlightName}
-                  onChange={(e) => setNewHighlightName(e.target.value.slice(0, 24))}
+                  onChange={(e) => setNewHighlightName(sanitizeRestrictedInput(e.target.value.slice(0, 24)).value)}
                   placeholder="New Highlight name..."
                   className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -957,6 +966,10 @@ export function StoryViewerModal({
                   onClick={async () => {
                     if (!newHighlightName.trim()) return;
                     const label = newHighlightName.trim();
+                    if (containsRestrictedEmoji(label)) {
+                      notifyRestrictedEmoji();
+                      return;
+                    }
                     await saveBlinkToHighlight(blinkToHighlightItem(currentStory), {
                       newTitle: label,
                     });
@@ -1046,8 +1059,9 @@ export function StoryViewerModal({
                   type="text"
                   value={replyText}
                   onChange={(e) => {
-                    setReplyText(e.target.value);
-                    setReplyCursor(e.target.selectionStart ?? e.target.value.length);
+                    const { value: val } = sanitizeRestrictedInput(e.target.value);
+                    setReplyText(val);
+                    setReplyCursor(e.target.selectionStart ?? val.length);
                   }}
                   onClick={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}
                   onKeyUp={(e) => setReplyCursor(e.currentTarget.selectionStart ?? replyText.length)}

@@ -26,6 +26,11 @@ import {
   normalizeStickerHttpUrl,
 } from '../../lib/blinkExtras';
 import { FollowingLookup } from '../../lib/privacy';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { BlinkStory, UserProfile } from '../../types';
 import { formatCountdownParts } from '../chat/EventMessageBubble';
@@ -668,6 +673,10 @@ export function BlinkStickerOverlay({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!draft.trim()) return;
+                  if (containsRestrictedEmoji(draft)) {
+                    notifyRestrictedEmoji();
+                    return;
+                  }
                   await onInteract(sticker.stickerId, {
                     type: 'question_reply',
                     text: draft.trim(),
@@ -698,7 +707,7 @@ export function BlinkStickerOverlay({
                         onChange={(e) =>
                           setQuestionDrafts((prev) => ({
                             ...prev,
-                            [sticker.stickerId]: e.target.value.slice(0, 180),
+                            [sticker.stickerId]: sanitizeRestrictedInput(e.target.value.slice(0, 180)).value,
                           }))
                         }
                         placeholder="Type something..."

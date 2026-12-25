@@ -7,6 +7,11 @@ import {
   getBirthdayStatus,
 } from '../../lib/birthdays';
 import { getFollowingIdSet } from '../../lib/privacy';
+import {
+  containsRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { BirthdayWishCardMeta, UserProfile } from '../../types';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -66,6 +71,10 @@ export function BirthdayWishCardModal({
     e.preventDefault();
     const cleanWish = wishText.trim();
     if (!cleanWish || sending) return;
+    if (containsRestrictedEmoji(cleanWish)) {
+      setErrorMsg(RESTRICTED_EMOJI_ERROR);
+      return;
+    }
     setSending(true);
     setErrorMsg('');
     try {
@@ -214,7 +223,9 @@ export function BirthdayWishCardModal({
             <textarea
               rows={3}
               value={wishText}
-              onChange={(e) => setWishText(e.target.value.slice(0, 280))}
+              onChange={(e) =>
+                setWishText(sanitizeRestrictedInput(e.target.value, setErrorMsg).value.slice(0, 280))
+              }
               placeholder="Write a birthday wish..."
               className="w-full px-3.5 py-2.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-amber-400 resize-none"
             />

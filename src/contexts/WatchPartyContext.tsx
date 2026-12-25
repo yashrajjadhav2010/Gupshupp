@@ -43,6 +43,11 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { getFollowingIdSet } from '../lib/privacy';
 import { getUserAvatarFallback } from '../services/avatarService';
 import { playReceiveChime } from '../services/soundService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+} from '../lib/restrictedEmoji';
 
 export interface WatchPartyReactionBurst {
   id: string;
@@ -897,6 +902,10 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
   const createRoom = useCallback<WatchPartyContextValue['createRoom']>(
     async (input) => {
       if (!currentUser) throw new Error('You must be signed in to host a Watch Party.');
+      if (containsRestrictedEmoji(input.name)) {
+        notifyRestrictedEmoji();
+        throw new Error(RESTRICTED_EMOJI_ERROR);
+      }
       const token = await resolveAuthToken().catch(() => null);
 
       const { room, record, serverNowMs, transport } = await createWatchPartyRoomApi({
@@ -1182,6 +1191,10 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       const room = activeRoomRef.current;
       const me = currentUserRef.current;
       if (!room || !me) return false;
+      if (containsRestrictedEmoji(patch.name)) {
+        notifyRestrictedEmoji();
+        return false;
+      }
       const socket = getSocket();
       if (roomTransportRef.current === 'express' && socket && socketConnected) {
         return new Promise((resolve) => {
@@ -1302,6 +1315,10 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       if (!room || !me) {
         return { ok: false, error: 'No active Watch Party room.' };
       }
+      if (containsRestrictedEmoji(text)) {
+        notifyRestrictedEmoji();
+        return { ok: false, error: RESTRICTED_EMOJI_ERROR };
+      }
       const socket = getSocket();
       if (roomTransportRef.current === 'express' && socket && socketConnected) {
         return new Promise((resolve) => {
@@ -1371,6 +1388,10 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       const room = activeRoomRef.current;
       const me = currentUserRef.current;
       if (!room || !me) return;
+      if (containsRestrictedEmoji(emoji)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const socket = getSocket();
       if (roomTransportRef.current === 'express' && socket && socketConnected) {
         socket.emit('wp:chat_react', { code: room.code, messageId, emoji });
@@ -1414,6 +1435,10 @@ export function WatchPartyProvider({ children }: { children: React.ReactNode }) 
       const room = activeRoomRef.current;
       const user = currentUserRef.current;
       if (!room || !user || !ALLOWED_REACTION_SET.has(emoji)) return;
+      if (containsRestrictedEmoji(emoji)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const clampedCombo = Math.min(10, Math.max(1, Math.round(combo || 1)));
       const burstId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       pushReactionBurst({

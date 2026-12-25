@@ -14,6 +14,12 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { validateBirthDate } from '../../lib/birthdays';
 import { INTEREST_OPTIONS, RESERVED_USERNAMES, VIBE_OPTIONS } from '../../lib/constants';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { BirthdayVisibility } from '../../types';
@@ -103,6 +109,11 @@ export function OnboardingFlow() {
     const birthCheck = validateBirthDate(birthdayDate);
     if (!birthCheck.ok) {
       setErrorMsg(birthCheck.error);
+      return;
+    }
+    if ([displayName, bio, vibe].some((v) => containsRestrictedEmoji(v))) {
+      setErrorMsg(RESTRICTED_EMOJI_ERROR);
+      notifyRestrictedEmoji();
       return;
     }
     setSubmitting(true);
@@ -219,7 +230,7 @@ export function OnboardingFlow() {
             <input
               type="text"
               value={displayName}
-              onChange={(e) => setDisplayName(e.target.value.slice(0, 40))}
+              onChange={(e) => setDisplayName(sanitizeRestrictedInput(e.target.value.slice(0, 40)).value)}
               placeholder="Display Name"
               className="w-full min-h-[48px] px-4 py-3.5 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
             />
@@ -289,7 +300,7 @@ export function OnboardingFlow() {
             <textarea
               rows={4}
               value={bio}
-              onChange={(e) => setBio(e.target.value.slice(0, 160))}
+              onChange={(e) => setBio(sanitizeRestrictedInput(e.target.value.slice(0, 160)).value)}
               placeholder="Always online for late night chats & vibes..."
               className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-violet-500 resize-none"
             />

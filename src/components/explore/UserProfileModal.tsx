@@ -46,6 +46,11 @@ import {
 } from '../../lib/birthdays';
 import { getActiveNote } from '../../lib/notes';
 import { buildPublicProfileUrl } from '../../lib/publicLinks';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { loadCustomAvatarConfig } from '../../services/avatarStickerService';
@@ -1304,6 +1309,10 @@ export function UserProfileModal({
                       e.preventDefault();
                       const clean = amaDraft.trim().slice(0, 180);
                       if (!clean || amaSending) return;
+                      if (containsRestrictedEmoji(clean)) {
+                        notifyRestrictedEmoji();
+                        return;
+                      }
                       setAmaSending(true);
                       try {
                         const ok = await sendAnonymousQuestion(
@@ -1361,7 +1370,7 @@ export function UserProfileModal({
                             <input
                               type="text"
                               value={amaDraft}
-                              onChange={(e) => setAmaDraft(e.target.value.slice(0, 180))}
+                              onChange={(e) => setAmaDraft(sanitizeRestrictedInput(e.target.value.slice(0, 180)).value)}
                               placeholder={`Send anonymous message to @${user.handle}...`}
                               className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-400"
                             />

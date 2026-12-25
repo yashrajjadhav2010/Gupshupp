@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import { Check, EyeOff, Send, Sparkles } from 'lucide-react';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { ChatAmaBoxData, ChatAmaQuestion } from '../../types';
 
 interface AmaBoxMessageBubbleProps {
@@ -28,6 +33,10 @@ export function AmaBoxMessageBubble({
     e.preventDefault();
     const clean = draft.trim().slice(0, 180);
     if (!clean || sending) return;
+    if (containsRestrictedEmoji(clean)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSending(true);
     try {
       const ok = await onSubmitQuestion(clean);
@@ -76,7 +85,7 @@ export function AmaBoxMessageBubble({
               <input
                 type="text"
                 value={draft}
-                onChange={(e) => setDraft(e.target.value.slice(0, 180))}
+                onChange={(e) => setDraft(sanitizeRestrictedInput(e.target.value.slice(0, 180)).value)}
                 placeholder="Ask anonymously..."
                 className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-400"
               />

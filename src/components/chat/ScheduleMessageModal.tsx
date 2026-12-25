@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Loader2, Send, X } from 'lucide-react';
+import {
+  containsRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 
 interface ScheduleMessageModalProps {
   isOpen: boolean;
@@ -50,6 +55,10 @@ export function ScheduleMessageModal({
     const trimmed = text.trim();
     if (!trimmed) {
       setError('Please write a message to schedule.');
+      return;
+    }
+    if (containsRestrictedEmoji(trimmed)) {
+      setError(RESTRICTED_EMOJI_ERROR);
       return;
     }
     if (!dateTime) {
@@ -104,7 +113,7 @@ export function ScheduleMessageModal({
         <textarea
           rows={3}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => setText(sanitizeRestrictedInput(e.target.value, setError).value)}
           placeholder="Write the message to deliver later..."
           required
           className="w-full px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"

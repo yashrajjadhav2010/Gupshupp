@@ -55,6 +55,12 @@ import {
 import { isOwnerAdminEmail } from '../lib/admin';
 import { setLocallyLikedNoteId } from '../lib/notes';
 import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  stripRestrictedEmoji,
+} from '../lib/restrictedEmoji';
+import {
   DISAPPEARING_SET_AT_KEY,
   DISAPPEARING_SET_BY_KEY,
   DISAPPEARING_TIMER_KEY,
@@ -2475,6 +2481,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         email: _blockedEmail,
         ...safePatch
       } = patch;
+      if (
+        containsRestrictedEmoji([
+          safePatch.display_name,
+          safePatch.bio,
+          safePatch.vibe,
+          safePatch.handle,
+          safePatch.links,
+          safePatch.active_note,
+        ])
+      ) {
+        notifyRestrictedEmoji();
+        throw new Error(RESTRICTED_EMOJI_ERROR);
+      }
       if (isPreviewMode) {
         const updated = {
           ...(currentUser as UserProfile),
@@ -2850,6 +2869,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       options?: { stayOnCurrentScreen?: boolean }
     ) => {
       if (!authUserId || targetUserId === authUserId) return {};
+      if (initialText && containsRestrictedEmoji(initialText)) {
+        notifyRestrictedEmoji();
+        return {};
+      }
       const shouldNavigate = !options?.stayOnCurrentScreen;
 
       const existing = chatsRef.current.find(
@@ -3004,6 +3027,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       broadcastMode?: boolean;
     }) => {
       if (!authUserId) return null;
+      if (containsRestrictedEmoji([payload.name, payload.description])) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       const participants = Array.from(new Set([authUserId, ...payload.participantIds]));
       const nowIso = new Date().toISOString();
       const initialNicknames: Record<string, string> = payload.broadcastMode
@@ -3068,6 +3095,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateChatSettings = useCallback(
     async (chatId: string, patch: Partial<Chat>) => {
+      if (
+        containsRestrictedEmoji([patch.group_name, patch.group_description, patch.nicknames])
+      ) {
+        notifyRestrictedEmoji();
+        return;
+      }
       setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, ...patch } : c)));
       if (!isPreviewMode) {
         await supabase
@@ -3159,6 +3192,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sendMessage = useCallback(
     async (input: SendMessageInput): Promise<Message | null> => {
       if (!authUserId) return null;
+      if (
+        containsRestrictedEmoji([
+          input.text,
+          input.hiddenEmoji,
+          input.pollData,
+          input.mediaMeta?.event,
+          input.mediaMeta?.amaBox,
+          input.mediaMeta?.birthdayWish,
+          input.mediaMeta?.chatPreview,
+        ])
+      ) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       if (input.chatId && !recordedSessionChatsRef.current.has(`${authUserId}:${input.chatId}`)) {
         recordChatOpenEvent(input.chatId);
       }
@@ -3211,6 +3258,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const sanitizedReplyTo = input.replyTo
+        ? {
+            ...input.replyTo,
+            text: stripRestrictedEmoji(input.replyTo.text || ''),
+            senderName: stripRestrictedEmoji(input.replyTo.senderName || ''),
+          }
+        : null;
+
       let msg: Message;
       let queuedOffline = false;
       if (isPreviewMode) {
@@ -3225,8 +3280,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           music_track: input.musicTrack || null,
           poll_data: input.pollData || null,
           game_data: input.gameData || null,
-          reply_to_id: input.replyTo?.id || null,
-          reply_to_preview: input.replyTo || null,
+          reply_to_id: sanitizedReplyTo?.id || null,
+          reply_to_preview: sanitizedReplyTo,
           reactions: {},
           is_hidden: Boolean(input.isHidden),
           hidden_emoji: input.hiddenEmoji || '👀',
@@ -3253,8 +3308,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           music_track: input.musicTrack || null,
           poll_data: input.pollData || null,
           game_data: input.gameData || null,
-          reply_to_id: input.replyTo?.id || null,
-          reply_to_preview: input.replyTo || null,
+          reply_to_id: sanitizedReplyTo?.id || null,
+          reply_to_preview: sanitizedReplyTo,
           is_hidden: Boolean(input.isHidden),
           hidden_emoji: input.hiddenEmoji || '👀',
           is_view_once: Boolean(input.isViewOnce),
@@ -3276,8 +3331,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             music_track: input.musicTrack || null,
             poll_data: input.pollData || null,
             game_data: input.gameData || null,
-            reply_to_id: input.replyTo?.id || null,
-            reply_to_preview: input.replyTo || null,
+            reply_to_id: sanitizedReplyTo?.id || null,
+            reply_to_preview: sanitizedReplyTo,
             reactions: {},
             is_hidden: Boolean(input.isHidden),
             hidden_emoji: input.hiddenEmoji || '👀',
@@ -3587,6 +3642,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const editMessage = useCallback(
     async (messageId: string, chatId: string, newText: string) => {
+      if (containsRestrictedEmoji(newText)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const trimmed = newText.trim();
       if (!trimmed) return;
       setMessagesByChat((prev) => ({
@@ -3640,6 +3699,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleReaction = useCallback(
     async (message: Message, emoji: string) => {
       if (!authUserId) return;
+      if (containsRestrictedEmoji(emoji)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const reactions = { ...(message.reactions || {}) };
       const usersForEmoji = reactions[emoji] || [];
       const has = usersForEmoji.includes(authUserId);
@@ -3796,6 +3859,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const sendAnonymousQuestion = useCallback(
     async (targetUserId: string, questionText: string, promptText?: string): Promise<boolean> => {
+      if (containsRestrictedEmoji([questionText, promptText])) {
+        notifyRestrictedEmoji();
+        return false;
+      }
       const cleanQuestion = questionText.trim().slice(0, 180);
       if (!authUserId || !targetUserId || !cleanQuestion) return false;
       const isBlockedPair = blockedUsers.some(
@@ -3915,6 +3982,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const submitChatAmaQuestion = useCallback(
     async (message: Message, questionText: string): Promise<boolean> => {
+      if (containsRestrictedEmoji(questionText)) {
+        notifyRestrictedEmoji();
+        return false;
+      }
       const clean = questionText.trim().slice(0, 180);
       if (!authUserId || !clean) return false;
       const box = parseChatAmaBox(message.media_meta);
@@ -4417,6 +4488,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       musicTrack?: MusicTrack | null;
     }) => {
       if (!authUserId) return null;
+      const preParsedSpark = parseSparkContent(payload.imageUrl);
+      const sparkPayloadRestricted =
+        preParsedSpark.kind === 'repost'
+          ? containsRestrictedEmoji([payload.caption, payload.location, preParsedSpark.quoteText])
+          : containsRestrictedEmoji([payload.caption, payload.location, payload.imageUrl]);
+      if (sparkPayloadRestricted) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       let finalImageUrl = payload.imageUrl;
       const initialCollab = getSparkCollab({ image_url: finalImageUrl });
       const collabIsBlocked =
@@ -4647,6 +4727,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const repostSpark = useCallback(
     async (originalSpark: SparkPost, quoteText = '') => {
       if (!authUserId) return null;
+      if (containsRestrictedEmoji(quoteText)) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       const parsed = parseSparkContent(originalSpark.image_url);
       const baseAuthor = usersById[originalSpark.author_id];
       const snapshot =
@@ -4791,6 +4875,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cleanGif =
         typeof gifUrl === 'string' && /^https?:\/\//i.test(gifUrl.trim()) ? gifUrl.trim() : null;
       if (!authUserId || (!text.trim() && !cleanGif)) return;
+      if (containsRestrictedEmoji(text)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const spark = sparks.find((s) => s.id === sparkId);
       if (
         spark &&
@@ -5149,6 +5237,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reshareNotify?: { recipientId: string; message: string } | null;
     }) => {
       if (!authUserId) return null;
+      if (
+        containsRestrictedEmoji([payload.textContent, payload.moodTag, payload.mentions]) ||
+        (typeof payload.imageUrl === 'string' &&
+          !payload.imageUrl.includes('"kind":"blink_repost"') &&
+          !payload.imageUrl.includes('"kind":"spark_share"') &&
+          containsRestrictedEmoji(payload.imageUrl))
+      ) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const encodedMood = encodeBlinkMoodTag(payload.moodTag, Boolean(payload.closeFriendsOnly));
       const baseMentions = Array.isArray(payload.mentions) ? payload.mentions : [];
@@ -5410,6 +5508,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (action.type === 'question_reply' && entry.stickerType === 'question') {
+          if (containsRestrictedEmoji(action.text)) {
+            notifyRestrictedEmoji();
+            return entry;
+          }
           const clean = action.text.trim().slice(0, 180);
           if (!clean) return entry;
           changed = true;
@@ -5475,6 +5577,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const addBlinkComment = useCallback(
     async (blinkId: string, text: string) => {
       if (!authUserId || !text.trim()) return;
+      if (containsRestrictedEmoji(text)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       if (isPreviewMode) {
         const c: BlinkComment = {
           id: `bc_${Date.now()}`,
@@ -5501,6 +5607,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const publishNote = useCallback(
     async (payload: { text: string; themeId: string; musicTrack?: MusicTrack | null }) => {
       if (!authUserId) return;
+      if (containsRestrictedEmoji(payload.text)) {
+        notifyRestrictedEmoji();
+        throw new Error(RESTRICTED_EMOJI_ERROR);
+      }
       const cleanText = payload.text.trim().slice(0, 100);
       if (!cleanText && !payload.musicTrack) return;
 
@@ -6002,6 +6112,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       item: Omit<ScheduledSpark, 'id' | 'createdAt'>
     ): Promise<ScheduledSpark | null> => {
       if (!currentUser) return null;
+      if (
+        containsRestrictedEmoji([item.caption, item.location, item.previewTitle, item.imageUrl])
+      ) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       const existing = currentUser.vault_settings?.scheduledSparks || [];
       const entry: ScheduledSpark = {
         ...item,
@@ -6250,6 +6366,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const createSparkCollection = useCallback(
     async (name: string, initialSparkId?: string): Promise<SparkCollection | null> => {
       if (!currentUser) return null;
+      if (containsRestrictedEmoji(name)) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       const cleanName = name.trim().slice(0, 32);
       if (!cleanName) return null;
       const created: SparkCollection = {
@@ -6341,6 +6461,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       options?: { description?: string; themeId?: JamPlaylistThemeId }
     ): Promise<JamPlaylist | null> => {
       if (!currentUser) return null;
+      if (containsRestrictedEmoji([name, options?.description])) {
+        notifyRestrictedEmoji();
+        return null;
+      }
       const cleanName = name.trim().slice(0, 40);
       if (!cleanName) return null;
       const now = new Date().toISOString();
@@ -6380,6 +6504,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const renameJamPlaylist = useCallback(
     async (playlistId: string, name: string) => {
       if (!currentUser) return;
+      if (containsRestrictedEmoji(name)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const cleanName = name.trim().slice(0, 40);
       if (!cleanName) return;
       const now = new Date().toISOString();
@@ -6402,6 +6530,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     ) => {
       if (!currentUser) return;
+      if (containsRestrictedEmoji([patch.name, patch.description])) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const now = new Date().toISOString();
       const next = jamPlaylists.map((pl) => {
         if (pl.id !== playlistId) return pl;
@@ -7583,6 +7715,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : undefined;
       if (!cleanTitle || !cleanMessage) {
         return { ok: false, error: 'Headline and message are required.' };
+      }
+      if (
+        containsRestrictedEmoji([
+          cleanTitle,
+          cleanMessage,
+          cleanPollQuestion,
+          cleanPollOptions,
+          cleanHighlights,
+          cleanCta,
+        ])
+      ) {
+        notifyRestrictedEmoji();
+        return { ok: false, error: RESTRICTED_EMOJI_ERROR };
       }
 
       const senderUser =

@@ -3,6 +3,11 @@ import { Camera, Check, Loader2, Megaphone, Users, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 
 interface CreateGroupModalProps {
@@ -45,6 +50,10 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || selectedIds.length === 0 || creating) return;
+    if (containsRestrictedEmoji([name, description])) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setCreating(true);
     try {
       await createGroupChat({
@@ -112,7 +121,7 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
             <input
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => setName(sanitizeRestrictedInput(e.target.value).value)}
               placeholder="Group name..."
               required
               className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
@@ -120,7 +129,7 @@ export function CreateGroupModal({ isOpen, onClose }: CreateGroupModalProps) {
             <input
               type="text"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => setDescription(sanitizeRestrictedInput(e.target.value).value)}
               placeholder="Description (optional)"
               className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
             />

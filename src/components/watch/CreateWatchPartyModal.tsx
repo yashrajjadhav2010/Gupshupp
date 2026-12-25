@@ -16,6 +16,12 @@ import { useApp } from '../../contexts/AppContext';
 import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { YouTubeLookupResult } from '../../lib/musicJam';
 import { getFollowingIdSet } from '../../lib/privacy';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { WatchPartyVisibility } from '../../types';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
@@ -113,6 +119,11 @@ export function CreateWatchPartyModal({ isOpen, onClose }: CreateWatchPartyModal
     e.preventDefault();
     if (submitting) return;
     const cleanName = name.trim();
+    if (containsRestrictedEmoji(cleanName)) {
+      setError(RESTRICTED_EMOJI_ERROR);
+      notifyRestrictedEmoji();
+      return;
+    }
     if (cleanName.length < 2) {
       setError('Please enter a screening hall name (at least 2 characters).');
       return;
@@ -205,7 +216,7 @@ export function CreateWatchPartyModal({ isOpen, onClose }: CreateWatchPartyModal
               id="wp-room-name"
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => setName(sanitizeRestrictedInput(e.target.value).value)}
               maxLength={80}
               placeholder="Midnight Cinema, Premieres, Music Reel..."
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#070508] border border-white/10 focus:border-[#D4AF37] text-sm text-[#f7f3ea] placeholder:text-[#6f675e] focus:outline-none"

@@ -30,6 +30,11 @@ import { canViewerSeeBirthday, getBirthdayStatus, openBirthdayWishComposer } fro
 import { CHAT_THEMES } from '../../lib/constants';
 import { getFollowingIdSet } from '../../lib/privacy';
 import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+} from '../../lib/restrictedEmoji';
+import {
   formatDisappearingDuration,
   getChatDisappearingSeconds,
   isDisappearingSystemMessage,
@@ -690,6 +695,10 @@ export function ChatArea({
   const applyReactionWithFeedback = useCallback(
     (msg: Message, emoji: string) => {
       if (!currentUser) return;
+      if (containsRestrictedEmoji(emoji)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const alreadyReacted = (msg.reactions?.[emoji] || []).includes(currentUser.id);
       toggleReaction(msg, emoji);
       if (!alreadyReacted) {
@@ -722,6 +731,11 @@ export function ChatArea({
   const handleSendStagedPhotoWithCaption = useCallback(
     async (trimmed: string) => {
       if (!stagedPhoto) return;
+      if (containsRestrictedEmoji(trimmed)) {
+        setUploadError(RESTRICTED_EMOJI_ERROR);
+        notifyRestrictedEmoji();
+        return;
+      }
       const photoToSend = stagedPhoto;
       setUploadingImage(true);
       setUploadError('');
@@ -763,6 +777,11 @@ export function ChatArea({
   const handleSaveEditText = useCallback(
     async (trimmed: string) => {
       if (!editingMsg) return;
+      if (containsRestrictedEmoji(trimmed)) {
+        setUploadError(RESTRICTED_EMOJI_ERROR);
+        notifyRestrictedEmoji();
+        return;
+      }
       await editMessage(editingMsg.id, chat.id, trimmed);
       setEditingMsg(null);
     },
@@ -771,6 +790,11 @@ export function ChatArea({
 
   const handleSendMessageText = useCallback(
     async (trimmed: string) => {
+      if (containsRestrictedEmoji(trimmed) || containsRestrictedEmoji(hiddenEmoji)) {
+        setUploadError(RESTRICTED_EMOJI_ERROR);
+        notifyRestrictedEmoji();
+        return;
+      }
       const replyPreview = replyTo
         ? {
             id: replyTo.id,
@@ -1793,7 +1817,14 @@ export function ChatArea({
           currentUserId={currentUser.id}
           currentUserAvatarUrl={currentUser.avatar_url}
           onClose={() => setShowDrawer(false)}
-          onSelectEmoji={(emoji) => composerRef.current?.appendText(emoji)}
+          onSelectEmoji={(emoji) => {
+            if (containsRestrictedEmoji(emoji)) {
+              setUploadError(RESTRICTED_EMOJI_ERROR);
+              notifyRestrictedEmoji();
+              return;
+            }
+            composerRef.current?.appendText(emoji);
+          }}
           onSelectGif={async (item, kind) => {
             await sendMessage({
               chatId: chat.id,
@@ -1908,6 +1939,7 @@ export function ChatArea({
         onSendStagedPhotoWithCaption={handleSendStagedPhotoWithCaption}
         onSaveEditText={handleSaveEditText}
         onSendTyping={sendTyping}
+        onRestrictedEmoji={(msg) => setUploadError(msg)}
       />
 
       {/* Modals & Overlays */}

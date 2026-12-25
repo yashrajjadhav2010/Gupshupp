@@ -47,6 +47,11 @@ import {
 } from '../../lib/musicJam';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
+import {
   JamPlaylist,
   JamPlaylistThemeId,
   JamPlaylistTrack,
@@ -378,6 +383,10 @@ export function MusicJamPickerModal({
     e.preventDefault();
     const name = newPlaylistName.trim();
     if (!name || creatingPlaylist) return;
+    if (containsRestrictedEmoji(name) || containsRestrictedEmoji(newPlaylistDesc)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setCreatingPlaylist(true);
     try {
       const created = await createJamPlaylist(name, undefined, {
@@ -478,6 +487,10 @@ export function MusicJamPickerModal({
   const handleCreateAndSaveQuick = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!saveTargetTrack || !quickPlaylistName.trim() || savingQuickPlaylist) return;
+    if (containsRestrictedEmoji(quickPlaylistName)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     setSavingQuickPlaylist(true);
     try {
       const created = await createJamPlaylist(quickPlaylistName, [saveTargetTrack]);
@@ -519,6 +532,10 @@ export function MusicJamPickerModal({
     e.preventDefault();
     const name = sessionPlaylistName.trim();
     if (!name || !jamSession?.currentTrack) return;
+    if (containsRestrictedEmoji(name)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     const allTracks: YouTubeLookupResult[] = [
       jamSession.currentTrack,
       ...(jamSession.queue || []),
@@ -953,6 +970,13 @@ export function MusicJamPickerModal({
                           onSubmit={async (e) => {
                             e.preventDefault();
                             if (!editingPlaylistName.trim()) return;
+                            if (
+                              containsRestrictedEmoji(editingPlaylistName) ||
+                              containsRestrictedEmoji(editingPlaylistDesc)
+                            ) {
+                              notifyRestrictedEmoji();
+                              return;
+                            }
                             await updateJamPlaylistMeta(selectedPlaylist.id, {
                               name: editingPlaylistName,
                               description: editingPlaylistDesc,
@@ -966,7 +990,7 @@ export function MusicJamPickerModal({
                           <input
                             type="text"
                             value={editingPlaylistName}
-                            onChange={(e) => setEditingPlaylistName(e.target.value)}
+                            onChange={(e) => setEditingPlaylistName(sanitizeRestrictedInput(e.target.value).value)}
                             maxLength={40}
                             placeholder="Playlist title..."
                             className="w-full h-9 px-3 rounded-lg bg-black/50 border border-white/10 text-xs font-semibold text-white focus:outline-none focus:border-fuchsia-400/60"
@@ -974,7 +998,7 @@ export function MusicJamPickerModal({
                           <input
                             type="text"
                             value={editingPlaylistDesc}
-                            onChange={(e) => setEditingPlaylistDesc(e.target.value)}
+                            onChange={(e) => setEditingPlaylistDesc(sanitizeRestrictedInput(e.target.value).value)}
                             maxLength={120}
                             placeholder="Add a mood note or description (optional)..."
                             className="w-full h-9 px-3 rounded-lg bg-black/50 border border-white/10 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-400/60"
@@ -1335,7 +1359,7 @@ export function MusicJamPickerModal({
                     <input
                       type="text"
                       value={newPlaylistName}
-                      onChange={(e) => setNewPlaylistName(e.target.value)}
+                      onChange={(e) => setNewPlaylistName(sanitizeRestrictedInput(e.target.value).value)}
                       maxLength={40}
                       placeholder="e.g., Late Night Drive, Bollywood Hits..."
                       className="w-full h-10 px-3 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500/60"
@@ -1344,7 +1368,7 @@ export function MusicJamPickerModal({
                       <input
                         type="text"
                         value={newPlaylistDesc}
-                        onChange={(e) => setNewPlaylistDesc(e.target.value)}
+                        onChange={(e) => setNewPlaylistDesc(sanitizeRestrictedInput(e.target.value).value)}
                         maxLength={120}
                         placeholder="Vibe note / description (optional)"
                         className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-black/40 border border-white/10 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500/60"
@@ -1712,7 +1736,7 @@ export function MusicJamPickerModal({
                     <input
                       type="text"
                       value={sessionPlaylistName}
-                      onChange={(e) => setSessionPlaylistName(e.target.value)}
+                      onChange={(e) => setSessionPlaylistName(sanitizeRestrictedInput(e.target.value).value)}
                       maxLength={40}
                       autoFocus
                       placeholder="Playlist name..."
@@ -1901,7 +1925,7 @@ export function MusicJamPickerModal({
                   <input
                     type="text"
                     value={quickPlaylistName}
-                    onChange={(e) => setQuickPlaylistName(e.target.value)}
+                    onChange={(e) => setQuickPlaylistName(sanitizeRestrictedInput(e.target.value).value)}
                     maxLength={40}
                     placeholder="New playlist name..."
                     className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500/60"

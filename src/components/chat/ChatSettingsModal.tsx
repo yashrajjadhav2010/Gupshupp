@@ -8,6 +8,11 @@ import {
   getChatDisappearingSeconds,
 } from '../../lib/disappearingMessages';
 import { isThemeUnlocked, REWARD_THEME_REQUIREMENTS } from '../../lib/rewards';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { Chat, ChatThemeCategory } from '../../types';
 import { isChatBroadcastMode } from '../common/VerificationBadge';
@@ -72,6 +77,10 @@ export function ChatSettingsModal({
 
   const handleSaveGroupMeta = async () => {
     if (!groupName.trim()) return;
+    if (containsRestrictedEmoji(groupName) || containsRestrictedEmoji(groupDesc)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     await updateChatSettings(chat.id, {
       group_name: groupName.trim(),
       group_description: groupDesc.trim(),
@@ -124,7 +133,7 @@ export function ChatSettingsModal({
                     <input
                       type="text"
                       value={groupName}
-                      onChange={(e) => setGroupName(e.target.value)}
+                      onChange={(e) => setGroupName(sanitizeRestrictedInput(e.target.value).value)}
                       placeholder="Group Name"
                       className="flex-1 px-3 py-2 rounded-xl bg-[#151721] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
                     />
@@ -133,7 +142,7 @@ export function ChatSettingsModal({
                     <input
                       type="text"
                       value={groupDesc}
-                      onChange={(e) => setGroupDesc(e.target.value)}
+                      onChange={(e) => setGroupDesc(sanitizeRestrictedInput(e.target.value).value)}
                       placeholder="Group description..."
                       className="flex-1 px-3 py-2 rounded-xl bg-[#151721] border border-white/10 text-xs text-white focus:outline-none focus:border-violet-500"
                     />

@@ -44,6 +44,12 @@ import {
   getActiveMentionQuery,
 } from '../../lib/mentions';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import { BlinkMention, MusicTrack, UserProfile } from '../../types';
 import { formatMediaTimestamp } from '../../lib/youtubePlayer';
@@ -255,6 +261,10 @@ export function StoryCreatorModal({
       const q = pollQuestion.trim();
       const opts = pollOptions.map((o) => o.trim()).filter(Boolean);
       if (!q || opts.length < 2) return;
+      if (containsRestrictedEmoji(q) || opts.some((o) => containsRestrictedEmoji(o))) {
+        notifyRestrictedEmoji();
+        return;
+      }
       setStickers((prev) => [
         ...prev,
         {
@@ -277,6 +287,10 @@ export function StoryCreatorModal({
         .filter((item) => Boolean(item.text))
         .slice(0, 4);
       if (!q || validPairs.length < 2) return;
+      if (containsRestrictedEmoji(q) || validPairs.some((v) => containsRestrictedEmoji(v.text))) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const mapped = validPairs.map((item, i) => ({
         id: `qo_${i}_${Date.now()}`,
         text: item.text,
@@ -304,6 +318,10 @@ export function StoryCreatorModal({
     } else if (stickerDraftTab === 'question') {
       const prompt = questionPrompt.trim();
       if (!prompt) return;
+      if (containsRestrictedEmoji(prompt)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       setStickers((prev) => [
         ...prev,
         {
@@ -320,6 +338,10 @@ export function StoryCreatorModal({
     } else if (stickerDraftTab === 'slider') {
       const prompt = sliderPrompt.trim();
       if (!prompt) return;
+      if (containsRestrictedEmoji(prompt) || containsRestrictedEmoji(sliderEmoji)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       setStickers((prev) => [
         ...prev,
         {
@@ -338,6 +360,10 @@ export function StoryCreatorModal({
       const title = countdownTitle.trim();
       const target = new Date(`${countdownDate}T${countdownTime}`);
       if (!title || Number.isNaN(target.getTime())) return;
+      if (containsRestrictedEmoji(title) || containsRestrictedEmoji(countdownEmoji)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       setStickers((prev) => [
         ...prev,
         {
@@ -357,6 +383,10 @@ export function StoryCreatorModal({
     } else if (stickerDraftTab === 'link') {
       if (!normalizedLinkUrl) return;
       const label = (linkLabelInput.trim() || getUrlDisplayHost(normalizedLinkUrl)).slice(0, 36);
+      if (containsRestrictedEmoji(label)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       setStickers((prev) => [
         ...prev,
         {
@@ -376,6 +406,10 @@ export function StoryCreatorModal({
     } else {
       const prompt = addYoursPrompt.trim();
       if (!prompt) return;
+      if (containsRestrictedEmoji(prompt)) {
+        notifyRestrictedEmoji();
+        return;
+      }
       const chainId = `chain_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       setStickers((prev) => [
         ...prev.filter((s) => s.stickerType !== 'add_yours'),
@@ -400,6 +434,15 @@ export function StoryCreatorModal({
     if (submitting) return;
     if (mediaType === 'image' && !imageUrl) return;
     if (mediaType === 'text' && !textContent.trim() && stickers.length === 0 && !youtubeClip) {
+      return;
+    }
+    if (
+      containsRestrictedEmoji(textContent) ||
+      containsRestrictedEmoji(moodTag) ||
+      containsRestrictedEmoji(JSON.stringify(stickers))
+    ) {
+      setUploadError(RESTRICTED_EMOJI_ERROR);
+      notifyRestrictedEmoji();
       return;
     }
     setSubmitting(true);
@@ -658,7 +701,7 @@ export function StoryCreatorModal({
             ref={textAreaRef}
             value={textContent}
             onChange={(e) => {
-              const next = e.target.value.slice(0, 180);
+              const { value: next } = sanitizeRestrictedInput(e.target.value.slice(0, 180));
               setTextContent(next);
               setTextCursorPos(e.target.selectionStart ?? next.length);
             }}
@@ -979,7 +1022,7 @@ export function StoryCreatorModal({
                 <input
                   type="text"
                   value={pollQuestion}
-                  onChange={(e) => setPollQuestion(e.target.value.slice(0, 90))}
+                  onChange={(e) => setPollQuestion(sanitizeRestrictedInput(e.target.value.slice(0, 90)).value)}
                   placeholder="Ask a question (e.g., Coffee or Matcha?)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -991,7 +1034,7 @@ export function StoryCreatorModal({
                         value={opt}
                         onChange={(e) =>
                           setPollOptions((prev) =>
-                            prev.map((v, i) => (i === idx ? e.target.value.slice(0, 40) : v))
+                            prev.map((v, i) => (i === idx ? sanitizeRestrictedInput(e.target.value.slice(0, 40)).value : v))
                           )
                         }
                         placeholder={`Option ${idx + 1}`}
@@ -1027,7 +1070,7 @@ export function StoryCreatorModal({
                 <input
                   type="text"
                   value={quizQuestion}
-                  onChange={(e) => setQuizQuestion(e.target.value.slice(0, 90))}
+                  onChange={(e) => setQuizQuestion(sanitizeRestrictedInput(e.target.value.slice(0, 90)).value)}
                   placeholder="Quiz question (e.g., Guess my favorite album)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -1054,7 +1097,7 @@ export function StoryCreatorModal({
                           value={opt}
                           onChange={(e) =>
                             setQuizOptions((prev) =>
-                              prev.map((v, i) => (i === idx ? e.target.value.slice(0, 40) : v))
+                              prev.map((v, i) => (i === idx ? sanitizeRestrictedInput(e.target.value.slice(0, 40)).value : v))
                             )
                           }
                           placeholder={isCorrect ? `Option ${idx + 1} (Correct answer)` : `Option ${idx + 1}`}
@@ -1103,7 +1146,7 @@ export function StoryCreatorModal({
                 <input
                   type="text"
                   value={addYoursPrompt}
-                  onChange={(e) => setAddYoursPrompt(e.target.value.slice(0, 80))}
+                  onChange={(e) => setAddYoursPrompt(sanitizeRestrictedInput(e.target.value.slice(0, 80)).value)}
                   placeholder="Start a chain prompt (e.g., Show your sunset view)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -1130,14 +1173,14 @@ export function StoryCreatorModal({
                 <input
                   type="url"
                   value={linkUrlInput}
-                  onChange={(e) => setLinkUrlInput(e.target.value.slice(0, 260))}
+                  onChange={(e) => setLinkUrlInput(sanitizeRestrictedInput(e.target.value.slice(0, 260)).value)}
                   placeholder="Paste URL (e.g., open.spotify.com/... or tashaan.app)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
                 <input
                   type="text"
                   value={linkLabelInput}
-                  onChange={(e) => setLinkLabelInput(e.target.value.slice(0, 36))}
+                  onChange={(e) => setLinkLabelInput(sanitizeRestrictedInput(e.target.value.slice(0, 36)).value)}
                   placeholder="Custom label (optional, e.g. Listen Now)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -1154,7 +1197,7 @@ export function StoryCreatorModal({
                 <input
                   type="text"
                   value={questionPrompt}
-                  onChange={(e) => setQuestionPrompt(e.target.value.slice(0, 80))}
+                  onChange={(e) => setQuestionPrompt(sanitizeRestrictedInput(e.target.value.slice(0, 80)).value)}
                   placeholder="Ask me anything!"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -1169,7 +1212,7 @@ export function StoryCreatorModal({
                 <input
                   type="text"
                   value={sliderPrompt}
-                  onChange={(e) => setSliderPrompt(e.target.value.slice(0, 70))}
+                  onChange={(e) => setSliderPrompt(sanitizeRestrictedInput(e.target.value.slice(0, 70)).value)}
                   placeholder="Rate this vibe!"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />
@@ -1197,7 +1240,7 @@ export function StoryCreatorModal({
                 <input
                   type="text"
                   value={countdownTitle}
-                  onChange={(e) => setCountdownTitle(e.target.value.slice(0, 60))}
+                  onChange={(e) => setCountdownTitle(sanitizeRestrictedInput(e.target.value.slice(0, 60)).value)}
                   placeholder="Countdown title (e.g., Weekend Trip, Album Drop)"
                   className="w-full px-3 py-2 rounded-xl bg-[#11121A] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"
                 />

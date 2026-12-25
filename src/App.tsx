@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react';
-import { Coffee, Film, Loader2, MessageCircle, Shield, Sparkles, Tv, X } from 'lucide-react';
+import { Coffee, Film, Loader2, MessageCircle, Shield, ShieldAlert, Sparkles, Tv, X } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/auth/OnboardingFlow';
 import { StoryCreatorModal } from './components/blinks/StoryCreatorModal';
@@ -38,6 +38,7 @@ import { isBirthdayPromptSnoozed } from './lib/birthdays';
 import { canViewerSeeNote } from './lib/notes';
 import { getFollowingIdSet } from './lib/privacy';
 import { canViewerSeeSpark } from './lib/sparkContent';
+import { RESTRICTED_EMOJI_ERROR, RESTRICTED_EMOJI_EVENT } from './lib/restrictedEmoji';
 import { AdminPanel } from './components/profile/AdminPanel';
 import { EditProfileModal } from './components/profile/EditProfileModal';
 import { Profile } from './components/profile/Profile';
@@ -132,6 +133,22 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [viewProfileUserId, setViewProfileUserId] = useState<string | null>(null);
   const [activeHashtag, setActiveHashtag] = useState<string | null>(null);
   const [sparkPrefillTag, setSparkPrefillTag] = useState<string | null>(null);
+  const [restrictedEmojiToast, setRestrictedEmojiToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    let timer: number | null = null;
+    const onRestricted = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ message?: string }>).detail;
+      setRestrictedEmojiToast(detail?.message || RESTRICTED_EMOJI_ERROR);
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setRestrictedEmojiToast(null), 3500);
+    };
+    window.addEventListener(RESTRICTED_EMOJI_EVENT, onRestricted);
+    return () => {
+      window.removeEventListener(RESTRICTED_EMOJI_EVENT, onRestricted);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
 
   // Secret Vault Modals
   const [pinPadMode, setPinPadMode] = useState<'unlock' | 'set_pin' | null>(null);
@@ -1104,6 +1121,31 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
               onClick={() => setInAppAlert(null)}
               aria-label="Dismiss message notification"
               className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Restricted Emoji Alert Toast */}
+      {restrictedEmojiToast && (
+        <div
+          role="alert"
+          className="fixed top-[calc(0.85rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[140] w-[calc(100%-1.5rem)] max-w-md pointer-events-auto"
+        >
+          <div className="rounded-2xl bg-[#181018]/95 backdrop-blur-xl border border-rose-500/50 px-3.5 py-2.5 shadow-2xl flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-4 h-4 text-rose-300" />
+            </span>
+            <p className="flex-1 text-xs font-semibold text-rose-100 leading-snug">
+              {restrictedEmojiToast}
+            </p>
+            <button
+              type="button"
+              onClick={() => setRestrictedEmojiToast(null)}
+              aria-label="Dismiss restriction notice"
+              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>

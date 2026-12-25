@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
 import { BarChart3, Plus, Send, Trash2, X } from 'lucide-react';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { PollData } from '../../types';
 
 interface CreatePollModalProps {
@@ -29,6 +34,10 @@ export function CreatePollModal({ isOpen, onClose, onCreatePoll }: CreatePollMod
     e.preventDefault();
     const validOpts = options.map((o) => o.trim()).filter(Boolean);
     if (!question.trim() || validOpts.length < 2) return;
+    if (containsRestrictedEmoji([question, validOpts])) {
+      notifyRestrictedEmoji();
+      return;
+    }
 
     await onCreatePoll({
       question: question.trim(),
@@ -74,7 +83,7 @@ export function CreatePollModal({ isOpen, onClose, onCreatePoll }: CreatePollMod
         <input
           type="text"
           value={question}
-          onChange={(e) => setQuestion(e.target.value)}
+          onChange={(e) => setQuestion(sanitizeRestrictedInput(e.target.value).value)}
           placeholder="Ask a question..."
           required
           className="w-full min-h-[46px] px-4 py-3 rounded-2xl bg-[#0c0e14] border border-white/10 text-base sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
@@ -88,7 +97,7 @@ export function CreatePollModal({ isOpen, onClose, onCreatePoll }: CreatePollMod
                 value={opt}
                 onChange={(e) => {
                   const next = [...options];
-                  next[idx] = e.target.value;
+                  next[idx] = sanitizeRestrictedInput(e.target.value).value;
                   setOptions(next);
                 }}
                 placeholder={`Option ${idx + 1}`}

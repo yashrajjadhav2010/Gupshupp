@@ -19,6 +19,11 @@ import {
   loadRecentEmojis,
   recordRecentEmoji,
 } from '../../lib/animatedEmojis';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_UNIFIED,
+} from '../../lib/restrictedEmoji';
 import { AnimatedEmoji } from '../common/AnimatedEmoji';
 
 interface AnimatedEmojiPickerProps {
@@ -49,7 +54,9 @@ export function AnimatedEmojiPicker({
   const [category, setCategory] = useState<EmojiCategoryId>('popular');
   const [query, setQuery] = useState('');
   const [showFullKeyboard, setShowFullKeyboard] = useState(false);
-  const [recents, setRecents] = useState<string[]>(() => loadRecentEmojis());
+  const [recents, setRecents] = useState<string[]>(() =>
+    loadRecentEmojis().filter((em) => !containsRestrictedEmoji(em))
+  );
 
   const entryByEmoji = useMemo(() => {
     const map = new Map<string, AnimatedEmojiEntry>();
@@ -71,28 +78,38 @@ export function AnimatedEmojiPicker({
     }
 
     if (category === 'recent') {
-      return recents.map((emoji) => {
-        const found = entryByEmoji.get(emoji);
-        if (found) return found;
-        return {
-          emoji,
-          name: 'Recent Emoji',
-          keywords: '',
-          category: 'smileys' as const,
-          motion: 'pop' as const,
-        };
-      });
+      return recents
+        .filter((emoji) => !containsRestrictedEmoji(emoji))
+        .map((emoji) => {
+          const found = entryByEmoji.get(emoji);
+          if (found) return found;
+          return {
+            emoji,
+            name: 'Recent Emoji',
+            keywords: '',
+            category: 'smileys' as const,
+            motion: 'pop' as const,
+          };
+        });
     }
 
     if (category === 'popular') {
-      return ANIMATED_EMOJI_CATALOG.filter((item) => item.popular);
+      return ANIMATED_EMOJI_CATALOG.filter(
+        (item) => item.popular && !containsRestrictedEmoji(item.emoji)
+      );
     }
 
-    return ANIMATED_EMOJI_CATALOG.filter((item) => item.category === category);
+    return ANIMATED_EMOJI_CATALOG.filter(
+      (item) => item.category === category && !containsRestrictedEmoji(item.emoji)
+    );
   }, [category, entryByEmoji, query, recents]);
 
   const handlePick = (emoji: string) => {
-    const nextRecents = recordRecentEmoji(emoji);
+    if (containsRestrictedEmoji(emoji)) {
+      notifyRestrictedEmoji();
+      return;
+    }
+    const nextRecents = recordRecentEmoji(emoji).filter((em) => !containsRestrictedEmoji(em));
     setRecents(nextRecents);
     onSelect(emoji);
   };
@@ -119,6 +136,7 @@ export function AnimatedEmojiPicker({
             theme={Theme.DARK}
             emojiStyle={EmojiStyle.NATIVE}
             previewConfig={{ showPreview: false }}
+            hiddenEmojis={[RESTRICTED_EMOJI_UNIFIED]}
             searchPlaceholder="Search all emojis..."
             width="100%"
             height="100%"

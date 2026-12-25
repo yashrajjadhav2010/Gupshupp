@@ -48,6 +48,12 @@ import {
   SparkThreadItem,
 } from '../../lib/sparkContent';
 import { getUserAvatarFallback } from '../../services/avatarService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { uploadImageToCloudinary } from '../../services/cloudinaryService';
 import {
   MusicTrack,
@@ -616,6 +622,15 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
+    if (
+      [textContent, caption, location, pollQuestion, ...pollOptions, ...threadItems.map((t) => t.text)].some(
+        (v) => containsRestrictedEmoji(v)
+      )
+    ) {
+      setUploadError(RESTRICTED_EMOJI_ERROR);
+      notifyRestrictedEmoji();
+      return;
+    }
     setSubmitting(true);
     try {
       const encodedMediaUrl = buildEncodedMediaUrl();
@@ -1260,7 +1275,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                       setCursorPos(e.target.selectionStart ?? e.target.value.length);
                     }}
                     onChange={(e) => {
-                      const val = e.target.value.slice(0, MAX_TEXT_POST_CHARS);
+                      const { value: val } = sanitizeRestrictedInput(e.target.value.slice(0, MAX_TEXT_POST_CHARS));
                       setTextContent(val);
                       setActiveField('text');
                       setCursorPos(e.target.selectionStart ?? val.length);
@@ -1389,7 +1404,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                           setCursorPos(e.target.selectionStart ?? e.target.value.length);
                         }}
                         onChange={(e) => {
-                          const val = e.target.value.slice(0, MAX_THREAD_POST_CHARS);
+                          const { value: val } = sanitizeRestrictedInput(e.target.value.slice(0, MAX_THREAD_POST_CHARS));
                           setThreadItems((prev) =>
                             prev.map((p, i) => (i === idx ? { ...p, text: val } : p))
                           );
@@ -1495,7 +1510,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                     setCursorPos(e.target.selectionStart ?? e.target.value.length);
                   }}
                   onChange={(e) => {
-                    const val = e.target.value.slice(0, MAX_POLL_QUESTION_CHARS);
+                    const { value: val } = sanitizeRestrictedInput(e.target.value.slice(0, MAX_POLL_QUESTION_CHARS));
                     setPollQuestion(val);
                     setActiveField('pollQuestion');
                     setCursorPos(e.target.selectionStart ?? val.length);
@@ -1532,7 +1547,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                       onFocus={() => setActiveField(null)}
                       onChange={(e) =>
                         setPollOptions((prev) =>
-                          prev.map((v, i) => (i === idx ? e.target.value.slice(0, 80) : v))
+                          prev.map((v, i) => (i === idx ? sanitizeRestrictedInput(e.target.value.slice(0, 80)).value : v))
                         )
                       }
                       placeholder={`Option ${idx + 1}`}
@@ -1613,7 +1628,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
                   setCursorPos(e.target.selectionStart ?? e.target.value.length);
                 }}
                 onChange={(e) => {
-                  const val = e.target.value.slice(0, MAX_CAPTION_CHARS);
+                  const { value: val } = sanitizeRestrictedInput(e.target.value.slice(0, MAX_CAPTION_CHARS));
                   setCaption(val);
                   setActiveField('caption');
                   setCursorPos(e.target.selectionStart ?? val.length);
@@ -1757,7 +1772,7 @@ export function SparkCreatorModal({ isOpen, onClose, initialHashtag }: SparkCrea
             <input
               type="text"
               value={location}
-              onChange={(e) => setLocation(e.target.value)}
+              onChange={(e) => setLocation(sanitizeRestrictedInput(e.target.value).value)}
               placeholder="Location"
               className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-violet-500"
             />

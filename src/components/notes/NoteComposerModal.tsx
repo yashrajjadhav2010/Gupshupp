@@ -5,6 +5,11 @@ import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { NOTE_THEMES } from '../../lib/constants';
 import { applyMentionSuggestion, getActiveMentionQuery } from '../../lib/mentions';
 import { getActiveNote, MAX_NOTE_CHARS, NOTE_QUICK_PROMPTS } from '../../lib/notes';
+import {
+  containsRestrictedEmoji,
+  RESTRICTED_EMOJI_ERROR,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { getTrackAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
 import { MusicTrack, UserProfile } from '../../types';
 import { MusicPickerModal } from '../chat/MusicPickerModal';
@@ -112,6 +117,10 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
+    if (containsRestrictedEmoji(noteText)) {
+      setErrorMsg(RESTRICTED_EMOJI_ERROR);
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     try {
@@ -245,7 +254,10 @@ export function NoteComposerModal({ isOpen, onClose }: NoteComposerModalProps) {
               rows={3}
               value={noteText}
               onChange={(e) => {
-                const next = e.target.value.slice(0, MAX_NOTE_CHARS);
+                const { value: cleaned } = sanitizeRestrictedInput(e.target.value, (msg) =>
+                  setErrorMsg(msg)
+                );
+                const next = cleaned.slice(0, MAX_NOTE_CHARS);
                 setNoteText(next);
                 setCursorPos(e.target.selectionStart ?? next.length);
               }}

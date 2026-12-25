@@ -38,6 +38,11 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { useMusicPlayer } from '../../contexts/MusicPlayerContext';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { loadCustomAvatarConfig, saveCustomAvatarConfig } from '../../services/avatarStickerService';
@@ -299,6 +304,10 @@ export function Profile({
     e.preventDefault();
     const clean = newCollectionName.trim();
     if (!clean) return;
+    if (containsRestrictedEmoji(clean)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     const created = await createSparkCollection(clean);
     setNewCollectionName('');
     setShowNewCollectionForm(false);
@@ -1073,7 +1082,7 @@ export function Profile({
                   <input
                     type="text"
                     value={newCollectionName}
-                    onChange={(e) => setNewCollectionName(e.target.value.slice(0, 32))}
+                    onChange={(e) => setNewCollectionName(sanitizeRestrictedInput(e.target.value.slice(0, 32)).value)}
                     placeholder="Collection name (e.g. Weekend Vibes, Quotes)..."
                     autoFocus
                     className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#11121A] border border-white/15 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"

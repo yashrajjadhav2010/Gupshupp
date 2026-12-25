@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
 import { EyeOff, Send, X } from 'lucide-react';
 import { AMA_PROMPT_PRESETS, DEFAULT_AMA_PROMPT } from '../../lib/ama';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 
 interface CreateAmaBoxModalProps {
   isOpen: boolean;
@@ -16,6 +21,10 @@ export function CreateAmaBoxModal({ isOpen, onClose, onCreate }: CreateAmaBoxMod
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (containsRestrictedEmoji(prompt)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     const clean = prompt.trim().slice(0, 90) || DEFAULT_AMA_PROMPT;
     if (submitting) return;
     setSubmitting(true);
@@ -59,7 +68,7 @@ export function CreateAmaBoxModal({ isOpen, onClose, onCreate }: CreateAmaBoxMod
             <input
               type="text"
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value.slice(0, 90))}
+              onChange={(e) => setPrompt(sanitizeRestrictedInput(e.target.value).value.slice(0, 90))}
               placeholder={DEFAULT_AMA_PROMPT}
               autoFocus
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c0e14] border border-white/15 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-fuchsia-500"

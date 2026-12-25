@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { QUICK_REACTION_EMOJIS } from '../../lib/constants';
 import { isAlertPollReactionKey } from '../../lib/officialAlerts';
+import { containsRestrictedEmoji, notifyRestrictedEmoji } from '../../lib/restrictedEmoji';
 import { useApp } from '../../contexts/AppContext';
 import {
   AVATAR_REACTION_MOODS,
@@ -93,11 +94,17 @@ export function ReactionWheelOverlay({
   const [customTagInput, setCustomTagInput] = useState('');
   const [pinNewToQuickBar, setPinNewToQuickBar] = useState(true);
   const [quickItems, setQuickItems] = useState<string[]>(() =>
-    loadCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS)
+    loadCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS).filter(
+      (item) => !containsRestrictedEmoji(item)
+    )
   );
 
   useEffect(() => {
-    setQuickItems(loadCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS));
+    setQuickItems(
+      loadCustomQuickReactions(currentUserId, QUICK_REACTION_EMOJIS).filter(
+        (item) => !containsRestrictedEmoji(item)
+      )
+    );
     setCustomTagInput('');
     setShowFullPicker(false);
   }, [currentUserId, message?.id]);
@@ -117,8 +124,9 @@ export function ReactionWheelOverlay({
       : loadCustomAvatarConfig(currentUserId);
 
   const addQuickBarItem = (key: string) => {
+    if (containsRestrictedEmoji(key)) return;
     setQuickItems((prev) => {
-      const next = [key, ...prev.filter((item) => item !== key)].slice(0, 8);
+      const next = [key, ...prev.filter((item) => item !== key && !containsRestrictedEmoji(item))].slice(0, 8);
       saveCustomQuickReactions(currentUserId, next);
       return next;
     });
@@ -131,6 +139,10 @@ export function ReactionWheelOverlay({
 
   const handleCustomTagSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (containsRestrictedEmoji(customTagInput)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     const clean = customTagInput.trim().toUpperCase().slice(0, 8);
     if (!clean) return;
     const key = `tag:${clean}`;
@@ -326,6 +338,10 @@ export function ReactionWheelOverlay({
               <AnimatedEmojiPicker
                 compact
                 onSelect={(emoji) => {
+                  if (containsRestrictedEmoji(emoji)) {
+                    notifyRestrictedEmoji();
+                    return;
+                  }
                   if (pinNewToQuickBar) addQuickBarItem(emoji);
                   onReact(emoji);
                   onClose();

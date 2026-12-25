@@ -33,6 +33,11 @@ import {
   isMessageDisappeared,
 } from '../../lib/disappearingMessages';
 import { getGroupAvatarFallback, getUserAvatarFallback } from '../../services/avatarService';
+import {
+  containsRestrictedEmoji,
+  notifyRestrictedEmoji,
+  sanitizeRestrictedInput,
+} from '../../lib/restrictedEmoji';
 import { splitTextWithUrls } from '../../services/linkPreviewService';
 import { formatStreakPromptText, getChatStreakStatus } from '../../services/streakService';
 import { Chat } from '../../types';
@@ -186,6 +191,10 @@ export function DesktopChatDetails({
   );
 
   const handleSaveNickname = async (uid: string) => {
+    if (containsRestrictedEmoji(nicknameDraft)) {
+      notifyRestrictedEmoji();
+      return;
+    }
     const nextNicknames = { ...(chat.nicknames || {}) };
     if (nicknameDraft.trim()) {
       nextNicknames[uid] = nicknameDraft.trim();
@@ -569,7 +578,7 @@ export function DesktopChatDetails({
                       <input
                         type="text"
                         value={nicknameDraft}
-                        onChange={(e) => setNicknameDraft(e.target.value)}
+                        onChange={(e) => setNicknameDraft(sanitizeRestrictedInput(e.target.value).value)}
                         placeholder="Nickname..."
                         className="flex-1 min-w-0 px-2.5 py-2 rounded-lg bg-[#0c0e14] border border-white/10 text-base sm:text-xs text-white focus:outline-none focus:border-violet-500"
                       />
