@@ -48,7 +48,6 @@ import { HighlightsBar } from '../blinks/HighlightsBar';
 import { MusicMessageBubble } from '../chat/MusicMessageBubble';
 import { getBirthdayStatus, openBirthdayPromptModal } from '../../lib/birthdays';
 import { getActiveNote } from '../../lib/notes';
-import { openRecap2026Studio } from '../../lib/recap2026';
 import {
   getUserVerificationTier,
   GUPSHUP_BADGE_MARKER,
@@ -885,15 +884,6 @@ export function Profile({
               </div>
 
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                <button
-                  type="button"
-                  onClick={openRecap2026Studio}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 via-fuchsia-500/20 to-violet-500/20 hover:from-amber-500/30 hover:to-fuchsia-500/30 border border-amber-400/40 text-amber-100 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>2026 Recap</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => setShowAmaInbox(true)}

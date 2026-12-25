@@ -651,13 +651,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [users, setUsers] = useState<UserProfile[]>(initialPreview?.users || []);
   const [chats, setChats] = useState<Chat[]>(initialPreview?.chats || []);
-  const [activeChatId, setActiveChatId] = useState<string | null>(
+  const [activeChatId, setRawActiveChatId] = useState<string | null>(
     isPreviewMode
       ? resolvedPreviewId === PREVIEW_ME_ID
         ? 'chat_zara'
         : initialPreview!.chats.find((c) => c.participants.includes(resolvedPreviewId))?.id || null
       : null
   );
+
+  const setActiveChatId = useCallback((id: string | null) => {
+    setRawActiveChatId(id);
+    if (id) {
+      try {
+        const me = currentUserRef.current;
+        if (me) {
+          const storageKey = 'tashaan_chat_open_logs_v1';
+          const raw = localStorage.getItem(storageKey);
+          const logs: Array<{ viewerUserId: string; chatId: string; openedAt: string }> = raw ? JSON.parse(raw) : [];
+          logs.push({
+            viewerUserId: me.id,
+            chatId: id,
+            openedAt: new Date().toISOString(),
+          });
+          localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
   const [activeTab, setActiveTab] = useState<AppTab>('chats');
   const [chatFilter, setChatFilter] = useState<ChatFilterTab>('All');
 

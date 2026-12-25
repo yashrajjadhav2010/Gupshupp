@@ -28,8 +28,6 @@ import {
   EventRsvpStatus,
   JamPlaylistShareMeta,
   Message,
-  Recap2026GroupCardMeta,
-  Recap2026Payload,
   UserProfile,
   WatchPartyInviteMeta,
 } from '../../types';
@@ -53,10 +51,6 @@ import { JamInviteMessageBubble } from './JamInviteMessageBubble';
 import { JamPlaylistMessageBubble } from './JamPlaylistMessageBubble';
 import { MusicMessageBubble } from './MusicMessageBubble';
 import { PollMessageBubble } from './PollMessageBubble';
-import {
-  GroupRecap2026MessageBubble,
-  Recap2026MessageBubble,
-} from './Recap2026MessageBubble';
 import { WatchPartyInviteMessageBubble } from './WatchPartyInviteMessageBubble';
 import { GameMessageBubble } from '../games/GameMessageBubble';
 import {
@@ -673,20 +667,6 @@ export const MessageBubble = React.memo(function MessageBubble({
     message.media_meta?.cardKind === 'birthday_wish'
       ? (message.media_meta?.birthdayWish as BirthdayWishCardMeta | undefined)
       : undefined;
-  const recap2026Card =
-    !message.is_deleted &&
-    !message.is_view_once &&
-    isRevealed &&
-    message.media_meta?.cardKind === 'recap_2026'
-      ? (message.media_meta?.recap2026 as Recap2026Payload | undefined)
-      : undefined;
-  const groupRecap2026Card =
-    !message.is_deleted &&
-    !message.is_view_once &&
-    isRevealed &&
-    message.media_meta?.cardKind === 'group_recap_2026'
-      ? (message.media_meta?.groupRecap2026 as Recap2026GroupCardMeta | undefined)
-      : undefined;
   const mentionCard =
     !message.is_deleted && !message.is_view_once && isRevealed
       ? parseMentionChatCard(message.media_meta)
@@ -698,9 +678,7 @@ export const MessageBubble = React.memo(function MessageBubble({
         watchPartyInvite ||
         amaBox ||
         officialAlert ||
-        birthdayWish ||
-        recap2026Card ||
-        groupRecap2026Card
+        birthdayWish
     ) &&
     !message.reply_to_preview &&
     !isPendingScheduled;
@@ -1360,17 +1338,6 @@ export const MessageBubble = React.memo(function MessageBubble({
                 isMine={isMine}
                 onQuickThanks={() => onReply(message)}
               />
-            ) : recap2026Card ? (
-              <Recap2026MessageBubble
-                recap={recap2026Card}
-                caption={message.text}
-                chatId={message.chat_id}
-                viewerAllowCompare={Boolean(
-                  usersById[currentUserId]?.vault_settings?.recap2026?.allowStatComparison
-                )}
-              />
-            ) : groupRecap2026Card ? (
-              <GroupRecap2026MessageBubble groupRecap={groupRecap2026Card} />
             ) : mentionCard ? (
               (() => {
                 const authorId = mentionCard.authorId || message.sender_id;
