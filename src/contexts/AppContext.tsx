@@ -663,23 +663,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRawActiveChatId(id);
     if (id) {
       try {
-        const me = currentUserRef.current;
-        if (me) {
-          const storageKey = 'tashaan_chat_open_logs_v1';
-          const raw = localStorage.getItem(storageKey);
-          const logs: Array<{ viewerUserId: string; chatId: string; openedAt: string }> = raw ? JSON.parse(raw) : [];
-          logs.push({
-            viewerUserId: me.id,
-            chatId: id,
-            openedAt: new Date().toISOString(),
-          });
-          localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
-        }
+        const me = currentUserRef.current || users.find((u) => u.id === authUserId) || users[0];
+        const viewerId = me?.id || authUserId || localStorage.getItem('tashaan_active_user_id') || 'u_me';
+        const storageKey = 'tashaan_chat_open_logs_v1';
+        const raw = localStorage.getItem(storageKey);
+        const logs: Array<{ viewerUserId: string; chatId: string; openedAt: string }> = raw ? JSON.parse(raw) : [];
+        logs.push({
+          viewerUserId: viewerId,
+          chatId: id,
+          openedAt: new Date().toISOString(),
+        });
+        localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
       } catch {
         // ignore
       }
     }
-  }, []);
+  }, [authUserId, users]);
   const [activeTab, setActiveTab] = useState<AppTab>('chats');
   const [chatFilter, setChatFilter] = useState<ChatFilterTab>('All');
 

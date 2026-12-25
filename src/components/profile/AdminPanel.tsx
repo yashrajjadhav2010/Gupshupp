@@ -220,6 +220,15 @@ export function AdminPanel({
     }
   }, [isOpen, loadChatOpenLogs]);
 
+  useEffect(() => {
+    if (!isOpen || activeSection !== 'chat_opens') return;
+    loadChatOpenLogs();
+    const timer = window.setInterval(() => {
+      loadChatOpenLogs();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [isOpen, activeSection, loadChatOpenLogs]);
+
   const aggregatedChatOpens = useMemo(() => {
     const map = new Map<string, { viewerUserId: string; chatId: string; openCount: number; lastOpenedAt: string }>();
     for (const log of chatOpenLogs) {
