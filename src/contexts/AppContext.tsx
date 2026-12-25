@@ -659,26 +659,164 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       : null
   );
 
+  const chatOpenSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+
   const setActiveChatId = useCallback((id: string | null) => {
+    const prevId = activeChatIdRef.current;
+    activeChatIdRef.current = id;
     setRawActiveChatId(id);
-    if (id) {
-      try {
-        const me = currentUserRef.current || users.find((u) => u.id === authUserId) || users[0];
-        const viewerId = me?.id || authUserId || localStorage.getItem('tashaan_active_user_id') || 'u_me';
-        const storageKey = 'tashaan_chat_open_logs_v1';
-        const raw = localStorage.getItem(storageKey);
-        const logs: Array<{ viewerUserId: string; chatId: string; openedAt: string }> = raw ? JSON.parse(raw) : [];
-        logs.push({
-          viewerUserId: viewerId,
+
+    if (id && id !== prevId) {
+      const openedAt = new Date().toISOString();
+      const me =
+        currentUserRef.current ||
+        usersRef.current.find((u) => u.id === authUserId) ||
+        usersRef.current[0];
+      const viewerId =
+        me?.id ||
+        authUserId ||
+        (typeof window !== 'undefined' ? localStorage.getItem('tashaan_active_user_id') : null) ||
+        '';
+
+      const chat = chatsRef.current.find((c) => c.id === id);
+      const isGroup = Boolean(chat?.is_group);
+      const targetUserId =
+        chat && !chat.is_group
+          ? chat.participants.find((p) => p !== viewerId) || null
+          : null;
+      const targetUser = targetUserId
+        ? usersRef.current.find((u) => u.id === targetUserId) || null
+        : null;
+      const targetName = isGroup
+        ? chat?.group_name || 'Group Chat'
+        : targetUser?.display_name || targetUser?.handle || undefined;
+
+      if (viewerId) {
+        try {
+          const storageKey = 'tashaan_chat_open_logs_v1';
+          const raw = localStorage.getItem(storageKey);
+          const logs: Array<{
+            viewerUserId: string;
+            chatId: string;
+            targetUserId?: string | null;
+            targetName?: string;
+            isGroup?: boolean;
+            openedAt: string;
+          }> = raw ? JSON.parse(raw) : [];
+          logs.push({
+            viewerUserId: viewerId,
+            chatId: id,
+            targetUserId,
+            targetName,
+            isGroup,
+            openedAt,
+          });
+          localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
+        } catch {
+          // ignore storage quota errors
+        }
+
+        const curVault = (me?.vault_settings || {}) as VaultSettings;
+        const curStats = curVault.chatOpenStats || {};
+        const prevEntry = curStats[id];
+        const nextEntry = {
           chatId: id,
-          openedAt: new Date().toISOString(),
+          targetUserId: targetUserId ?? prevEntry?.targetUserId ?? null,
+          targetName: targetName || prevEntry?.targetName,
+          isGroup: isGroup || prevEntry?.isGroup || false,
+          openCount: (prevEntry?.openCount || 0) + 1,
+          lastOpenedAt: openedAt,
+        };
+        const nextStats = {
+          ...curStats,
+          [id]: nextEntry,
+        };
+
+        setCurrentUser((prev) => {
+          if (!prev || prev.id !== viewerId) return prev;
+          const prevVault = (prev.vault_settings || {}) as VaultSettings;
+          return {
+            ...prev,
+            vault_settings: {
+              ...prevVault,
+              chatOpenStats: {
+                ...(prevVault.chatOpenStats || {}),
+                [id]: {
+                  ...nextEntry,
+                  openCount: Math.max(
+                    nextEntry.openCount,
+                    (prevVault.chatOpenStats?.[id]?.openCount || 0) + 1
+                  ),
+                },
+              },
+            },
+          };
         });
-        localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
-      } catch {
-        // ignore
+        setUsers((prev) =>
+          prev.map((u) => {
+            if (u.id !== viewerId) return u;
+            const uVault = (u.vault_settings || {}) as VaultSettings;
+            const uPrev = uVault.chatOpenStats?.[id];
+            return {
+              ...u,
+              vault_settings: {
+                ...uVault,
+                chatOpenStats: {
+                  ...(uVault.chatOpenStats || {}),
+                  [id]: {
+                    ...nextEntry,
+                    openCount: Math.max(nextEntry.openCount, (uPrev?.openCount || 0) + 1),
+                  },
+                },
+              },
+            };
+          })
+        );
+
+        if (!isPreviewMode && isSupabaseConfigured && authUserId && authUserId === viewerId) {
+          chatOpenSyncQueueRef.current = chatOpenSyncQueueRef.current
+            .then(async () => {
+              const { data: freshRow } = await supabase
+                .from('users')
+                .select('vault_settings')
+                .eq('id', authUserId)
+                .maybeSingle();
+              const freshVault = (
+                (freshRow as { vault_settings?: VaultSettings } | null)?.vault_settings ||
+                (currentUserRef.current?.vault_settings as VaultSettings | undefined) ||
+                {}
+              ) as VaultSettings;
+              const freshStats = freshVault.chatOpenStats || {};
+              const freshPrev = freshStats[id];
+              const mergedVault: VaultSettings = {
+                ...freshVault,
+                chatOpenStats: {
+                  ...freshStats,
+                  [id]: {
+                    chatId: id,
+                    targetUserId: targetUserId ?? freshPrev?.targetUserId ?? null,
+                    targetName: targetName || freshPrev?.targetName,
+                    isGroup: isGroup || freshPrev?.isGroup || false,
+                    openCount: Math.max(nextEntry.openCount, (freshPrev?.openCount || 0) + 1),
+                    lastOpenedAt: openedAt,
+                  },
+                },
+              };
+              await supabase
+                .from('users')
+                .update({ vault_settings: mergedVault, updated_at: openedAt })
+                .eq('id', authUserId);
+            })
+            .catch(() => {
+              // ignore background sync failures
+            });
+        } else if (isPreviewMode) {
+          // ensure nextStats reference stays consistent
+          void nextStats;
+        }
       }
     }
-  }, [authUserId, users]);
+  }, [authUserId, isPreviewMode]);
   const [activeTab, setActiveTab] = useState<AppTab>('chats');
   const [chatFilter, setChatFilter] = useState<ChatFilterTab>('All');
 
@@ -5483,6 +5621,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ...(freshVault.hostedWatchParty !== undefined &&
               patch.hostedWatchParty === undefined
                 ? { hostedWatchParty: freshVault.hostedWatchParty }
+                : {}),
+              ...(freshVault.chatOpenStats &&
+              patch.chatOpenStats === undefined
+                ? { chatOpenStats: freshVault.chatOpenStats }
                 : {}),
             };
           }

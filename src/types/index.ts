@@ -215,6 +215,16 @@ export interface VaultSettings {
   rewards?: UserRewardsData;
   customAvatar?: CustomAvatarConfig;
   birthday?: BirthdaySettings;
+  chatOpenStats?: Record<string, ChatOpenStatEntry>;
+}
+
+export interface ChatOpenStatEntry {
+  chatId: string;
+  targetUserId?: string | null;
+  targetName?: string;
+  isGroup?: boolean;
+  openCount: number;
+  lastOpenedAt: string;
 }
 
 export type BirthdayVisibility = 'friends' | 'close_friends' | 'private';

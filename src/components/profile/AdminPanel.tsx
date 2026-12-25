@@ -201,8 +201,18 @@ export function AdminPanel({
   const [reports, setReports] = useState<ModerationReportRecord[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [reportFilter, setReportFilter] = useState<'all' | ReportStatus>('open');
-  const [chatOpenLogs, setChatOpenLogs] = useState<Array<{ viewerUserId: string; chatId: string; openedAt: string }>>([]);
+  const [chatOpenLogs, setChatOpenLogs] = useState<
+    Array<{
+      viewerUserId: string;
+      chatId: string;
+      targetUserId?: string | null;
+      targetName?: string;
+      isGroup?: boolean;
+      openedAt: string;
+    }>
+  >([]);
   const [chatOpenQuery, setChatOpenQuery] = useState('');
+  const [chatOpenUserFilter, setChatOpenUserFilter] = useState<string>('all');
 
   const loadChatOpenLogs = useCallback(() => {
     try {
@@ -221,38 +231,19 @@ export function AdminPanel({
   }, [isOpen, loadChatOpenLogs]);
 
   useEffect(() => {
-    if (!isOpen || activeSection !== 'chat_opens') return;
+    if (!isOpen || !verifiedAccess || (activeSection !== 'chat_opens' && !selectedUserId)) return;
     loadChatOpenLogs();
-    const timer = window.setInterval(() => {
+    const localTimer = window.setInterval(() => {
       loadChatOpenLogs();
     }, 1500);
-    return () => window.clearInterval(timer);
-  }, [isOpen, activeSection, loadChatOpenLogs]);
-
-  const aggregatedChatOpens = useMemo(() => {
-    const map = new Map<string, { viewerUserId: string; chatId: string; openCount: number; lastOpenedAt: string }>();
-    for (const log of chatOpenLogs) {
-      if (!log.viewerUserId || !log.chatId) continue;
-      const key = `${log.viewerUserId}:${log.chatId}`;
-      const existing = map.get(key);
-      if (existing) {
-        existing.openCount += 1;
-        if (new Date(log.openedAt).getTime() > new Date(existing.lastOpenedAt).getTime()) {
-          existing.lastOpenedAt = log.openedAt;
-        }
-      } else {
-        map.set(key, {
-          viewerUserId: log.viewerUserId,
-          chatId: log.chatId,
-          openCount: 1,
-          lastOpenedAt: log.openedAt || new Date().toISOString(),
-        });
-      }
-    }
-    return Array.from(map.values()).sort(
-      (a, b) => b.openCount - a.openCount || new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime()
-    );
-  }, [chatOpenLogs]);
+    const remoteTimer = window.setInterval(() => {
+      void refreshWorkspaceData();
+    }, 8000);
+    return () => {
+      window.clearInterval(localTimer);
+      window.clearInterval(remoteTimer);
+    };
+  }, [isOpen, verifiedAccess, activeSection, selectedUserId, loadChatOpenLogs, refreshWorkspaceData]);
 
   const usersById = useMemo(() => {
     const map = new Map<string, UserProfile>();
@@ -262,23 +253,165 @@ export function AdminPanel({
     return map;
   }, [users]);
 
+  const aggregatedChatOpens = useMemo(() => {
+    type AggregatedOpenItem = {
+      viewerUserId: string;
+      chatId: string;
+      targetUserId: string | null;
+      targetName?: string;
+      isGroup: boolean;
+      openCount: number;
+      lastOpenedAt: string;
+    };
+
+    const localMap = new Map<string, AggregatedOpenItem>();
+    for (const log of chatOpenLogs) {
+      if (!log.viewerUserId || !log.chatId) continue;
+      const key = `${log.viewerUserId}:${log.chatId}`;
+      const existing = localMap.get(key);
+      if (existing) {
+        existing.openCount += 1;
+        if (log.targetUserId && !existing.targetUserId) existing.targetUserId = log.targetUserId;
+        if (log.targetName && !existing.targetName) existing.targetName = log.targetName;
+        if (log.isGroup) existing.isGroup = true;
+        if (new Date(log.openedAt).getTime() > new Date(existing.lastOpenedAt).getTime()) {
+          existing.lastOpenedAt = log.openedAt;
+        }
+      } else {
+        localMap.set(key, {
+          viewerUserId: log.viewerUserId,
+          chatId: log.chatId,
+          targetUserId: log.targetUserId ?? null,
+          targetName: log.targetName,
+          isGroup: Boolean(log.isGroup),
+          openCount: 1,
+          lastOpenedAt: log.openedAt || new Date().toISOString(),
+        });
+      }
+    }
+
+    const mergedMap = new Map<string, AggregatedOpenItem>(localMap);
+
+    for (const u of users) {
+      const stats = u.vault_settings?.chatOpenStats;
+      if (!stats || typeof stats !== 'object') continue;
+      for (const entry of Object.values(stats)) {
+        if (!entry || !entry.chatId) continue;
+        const key = `${u.id}:${entry.chatId}`;
+        const existing = mergedMap.get(key);
+        const entryTime = new Date(entry.lastOpenedAt || 0).getTime();
+        const existingTime = existing ? new Date(existing.lastOpenedAt || 0).getTime() : 0;
+        if (existing) {
+          existing.openCount = Math.max(existing.openCount, entry.openCount || 1);
+          if (entry.targetUserId && !existing.targetUserId) existing.targetUserId = entry.targetUserId;
+          if (entry.targetName && !existing.targetName) existing.targetName = entry.targetName;
+          if (entry.isGroup) existing.isGroup = true;
+          if (entryTime > existingTime) {
+            existing.lastOpenedAt = entry.lastOpenedAt;
+          }
+        } else {
+          mergedMap.set(key, {
+            viewerUserId: u.id,
+            chatId: entry.chatId,
+            targetUserId: entry.targetUserId ?? null,
+            targetName: entry.targetName,
+            isGroup: Boolean(entry.isGroup),
+            openCount: Math.max(1, entry.openCount || 1),
+            lastOpenedAt: entry.lastOpenedAt || new Date().toISOString(),
+          });
+        }
+      }
+    }
+
+    // Enrich missing target info from known chats
+    for (const item of mergedMap.values()) {
+      const chat = chats.find((c) => c.id === item.chatId);
+      if (chat) {
+        if (chat.is_group) {
+          item.isGroup = true;
+          item.targetName = item.targetName || chat.group_name || 'Group Chat';
+        } else if (!item.targetUserId) {
+          const otherId = chat.participants.find((p) => p !== item.viewerUserId) || null;
+          if (otherId) item.targetUserId = otherId;
+        }
+      }
+      if (!item.isGroup && item.targetUserId && !item.targetName) {
+        const tUser = usersById.get(item.targetUserId);
+        if (tUser) item.targetName = tUser.display_name || tUser.handle;
+      }
+    }
+
+    return Array.from(mergedMap.values()).sort(
+      (a, b) =>
+        new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime() ||
+        b.openCount - a.openCount
+    );
+  }, [chatOpenLogs, chats, users, usersById]);
+
   const filteredChatOpens = useMemo(() => {
     const q = chatOpenQuery.trim().toLowerCase();
-    if (!q) return aggregatedChatOpens;
     return aggregatedChatOpens.filter((item) => {
+      if (chatOpenUserFilter !== 'all' && item.viewerUserId !== chatOpenUserFilter) {
+        return false;
+      }
+      if (!q) return true;
       const viewer = usersById.get(item.viewerUserId);
       const viewerName = (viewer?.display_name || viewer?.handle || item.viewerUserId).toLowerCase();
-      const chat = chats.find((c) => c.id === item.chatId);
-      const targetUserId = chat && !chat.is_group ? chat.participants.find((p) => p !== item.viewerUserId) : null;
-      const targetUser = targetUserId ? usersById.get(targetUserId) : null;
-      const targetName = chat?.is_group
-        ? (chat.group_name || 'group').toLowerCase()
-        : targetUser
-        ? (targetUser.display_name || targetUser.handle || '').toLowerCase()
-        : item.chatId.toLowerCase();
+      const targetUser = item.targetUserId ? usersById.get(item.targetUserId) : null;
+      const targetName = (
+        item.targetName ||
+        (targetUser ? `${targetUser.display_name} ${targetUser.handle}` : '') ||
+        item.chatId
+      ).toLowerCase();
       return viewerName.includes(q) || targetName.includes(q);
     });
-  }, [aggregatedChatOpens, chatOpenQuery, chats, usersById]);
+  }, [aggregatedChatOpens, chatOpenQuery, chatOpenUserFilter, usersById]);
+
+  const groupedChatOpensByUser = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        viewerUserId: string;
+        viewer: UserProfile | undefined;
+        totalOpens: number;
+        lastOpenedAt: string;
+        items: typeof filteredChatOpens;
+      }
+    >();
+
+    for (const item of filteredChatOpens) {
+      const existing = groups.get(item.viewerUserId);
+      if (existing) {
+        existing.totalOpens += item.openCount;
+        if (new Date(item.lastOpenedAt).getTime() > new Date(existing.lastOpenedAt).getTime()) {
+          existing.lastOpenedAt = item.lastOpenedAt;
+        }
+        existing.items.push(item);
+      } else {
+        groups.set(item.viewerUserId, {
+          viewerUserId: item.viewerUserId,
+          viewer: usersById.get(item.viewerUserId),
+          totalOpens: item.openCount,
+          lastOpenedAt: item.lastOpenedAt,
+          items: [item],
+        });
+      }
+    }
+
+    const list = Array.from(groups.values());
+    for (const g of list) {
+      g.items.sort(
+        (a, b) =>
+          b.openCount - a.openCount ||
+          new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime()
+      );
+    }
+    return list.sort(
+      (a, b) =>
+        new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime() ||
+        b.totalOpens - a.totalOpens
+    );
+  }, [filteredChatOpens, usersById]);
 
   const clearChatOpenLogs = () => {
     try {
@@ -2326,101 +2459,155 @@ export function AdminPanel({
             {activeSection === 'chat_opens' && (
               <section className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="relative flex-1 min-w-[240px] max-w-md">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={chatOpenQuery}
-                      onChange={(e) => setChatOpenQuery(e.target.value)}
-                      placeholder="Search by user or chat..."
-                      className="w-full min-h-[38px] pl-10 pr-3.5 rounded-xl bg-[#0b0e17] border border-white/[0.08] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
-                    />
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                    <div className="relative flex-1 min-w-[200px] max-w-sm">
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+                      <input
+                        type="text"
+                        value={chatOpenQuery}
+                        onChange={(e) => setChatOpenQuery(e.target.value)}
+                        placeholder="Search by user or opened chat..."
+                        className="w-full min-h-[38px] pl-10 pr-3.5 rounded-xl bg-[#0b0e17] border border-white/[0.08] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <select
+                      value={chatOpenUserFilter}
+                      onChange={(e) => setChatOpenUserFilter(e.target.value)}
+                      aria-label="Filter by user account"
+                      className="min-h-[38px] px-3 rounded-xl bg-[#0b0e17] border border-white/[0.08] text-xs font-semibold text-zinc-200 focus:outline-none focus:border-blue-500"
+                    >
+                      <option value="all">All Accounts ({users.length})</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.display_name} (@{u.handle})
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={loadChatOpenLogs}
+                      onClick={() => {
+                        loadChatOpenLogs();
+                        void refreshWorkspaceData();
+                      }}
                       className="min-h-[38px] px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 transition-colors"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Refresh</span>
+                      <span>Sync</span>
                     </button>
                     <button
                       type="button"
                       onClick={clearChatOpenLogs}
                       className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs font-semibold text-rose-300 flex items-center gap-1.5 transition-colors"
                     >
-                      <span>Clear Logs</span>
+                      <span>Clear Local Cache</span>
                     </button>
                   </div>
                 </div>
 
-                {filteredChatOpens.length === 0 ? (
+                {groupedChatOpensByUser.length === 0 ? (
                   <div className="rounded-2xl bg-[#0b0e17] border border-white/[0.08] p-12 text-center space-y-2">
                     <MessageCircle className="w-8 h-8 text-zinc-500 mx-auto" />
                     <div className="text-sm font-bold text-white">No chat open logs yet</div>
                     <p className="text-xs text-zinc-400 max-w-sm mx-auto">
-                      Whenever users open DMs or group chats across Tashaan, the activity (who opened whose chat and how many times) will appear here in real-time.
+                      Each user’s chat opens are grouped neatly under their account here and inside their Account Inspector log.
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
-                    {filteredChatOpens.map((item) => {
-                      const viewer = usersById.get(item.viewerUserId);
-                      const chat = chats.find((c) => c.id === item.chatId);
-                      const targetUserId = chat && !chat.is_group ? chat.participants.find((p) => p !== item.viewerUserId) : null;
-                      const targetUser = targetUserId ? usersById.get(targetUserId) : null;
-
-                      const chatTitle = chat?.is_group
-                        ? chat.group_name || 'Group Chat'
-                        : targetUser
-                        ? `${targetUser.display_name}’s Chat`
-                        : 'Direct Chat';
-
-                      const viewerAvatar = viewer?.avatar_url || getUserAvatarFallback(viewer?.handle || 'user');
-                      const targetAvatar = targetUser?.avatar_url || getUserAvatarFallback(targetUser?.handle || 'chat');
-
+                  <div className="space-y-4">
+                    {groupedChatOpensByUser.map((group) => {
+                      const viewerAvatar =
+                        group.viewer?.avatar_url ||
+                        getUserAvatarFallback(group.viewer?.handle || group.viewerUserId);
                       return (
                         <div
-                          key={`${item.viewerUserId}:${item.chatId}`}
-                          className="rounded-2xl bg-[#0b0e17] border border-white/[0.08] p-4 flex flex-wrap items-center justify-between gap-4"
+                          key={group.viewerUserId}
+                          className="rounded-2xl bg-[#0b0e17] border border-white/[0.08] overflow-hidden"
                         >
-                          <div className="flex items-center gap-3.5 min-w-0">
-                            <div className="relative shrink-0">
+                          <div className="px-4 py-3.5 bg-[#0e121e] border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
                               <img
                                 src={viewerAvatar}
-                                alt={viewer?.display_name || 'User'}
-                                className="w-10 h-10 rounded-full object-cover border border-white/15"
+                                alt={group.viewer?.display_name || 'User'}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
                               />
-                            </div>
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
-                                <span className="text-blue-300">{viewer?.display_name || item.viewerUserId}</span>
-                                <span className="text-zinc-400 font-normal">opened</span>
-                                <span className="text-emerald-300">{chatTitle}</span>
+                              <div className="min-w-0">
+                                <div className="text-sm font-bold text-white truncate flex items-center gap-1.5">
+                                  <span>{group.viewer?.display_name || group.viewerUserId}</span>
+                                  <span className="text-xs font-normal text-zinc-400">
+                                    @{group.viewer?.handle || 'unknown'}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono-num text-zinc-400">
+                                  Opened {group.items.length} chat{group.items.length === 1 ? '' : 's'} ·{' '}
+                                  <span className="text-blue-300 font-semibold">{group.totalOpens} total opens</span> ·{' '}
+                                  Last {formatRelativeTime(group.lastOpenedAt)}
+                                </div>
                               </div>
-                              <div className="text-[11px] text-zinc-400 flex items-center gap-2">
-                                <span>Handle: @{viewer?.handle || 'unknown'}</span>
-                                <span>·</span>
-                                <span>Last opened {formatRelativeTime(item.lastOpenedAt)}</span>
-                              </div>
                             </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedUserId(group.viewerUserId)}
+                              className="min-h-[34px] px-3 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-xs font-semibold text-blue-200 flex items-center gap-1.5 shrink-0 transition-colors"
+                            >
+                              <span>Open Account Log</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
-                            <div className="px-3 py-1.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-center">
-                              <div className="text-[10px] font-bold uppercase tracking-wider text-blue-300">Opens</div>
-                              <div className="text-sm font-extrabold text-white font-mono-num">{item.openCount}x</div>
-                            </div>
-                            {targetUser && (
-                              <img
-                                src={targetAvatar}
-                                alt={targetUser.display_name}
-                                className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
-                                title={`Target: ${targetUser.display_name}`}
-                              />
-                            )}
+                          <div className="divide-y divide-white/[0.06]">
+                            {group.items.map((item) => {
+                              const targetUser = item.targetUserId
+                                ? usersById.get(item.targetUserId)
+                                : null;
+                              const chat = chats.find((c) => c.id === item.chatId);
+                              const chatTitle = item.isGroup || chat?.is_group
+                                ? item.targetName || chat?.group_name || 'Group Chat'
+                                : targetUser
+                                ? targetUser.display_name
+                                : item.targetName || 'Direct Chat';
+                              const targetAvatar =
+                                targetUser?.avatar_url ||
+                                getUserAvatarFallback(targetUser?.handle || chatTitle);
+
+                              return (
+                                <div
+                                  key={`${item.viewerUserId}:${item.chatId}`}
+                                  className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-white/[0.02]"
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <img
+                                      src={targetAvatar}
+                                      alt={chatTitle}
+                                      referrerPolicy="no-referrer"
+                                      className="w-8 h-8 rounded-full object-cover border border-white/10 shrink-0"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-semibold text-zinc-100 truncate">
+                                        {chatTitle}
+                                        {targetUser && (
+                                          <span className="text-zinc-400 font-normal ml-1.5">
+                                            @{targetUser.handle}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] font-mono-num text-zinc-500">
+                                        Last opened {formatRelativeTime(item.lastOpenedAt)} ·{' '}
+                                        {formatExactDateTime(item.lastOpenedAt)}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="px-3 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-xs font-extrabold text-blue-200 font-mono-num shrink-0">
+                                    {item.openCount}x
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -2661,6 +2848,150 @@ export function AdminPanel({
                     </div>
                   </div>
                 </div>
+
+                {/* Account Chat Open Log */}
+                {(() => {
+                  const openedByUser = aggregatedChatOpens
+                    .filter((item) => item.viewerUserId === selectedUser.id)
+                    .sort(
+                      (a, b) =>
+                        b.openCount - a.openCount ||
+                        new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime()
+                    );
+                  const openedByOthers = aggregatedChatOpens
+                    .filter(
+                      (item) =>
+                        item.viewerUserId !== selectedUser.id &&
+                        item.targetUserId === selectedUser.id
+                    )
+                    .sort(
+                      (a, b) =>
+                        b.openCount - a.openCount ||
+                        new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime()
+                    );
+                  const totalOpensByUser = openedByUser.reduce((sum, x) => sum + x.openCount, 0);
+
+                  return (
+                    <div className="space-y-3 pt-4 border-t border-white/[0.08]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                          <MessageCircle className="w-3.5 h-3.5 text-blue-400" />
+                          <span>Chat Open Log</span>
+                        </div>
+                        <span className="text-[11px] font-mono-num text-blue-300 font-semibold">
+                          {totalOpensByUser} opens · {openedByUser.length} chats
+                        </span>
+                      </div>
+
+                      {openedByUser.length === 0 ? (
+                        <div className="rounded-xl bg-[#06070c] border border-white/[0.07] p-3.5 text-xs text-zinc-400">
+                          No chat opens recorded for @{selectedUser.handle} yet.
+                        </div>
+                      ) : (
+                        <div className="rounded-xl bg-[#06070c] border border-white/[0.08] divide-y divide-white/[0.06] max-h-64 overflow-y-auto">
+                          {openedByUser.map((item) => {
+                            const targetUser = item.targetUserId
+                              ? usersById.get(item.targetUserId)
+                              : null;
+                            const chat = chats.find((c) => c.id === item.chatId);
+                            const chatTitle = item.isGroup || chat?.is_group
+                              ? item.targetName || chat?.group_name || 'Group Chat'
+                              : targetUser
+                              ? targetUser.display_name
+                              : item.targetName || 'Direct Chat';
+                            const targetAvatar =
+                              targetUser?.avatar_url ||
+                              getUserAvatarFallback(targetUser?.handle || chatTitle);
+
+                            return (
+                              <div
+                                key={`${item.viewerUserId}:${item.chatId}`}
+                                className="px-3 py-2.5 flex items-center justify-between gap-2.5"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <img
+                                    src={targetAvatar}
+                                    alt={chatTitle}
+                                    referrerPolicy="no-referrer"
+                                    className="w-7 h-7 rounded-full object-cover border border-white/10 shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-zinc-100 truncate">
+                                      {targetUser ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setSelectedUserId(targetUser.id)}
+                                          className="hover:text-blue-300 underline-offset-2 hover:underline text-left truncate"
+                                        >
+                                          {chatTitle}
+                                        </button>
+                                      ) : (
+                                        <span>{chatTitle}</span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] font-mono-num text-zinc-500">
+                                      {targetUser ? `@${targetUser.handle} · ` : ''}
+                                      {formatRelativeTime(item.lastOpenedAt)}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-[11px] font-bold text-blue-200 font-mono-num shrink-0">
+                                  {item.openCount}x
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {openedByOthers.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                            Opened @{selectedUser.handle}’s Chat ({openedByOthers.length})
+                          </div>
+                          <div className="rounded-xl bg-[#06070c] border border-white/[0.08] divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
+                            {openedByOthers.map((item) => {
+                              const viewer = usersById.get(item.viewerUserId);
+                              const viewerAvatar =
+                                viewer?.avatar_url ||
+                                getUserAvatarFallback(viewer?.handle || item.viewerUserId);
+                              return (
+                                <div
+                                  key={`in:${item.viewerUserId}:${item.chatId}`}
+                                  className="px-3 py-2 flex items-center justify-between gap-2.5"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <img
+                                      src={viewerAvatar}
+                                      alt={viewer?.display_name || item.viewerUserId}
+                                      referrerPolicy="no-referrer"
+                                      className="w-6 h-6 rounded-full object-cover border border-white/10 shrink-0"
+                                    />
+                                    <div className="min-w-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedUserId(item.viewerUserId)}
+                                        className="text-[11px] font-semibold text-zinc-200 hover:text-blue-300 truncate block"
+                                      >
+                                        {viewer?.display_name || item.viewerUserId}
+                                      </button>
+                                      <div className="text-[10px] font-mono-num text-zinc-500">
+                                        {formatRelativeTime(item.lastOpenedAt)}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-200 font-mono-num shrink-0">
+                                    {item.openCount}x
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Bio, Interests, Links, Note, Song */}
                 {(selectedUser.bio ||
