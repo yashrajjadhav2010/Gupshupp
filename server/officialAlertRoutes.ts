@@ -91,13 +91,24 @@ const MAX_HISTORY_RECORDS = 150;
 let memoryHistory: ServerOfficialAlertRecord[] | null = null;
 let writeQueue: Promise<void> = Promise.resolve();
 
-function getOwnerAdminEmail(): string {
-  return (process.env.OWNER_ADMIN_EMAIL || 'yashrajart1999@gmail.com').trim().toLowerCase();
+const DEFAULT_OWNER_ADMIN_EMAILS = [
+  'yashrajart1999@gmail.com',
+  'joshipari186@gmail.com',
+];
+
+function getOwnerAdminEmails(): string[] {
+  const raw = (process.env.OWNER_ADMIN_EMAIL || '').trim();
+  if (!raw) return DEFAULT_OWNER_ADMIN_EMAILS;
+  const fromEnv = raw
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set([...DEFAULT_OWNER_ADMIN_EMAILS, ...fromEnv]));
 }
 
 function isOwnerAdminEmailServer(email?: string | null): boolean {
   if (!email) return false;
-  return email.trim().toLowerCase() === getOwnerAdminEmail();
+  return getOwnerAdminEmails().includes(email.trim().toLowerCase());
 }
 
 function getSupabaseConfig(): { url: string; apiKey: string; authBearer: string } | null {

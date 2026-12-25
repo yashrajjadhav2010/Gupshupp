@@ -3,6 +3,8 @@ import { listActivePublicInviteCodes } from './inviteRoutes.ts';
 import { listPublicProfileHandles } from './publicShareRoutes.ts';
 import { listPublicWatchPartySummaries } from './watchParty.ts';
 
+const CANONICAL_APP_URL = 'https://tashaan.vercel.app';
+
 function resolveBaseUrl(req: Request): string {
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (configured) return configured;
@@ -18,8 +20,10 @@ function resolveBaseUrl(req: Request): string {
       ? req.headers['x-forwarded-host'].split(',')[0].trim()
       : '') || req.get('host');
 
-  if (host) return `${proto}://${host}`;
-  return '';
+  if (host && !host.includes('localhost') && !host.includes('127.0.0.1')) {
+    return `${proto}://${host}`;
+  }
+  return CANONICAL_APP_URL;
 }
 
 function escapeXml(value: string): string {

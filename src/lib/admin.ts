@@ -1,13 +1,18 @@
 import { UserProfile } from '../types';
 
 export const OWNER_ADMIN_EMAIL = 'yashrajart1999@gmail.com';
+export const OWNER_ADMIN_EMAILS = [
+  'yashrajart1999@gmail.com',
+  'joshipari186@gmail.com',
+] as const;
 
 export function normalizeEmail(email?: string | null): string {
   return (email || '').trim().toLowerCase();
 }
 
 export function isOwnerAdminEmail(email?: string | null): boolean {
-  return normalizeEmail(email) === OWNER_ADMIN_EMAIL;
+  const normalized = normalizeEmail(email);
+  return Boolean(normalized && (OWNER_ADMIN_EMAILS as readonly string[]).includes(normalized));
 }
 
 export function canAccessAdminPanel(options: {

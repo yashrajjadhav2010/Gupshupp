@@ -660,13 +660,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const chatOpenSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const recordedSessionChatsRef = useRef<Set<string>>(new Set());
 
-  const setActiveChatId = useCallback((id: string | null) => {
-    const prevId = activeChatIdRef.current;
-    activeChatIdRef.current = id;
-    setRawActiveChatId(id);
-
-    if (id && id !== prevId) {
+  const recordChatOpenEvent = useCallback(
+    (id: string) => {
+      if (!id) return;
       const openedAt = new Date().toISOString();
       const me =
         currentUserRef.current ||
@@ -677,6 +675,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authUserId ||
         (typeof window !== 'undefined' ? localStorage.getItem('tashaan_active_user_id') : null) ||
         '';
+      if (!viewerId) return;
+
+      recordedSessionChatsRef.current.add(`${viewerId}:${id}`);
 
       const chat = chatsRef.current.find((c) => c.id === id);
       const isGroup = Boolean(chat?.is_group);
@@ -691,132 +692,173 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? chat?.group_name || 'Group Chat'
         : targetUser?.display_name || targetUser?.handle || undefined;
 
-      if (viewerId) {
-        try {
-          const storageKey = 'tashaan_chat_open_logs_v1';
-          const raw = localStorage.getItem(storageKey);
-          const logs: Array<{
-            viewerUserId: string;
-            chatId: string;
-            targetUserId?: string | null;
-            targetName?: string;
-            isGroup?: boolean;
-            openedAt: string;
-          }> = raw ? JSON.parse(raw) : [];
-          logs.push({
+      try {
+        const storageKey = 'tashaan_chat_open_logs_v1';
+        const raw = localStorage.getItem(storageKey);
+        const logs: Array<{
+          viewerUserId: string;
+          chatId: string;
+          targetUserId?: string | null;
+          targetName?: string;
+          isGroup?: boolean;
+          openedAt: string;
+        }> = raw ? JSON.parse(raw) : [];
+        logs.push({
+          viewerUserId: viewerId,
+          chatId: id,
+          targetUserId,
+          targetName,
+          isGroup,
+          openedAt,
+        });
+        localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
+      } catch {
+        // ignore storage quota errors
+      }
+
+      const curVault = (me?.vault_settings || {}) as VaultSettings;
+      const curStats = curVault.chatOpenStats || {};
+      const prevEntry = curStats[id];
+      const nextCount = (prevEntry?.openCount || 0) + 1;
+      const nextEntry = {
+        chatId: id,
+        targetUserId: targetUserId ?? prevEntry?.targetUserId ?? null,
+        targetName: targetName || prevEntry?.targetName,
+        isGroup: isGroup || prevEntry?.isGroup || false,
+        openCount: nextCount,
+        lastOpenedAt: openedAt,
+      };
+
+      setCurrentUser((prev) => {
+        if (!prev || prev.id !== viewerId) return prev;
+        const prevVault = (prev.vault_settings || {}) as VaultSettings;
+        return {
+          ...prev,
+          vault_settings: {
+            ...prevVault,
+            chatOpenStats: {
+              ...(prevVault.chatOpenStats || {}),
+              [id]: {
+                ...nextEntry,
+                openCount: Math.max(
+                  nextCount,
+                  (prevVault.chatOpenStats?.[id]?.openCount || 0) + 1
+                ),
+              },
+            },
+          },
+        };
+      });
+      setUsers((prev) =>
+        prev.map((u) => {
+          if (u.id !== viewerId) return u;
+          const uVault = (u.vault_settings || {}) as VaultSettings;
+          const uPrev = uVault.chatOpenStats?.[id];
+          return {
+            ...u,
+            vault_settings: {
+              ...uVault,
+              chatOpenStats: {
+                ...(uVault.chatOpenStats || {}),
+                [id]: {
+                  ...nextEntry,
+                  openCount: Math.max(nextCount, (uPrev?.openCount || 0) + 1),
+                },
+              },
+            },
+          };
+        })
+      );
+
+      if (typeof fetch !== 'undefined') {
+        void fetch('/api/chat-opens', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
             viewerUserId: viewerId,
             chatId: id,
             targetUserId,
             targetName,
             isGroup,
             openedAt,
-          });
-          localStorage.setItem(storageKey, JSON.stringify(logs.slice(-3000)));
-        } catch {
-          // ignore storage quota errors
-        }
-
-        const curVault = (me?.vault_settings || {}) as VaultSettings;
-        const curStats = curVault.chatOpenStats || {};
-        const prevEntry = curStats[id];
-        const nextEntry = {
-          chatId: id,
-          targetUserId: targetUserId ?? prevEntry?.targetUserId ?? null,
-          targetName: targetName || prevEntry?.targetName,
-          isGroup: isGroup || prevEntry?.isGroup || false,
-          openCount: (prevEntry?.openCount || 0) + 1,
-          lastOpenedAt: openedAt,
-        };
-        const nextStats = {
-          ...curStats,
-          [id]: nextEntry,
-        };
-
-        setCurrentUser((prev) => {
-          if (!prev || prev.id !== viewerId) return prev;
-          const prevVault = (prev.vault_settings || {}) as VaultSettings;
-          return {
-            ...prev,
-            vault_settings: {
-              ...prevVault,
-              chatOpenStats: {
-                ...(prevVault.chatOpenStats || {}),
-                [id]: {
-                  ...nextEntry,
-                  openCount: Math.max(
-                    nextEntry.openCount,
-                    (prevVault.chatOpenStats?.[id]?.openCount || 0) + 1
-                  ),
-                },
-              },
-            },
-          };
+            openCountHint: nextCount,
+          }),
+        }).catch(() => {
+          // ignore network errors
         });
-        setUsers((prev) =>
-          prev.map((u) => {
-            if (u.id !== viewerId) return u;
-            const uVault = (u.vault_settings || {}) as VaultSettings;
-            const uPrev = uVault.chatOpenStats?.[id];
-            return {
-              ...u,
-              vault_settings: {
-                ...uVault,
-                chatOpenStats: {
-                  ...(uVault.chatOpenStats || {}),
-                  [id]: {
-                    ...nextEntry,
-                    openCount: Math.max(nextEntry.openCount, (uPrev?.openCount || 0) + 1),
-                  },
+      }
+
+      if (!isPreviewMode && isSupabaseConfigured && authUserId && authUserId === viewerId) {
+        chatOpenSyncQueueRef.current = chatOpenSyncQueueRef.current
+          .then(async () => {
+            const { data: freshRow } = await supabase
+              .from('users')
+              .select('vault_settings')
+              .eq('id', authUserId)
+              .maybeSingle();
+            const freshVault = (
+              (freshRow as { vault_settings?: VaultSettings } | null)?.vault_settings ||
+              (currentUserRef.current?.vault_settings as VaultSettings | undefined) ||
+              {}
+            ) as VaultSettings;
+            const freshStats = freshVault.chatOpenStats || {};
+            const freshPrev = freshStats[id];
+            const mergedVault: VaultSettings = {
+              ...freshVault,
+              chatOpenStats: {
+                ...freshStats,
+                [id]: {
+                  chatId: id,
+                  targetUserId: targetUserId ?? freshPrev?.targetUserId ?? null,
+                  targetName: targetName || freshPrev?.targetName,
+                  isGroup: isGroup || freshPrev?.isGroup || false,
+                  openCount: Math.max(nextCount, (freshPrev?.openCount || 0) + 1),
+                  lastOpenedAt: openedAt,
                 },
               },
             };
+            await supabase
+              .from('users')
+              .update({ vault_settings: mergedVault, updated_at: openedAt })
+              .eq('id', authUserId);
           })
-        );
-
-        if (!isPreviewMode && isSupabaseConfigured && authUserId && authUserId === viewerId) {
-          chatOpenSyncQueueRef.current = chatOpenSyncQueueRef.current
-            .then(async () => {
-              const { data: freshRow } = await supabase
-                .from('users')
-                .select('vault_settings')
-                .eq('id', authUserId)
-                .maybeSingle();
-              const freshVault = (
-                (freshRow as { vault_settings?: VaultSettings } | null)?.vault_settings ||
-                (currentUserRef.current?.vault_settings as VaultSettings | undefined) ||
-                {}
-              ) as VaultSettings;
-              const freshStats = freshVault.chatOpenStats || {};
-              const freshPrev = freshStats[id];
-              const mergedVault: VaultSettings = {
-                ...freshVault,
-                chatOpenStats: {
-                  ...freshStats,
-                  [id]: {
-                    chatId: id,
-                    targetUserId: targetUserId ?? freshPrev?.targetUserId ?? null,
-                    targetName: targetName || freshPrev?.targetName,
-                    isGroup: isGroup || freshPrev?.isGroup || false,
-                    openCount: Math.max(nextEntry.openCount, (freshPrev?.openCount || 0) + 1),
-                    lastOpenedAt: openedAt,
-                  },
-                },
-              };
-              await supabase
-                .from('users')
-                .update({ vault_settings: mergedVault, updated_at: openedAt })
-                .eq('id', authUserId);
-            })
-            .catch(() => {
-              // ignore background sync failures
-            });
-        } else if (isPreviewMode) {
-          // ensure nextStats reference stays consistent
-          void nextStats;
-        }
+          .catch(() => {
+            // ignore background sync failures
+          });
       }
+    },
+    [authUserId, isPreviewMode]
+  );
+
+  const setActiveChatId = useCallback(
+    (id: string | null) => {
+      const prevId = activeChatIdRef.current;
+      activeChatIdRef.current = id;
+      setRawActiveChatId(id);
+
+      const me =
+        currentUserRef.current ||
+        usersRef.current.find((u) => u.id === authUserId) ||
+        usersRef.current[0];
+      const viewerId = me?.id || authUserId || '';
+      if (
+        id &&
+        (id !== prevId || (viewerId && !recordedSessionChatsRef.current.has(`${viewerId}:${id}`)))
+      ) {
+        recordChatOpenEvent(id);
+      }
+    },
+    [authUserId, recordChatOpenEvent]
+  );
+
+  useEffect(() => {
+    const uid = currentUser?.id || authUserId;
+    if (!uid || !activeChatId) return;
+    if (!recordedSessionChatsRef.current.has(`${uid}:${activeChatId}`)) {
+      recordChatOpenEvent(activeChatId);
     }
-  }, [authUserId, isPreviewMode]);
+  }, [activeChatId, authUserId, currentUser?.id, recordChatOpenEvent]);
   const [activeTab, setActiveTab] = useState<AppTab>('chats');
   const [chatFilter, setChatFilter] = useState<ChatFilterTab>('All');
 
@@ -3117,6 +3159,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sendMessage = useCallback(
     async (input: SendMessageInput): Promise<Message | null> => {
       if (!authUserId) return null;
+      if (input.chatId && !recordedSessionChatsRef.current.has(`${authUserId}:${input.chatId}`)) {
+        recordChatOpenEvent(input.chatId);
+      }
       const chat =
         chats.find((c) => c.id === input.chatId) ||
         chatsRef.current.find((c) => c.id === input.chatId);

@@ -211,6 +211,17 @@ export function AdminPanel({
       openedAt: string;
     }>
   >([]);
+  const [serverChatOpens, setServerChatOpens] = useState<
+    Array<{
+      viewerUserId: string;
+      chatId: string;
+      targetUserId?: string | null;
+      targetName?: string;
+      isGroup?: boolean;
+      openCount: number;
+      lastOpenedAt: string;
+    }>
+  >([]);
   const [chatOpenQuery, setChatOpenQuery] = useState('');
   const [chatOpenUserFilter, setChatOpenUserFilter] = useState<string>('all');
 
@@ -221,6 +232,30 @@ export function AdminPanel({
       setChatOpenLogs(Array.isArray(parsed) ? parsed : []);
     } catch {
       setChatOpenLogs([]);
+    }
+
+    if (typeof fetch !== 'undefined') {
+      void fetch('/api/chat-opens', { cache: 'no-store' })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const json = (await res.json()) as {
+            records?: Array<{
+              viewerUserId: string;
+              chatId: string;
+              targetUserId?: string | null;
+              targetName?: string;
+              isGroup?: boolean;
+              openCount: number;
+              lastOpenedAt: string;
+            }>;
+          };
+          if (Array.isArray(json.records)) {
+            setServerChatOpens(json.records);
+          }
+        })
+        .catch(() => {
+          // ignore fetch errors when offline
+        });
     }
   }, []);
 
@@ -235,10 +270,10 @@ export function AdminPanel({
     loadChatOpenLogs();
     const localTimer = window.setInterval(() => {
       loadChatOpenLogs();
-    }, 1500);
+    }, 3000);
     const remoteTimer = window.setInterval(() => {
       void refreshWorkspaceData();
-    }, 8000);
+    }, 10000);
     return () => {
       window.clearInterval(localTimer);
       window.clearInterval(remoteTimer);
@@ -292,34 +327,52 @@ export function AdminPanel({
 
     const mergedMap = new Map<string, AggregatedOpenItem>(localMap);
 
+    const mergeRecord = (
+      viewerId: string,
+      entry: {
+        chatId: string;
+        targetUserId?: string | null;
+        targetName?: string;
+        isGroup?: boolean;
+        openCount?: number;
+        lastOpenedAt?: string;
+      }
+    ) => {
+      if (!viewerId || !entry.chatId) return;
+      const key = `${viewerId}:${entry.chatId}`;
+      const existing = mergedMap.get(key);
+      const entryTime = new Date(entry.lastOpenedAt || 0).getTime();
+      const existingTime = existing ? new Date(existing.lastOpenedAt || 0).getTime() : 0;
+      if (existing) {
+        existing.openCount = Math.max(existing.openCount, entry.openCount || 1);
+        if (entry.targetUserId && !existing.targetUserId) existing.targetUserId = entry.targetUserId;
+        if (entry.targetName && !existing.targetName) existing.targetName = entry.targetName;
+        if (entry.isGroup) existing.isGroup = true;
+        if (entryTime > existingTime && entry.lastOpenedAt) {
+          existing.lastOpenedAt = entry.lastOpenedAt;
+        }
+      } else {
+        mergedMap.set(key, {
+          viewerUserId: viewerId,
+          chatId: entry.chatId,
+          targetUserId: entry.targetUserId ?? null,
+          targetName: entry.targetName,
+          isGroup: Boolean(entry.isGroup),
+          openCount: Math.max(1, entry.openCount || 1),
+          lastOpenedAt: entry.lastOpenedAt || new Date().toISOString(),
+        });
+      }
+    };
+
+    for (const rec of serverChatOpens) {
+      mergeRecord(rec.viewerUserId, rec);
+    }
+
     for (const u of users) {
       const stats = u.vault_settings?.chatOpenStats;
       if (!stats || typeof stats !== 'object') continue;
       for (const entry of Object.values(stats)) {
-        if (!entry || !entry.chatId) continue;
-        const key = `${u.id}:${entry.chatId}`;
-        const existing = mergedMap.get(key);
-        const entryTime = new Date(entry.lastOpenedAt || 0).getTime();
-        const existingTime = existing ? new Date(existing.lastOpenedAt || 0).getTime() : 0;
-        if (existing) {
-          existing.openCount = Math.max(existing.openCount, entry.openCount || 1);
-          if (entry.targetUserId && !existing.targetUserId) existing.targetUserId = entry.targetUserId;
-          if (entry.targetName && !existing.targetName) existing.targetName = entry.targetName;
-          if (entry.isGroup) existing.isGroup = true;
-          if (entryTime > existingTime) {
-            existing.lastOpenedAt = entry.lastOpenedAt;
-          }
-        } else {
-          mergedMap.set(key, {
-            viewerUserId: u.id,
-            chatId: entry.chatId,
-            targetUserId: entry.targetUserId ?? null,
-            targetName: entry.targetName,
-            isGroup: Boolean(entry.isGroup),
-            openCount: Math.max(1, entry.openCount || 1),
-            lastOpenedAt: entry.lastOpenedAt || new Date().toISOString(),
-          });
-        }
+        if (entry) mergeRecord(u.id, entry);
       }
     }
 
@@ -346,7 +399,7 @@ export function AdminPanel({
         new Date(b.lastOpenedAt).getTime() - new Date(a.lastOpenedAt).getTime() ||
         b.openCount - a.openCount
     );
-  }, [chatOpenLogs, chats, users, usersById]);
+  }, [chatOpenLogs, chats, serverChatOpens, users, usersById]);
 
   const filteredChatOpens = useMemo(() => {
     const q = chatOpenQuery.trim().toLowerCase();

@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachCallSignaling } from './server/callSignaling.ts';
+import { attachChatOpenRoutes } from './server/chatOpenRoutes.ts';
 import { attachInviteRoutes } from './server/inviteRoutes.ts';
 import { attachLinkPreviewRoutes } from './server/linkPreviewRoutes.ts';
 import { attachMusicJamSync } from './server/musicJamSync.ts';
@@ -34,6 +35,7 @@ async function startServer(): Promise<void> {
   attachPushRoutes(app);
   attachYouTubeRoutes(app);
   attachReportRoutes(app, io);
+  attachChatOpenRoutes(app, io);
   attachInviteRoutes(app, io);
   attachOfficialAlertRoutes(app, io);
   attachLinkPreviewRoutes(app);
