@@ -35,7 +35,11 @@ import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsMod
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
 import { NoteViewerModal } from './components/notes/NoteViewerModal';
-import { isBirthdayPromptSnoozed } from './lib/birthdays';
+import {
+  hasUserBirthdayDate,
+  isBirthdayPromptSnoozed,
+  markBirthdayCompletedLocally,
+} from './lib/birthdays';
 import { canViewerSeeNote } from './lib/notes';
 import { getFollowingIdSet } from './lib/privacy';
 import { canViewerSeeSpark } from './lib/sparkContent';
@@ -74,6 +78,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const {
     isPreviewMode,
     currentUser,
+    profileServerSynced,
     users,
     usersById,
     follows,
@@ -312,10 +317,13 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
 
   // Prompt already-logged-in users who haven't added a birthdate yet + handle manual birthday events
   useEffect(() => {
-    if (!currentUser || !currentUser.onboarding_completed) return;
-    const hasBirthday = Boolean(currentUser.vault_settings?.birthday?.date);
+    if (!currentUser || !currentUser.onboarding_completed || !profileServerSynced) return;
+    if (currentUser.vault_settings?.birthday?.date?.trim()) {
+      markBirthdayCompletedLocally(currentUser.id, currentUser.vault_settings.birthday.date);
+    }
+    const hasBirthday = hasUserBirthdayDate(currentUser);
+    if (hasBirthday) return;
     if (
-      !hasBirthday &&
       birthdayAutoPromptedUserRef.current !== currentUser.id &&
       !isBirthdayPromptSnoozed(currentUser.id)
     ) {
@@ -326,7 +334,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       }, 900);
       return () => window.clearTimeout(timer);
     }
-  }, [currentUser]);
+  }, [currentUser, profileServerSynced]);
 
   useEffect(() => {
     const onOpenPrompt = () => {

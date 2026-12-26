@@ -55,11 +55,13 @@ import {
   PRESENCE_HEARTBEAT_INTERVAL_MS,
 } from '../lib/presence';
 import { isOwnerAdminEmail } from '../lib/admin';
+import { markBirthdayCompletedLocally } from '../lib/birthdays';
 import { setLocallyLikedNoteId } from '../lib/notes';
 import {
   containsRestrictedEmoji,
   notifyRestrictedEmoji,
   RESTRICTED_EMOJI_ERROR,
+  setActiveUserCandleRestriction,
   stripRestrictedEmoji,
 } from '../lib/restrictedEmoji';
 import {
@@ -228,6 +230,7 @@ interface AppContextValue {
   currentUser: UserProfile | null;
   authUserId: string | null;
   loadingProfile: boolean;
+  profileServerSynced: boolean;
   profileSyncError: string | null;
   users: UserProfile[];
   usersById: Record<string, UserProfile>;
@@ -487,6 +490,7 @@ interface AppContextValue {
   unlockAllChats: () => Promise<void>;
   toggleUserVerified: (targetUserId: string, verified: boolean) => Promise<void>;
   setUserVerificationTier: (targetUserId: string, tier: VerificationTier) => Promise<void>;
+  setUserCandleEmojiRestricted: (targetUserId: string, restricted: boolean) => Promise<void>;
   toggleChatOfficialChannel: (
     chatId: string,
     official: boolean | 'none' | 'official' | 'gupshup',
@@ -680,6 +684,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       : null
   );
   const [loadingProfile, setLoadingProfile] = useState(false);
+  const [profileServerSynced, setProfileServerSynced] = useState<boolean>(isPreviewMode);
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
 
   const [users, setUsers] = useState<UserProfile[]>(initialPreview?.users || []);
@@ -958,6 +963,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearStreakCelebration = useCallback(() => setLastStreakCelebration(null), []);
   const [lastRewardBanner, setLastRewardBanner] = useState<RewardGrantSummary | null>(null);
   const clearLastRewardBanner = useCallback(() => setLastRewardBanner(null), []);
+
+  useEffect(() => {
+    setActiveUserCandleRestriction(Boolean(currentUser?.vault_settings?.candleEmojiRestricted));
+  }, [currentUser?.vault_settings?.candleEmojiRestricted]);
   const deleteTimerRef = useRef<number | null>(null);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const presenceJoinedAtRef = useRef<Record<string, number>>({});
@@ -1308,6 +1317,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isSigningOutRef.current = false;
       authenticatedEmailRef.current = clerkUser.email ? clerkUser.email.trim() : null;
       setAuthUserId(clerkUser.id);
+      setProfileServerSynced(false);
       setProfileSyncError(null);
 
       // 1. Instant WhatsApp-style hydration from local IndexedDB cache
@@ -1368,6 +1378,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // If offline and already hydrated from cache, stay seamlessly in offline mode
       if (typeof navigator !== 'undefined' && !navigator.onLine && hydratedFromCache) {
+        setProfileServerSynced(true);
         setLoadingProfile(false);
         return;
       }
@@ -1454,6 +1465,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setProfileSyncError(err?.message || 'Could not sync your profile with Supabase.');
         }
       } finally {
+        setProfileServerSynced(true);
         setLoadingProfile(false);
       }
     },
@@ -2575,9 +2587,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         onboarding_completed: true,
         ...(nextVaultSettings ? { vault_settings: nextVaultSettings } : {}),
       });
+      if (birthday?.date && (authUserId || currentUser?.id)) {
+        markBirthdayCompletedLocally(authUserId || currentUser!.id, birthday.date);
+      }
       setPreviewOnboarding(false);
     },
-    [currentUser?.vault_settings, updateCurrentUser]
+    [authUserId, currentUser, updateCurrentUser]
   );
 
   const loadChatMessages = useCallback(
@@ -5798,6 +5813,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (freshVault && typeof freshVault === 'object') {
             baseVault = {
               ...baseVault,
+              ...(freshVault.birthday?.date && patch.birthday === undefined
+                ? { birthday: freshVault.birthday }
+                : {}),
+              ...(!baseVault.rewards && freshVault.rewards && patch.rewards === undefined
+                ? { rewards: freshVault.rewards }
+                : {}),
               ...(Array.isArray(freshVault.pushSubscriptions) &&
               patch.pushSubscriptions === undefined
                 ? { pushSubscriptions: freshVault.pushSubscriptions }
@@ -5810,15 +5831,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               patch.chatOpenStats === undefined
                 ? { chatOpenStats: freshVault.chatOpenStats }
                 : {}),
+              ...(freshVault.candleEmojiRestricted !== undefined
+                ? { candleEmojiRestricted: freshVault.candleEmojiRestricted }
+                : {}),
             };
           }
         } catch {
           // Proceed with local vault settings if fresh fetch fails
         }
       }
+      const { candleEmojiRestricted: _blockedCandleFlag, ...safePatch } = patch;
       const merged: VaultSettings = {
         ...baseVault,
-        ...patch,
+        ...safePatch,
       } as VaultSettings;
       await updateCurrentUser({
         vault_settings: merged,
@@ -7137,6 +7162,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [setUserVerificationTier]
   );
 
+  const setUserCandleEmojiRestricted = useCallback(
+    async (targetUserId: string, restricted: boolean) => {
+      if (!isPreviewMode && !isOwnerAdminEmail(authenticatedEmailRef.current)) {
+        return;
+      }
+      const target =
+        users.find((u) => u.id === targetUserId) ||
+        (currentUser?.id === targetUserId ? currentUser : null);
+      if (!target) return;
+
+      const buildNextVault = (base?: Partial<VaultSettings> | null): VaultSettings => ({
+        hideLockedChats: true,
+        autoLockMinutes: 5,
+        maskNotifications: true,
+        biometricsEnabled: false,
+        ...(base || {}),
+        candleEmojiRestricted: Boolean(restricted),
+      });
+
+      const optimisticVault = buildNextVault(target.vault_settings);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === targetUserId ? { ...u, vault_settings: optimisticVault } : u
+        )
+      );
+      if (targetUserId === authUserId && currentUser) {
+        setCurrentUser({ ...currentUser, vault_settings: optimisticVault });
+        setActiveUserCandleRestriction(Boolean(restricted));
+      }
+
+      if (isPreviewMode || !isSupabaseConfigured) return;
+
+      let latestVault: VaultSettings | null = target.vault_settings || null;
+      try {
+        const { data: freshRow } = await supabase
+          .from('users')
+          .select('vault_settings')
+          .eq('id', targetUserId)
+          .maybeSingle();
+        const freshVault = (freshRow as { vault_settings?: VaultSettings } | null)?.vault_settings;
+        if (freshVault && typeof freshVault === 'object') {
+          latestVault = freshVault;
+        }
+      } catch {
+        // Fall back to cached target vault_settings
+      }
+
+      const nextVault = buildNextVault(latestVault);
+      const { data: updatedRow } = await supabase
+        .from('users')
+        .update({ vault_settings: nextVault, updated_at: new Date().toISOString() })
+        .eq('id', targetUserId)
+        .select()
+        .maybeSingle();
+
+      if (updatedRow) {
+        const hydrated = updatedRow as UserProfile;
+        setUsers((prev) => prev.map((u) => (u.id === targetUserId ? hydrated : u)));
+        if (targetUserId === authUserId) {
+          setCurrentUser(hydrated);
+        }
+      }
+    },
+    [authUserId, currentUser, isPreviewMode, users]
+  );
+
   const toggleChatOfficialChannel = useCallback(
     async (
       chatId: string,
@@ -8337,6 +8428,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       currentUser,
       authUserId,
       loadingProfile,
+      profileServerSynced,
       profileSyncError,
       users,
       usersById,
@@ -8485,6 +8577,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unlockAllChats,
       toggleUserVerified,
       setUserVerificationTier,
+      setUserCandleEmojiRestricted,
       toggleChatOfficialChannel,
       toggleChatBroadcastMode,
       setChatDisappearingTimer,
@@ -8522,6 +8615,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       currentUser,
       authUserId,
       loadingProfile,
+      profileServerSynced,
       profileSyncError,
       users,
       usersById,
@@ -8670,6 +8764,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unlockAllChats,
       toggleUserVerified,
       setUserVerificationTier,
+      setUserCandleEmojiRestricted,
       toggleChatOfficialChannel,
       toggleChatBroadcastMode,
       setChatDisappearingTimer,

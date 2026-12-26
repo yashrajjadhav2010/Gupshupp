@@ -3,6 +3,8 @@ import { Cake, Check, Loader2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   clearBirthdayPromptSnooze,
+  hasUserBirthdayDate,
+  markBirthdayCompletedLocally,
   snoozeBirthdayPrompt,
   validateBirthDate,
 } from '../../lib/birthdays';
@@ -55,7 +57,16 @@ export function BirthdayPromptModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [currentUser, isManualEdit, isOpen, onClose]);
 
-  if (!isOpen || !currentUser) return null;
+  const alreadyHasBirthday = hasUserBirthdayDate(currentUser);
+  const suppressAutoPrompt = !isManualEdit && !saving && !savedBanner && alreadyHasBirthday;
+
+  useEffect(() => {
+    if (isOpen && suppressAutoPrompt) {
+      onClose();
+    }
+  }, [isOpen, onClose, suppressAutoPrompt]);
+
+  if (!isOpen || !currentUser || suppressAutoPrompt) return null;
 
   const validation = date ? validateBirthDate(date) : null;
   const canSubmit = Boolean(date && validation?.ok && !saving);
@@ -86,6 +97,7 @@ export function BirthdayPromptModal({
         },
       });
       clearBirthdayPromptSnooze(currentUser.id);
+      markBirthdayCompletedLocally(currentUser.id, date);
       setSavedBanner(true);
       window.setTimeout(() => {
         onClose();

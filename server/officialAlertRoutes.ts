@@ -5,7 +5,11 @@ import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import type { Server as SocketIOServer } from 'socket.io';
 import { sendPushToUsers } from './pushRoutes.ts';
-import { containsRestrictedEmoji, RESTRICTED_EMOJI_ERROR } from './restrictedContent.ts';
+import {
+  containsRestrictedEmoji,
+  getRestrictedEmojiError,
+  RESTRICTED_EMOJI_ERROR,
+} from './restrictedContent.ts';
 
 export type ServerOfficialAlertCategory = 'feature' | 'update' | 'announcement' | 'security';
 export type ServerOfficialAlertTab = 'chats' | 'sparks' | 'explore' | 'profile';
@@ -46,6 +50,7 @@ interface SupabaseUserRow {
   avatar_url?: string | null;
   badges?: string[] | null;
   is_admin?: boolean | null;
+  vault_settings?: { candleEmojiRestricted?: boolean } | null;
 }
 
 interface SupabaseChatRow {
@@ -257,7 +262,7 @@ async function fetchSupabaseUser(
   const res = await fetch(
     `${cfg.url}/rest/v1/users?id=eq.${encodeURIComponent(
       userId
-    )}&select=id,handle,display_name,email,avatar_url,badges,is_admin`,
+    )}&select=id,handle,display_name,email,avatar_url,badges,is_admin,vault_settings`,
     {
       headers: {
         apikey: cfg.apiKey,
@@ -527,6 +532,19 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
       const actorRow = await fetchSupabaseUser(cfg, actorUserId);
       if (!actorRow) {
         res.status(403).json({ error: 'Authorized account record not found.' });
+        return;
+      }
+
+      const actorCandleRestricted = Boolean(actorRow.vault_settings?.candleEmojiRestricted);
+      const alertCheckValues = [title, message, pollQuestion, pollOptions, highlights, ctaLabel];
+      if (containsRestrictedEmoji(alertCheckValues, { candleRestricted: actorCandleRestricted })) {
+        res
+          .status(400)
+          .json({
+            error: getRestrictedEmojiError(alertCheckValues, {
+              candleRestricted: actorCandleRestricted,
+            }),
+          });
         return;
       }
 

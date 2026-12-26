@@ -12,7 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { validateBirthDate } from '../../lib/birthdays';
+import { markBirthdayCompletedLocally, validateBirthDate } from '../../lib/birthdays';
 import { INTEREST_OPTIONS, RESERVED_USERNAMES, VIBE_OPTIONS } from '../../lib/constants';
 import {
   containsRestrictedEmoji,
@@ -134,6 +134,9 @@ export function OnboardingFlow() {
           updatedAt: new Date().toISOString(),
         },
       });
+      if (currentUser?.id) {
+        markBirthdayCompletedLocally(currentUser.id, birthdayDate);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to save profile. Please try again.');
     } finally {

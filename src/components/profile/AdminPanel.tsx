@@ -66,6 +66,7 @@ type UserFilter =
   | 'gupshup'
   | 'official'
   | 'verified'
+  | 'candle_restricted'
   | 'pending'
   | 'private';
 type UserSort = 'last_active' | 'newest' | 'sparks' | 'messages' | 'name';
@@ -177,6 +178,7 @@ export function AdminPanel({
     followRequests,
     isUserOnline,
     setUserVerificationTier,
+    setUserCandleEmojiRestricted,
     toggleChatOfficialChannel,
     toggleChatBroadcastMode,
     refreshWorkspaceData,
@@ -758,6 +760,9 @@ export function AdminPanel({
     const onboardedCount = users.filter((u) => u.onboarding_completed).length;
     const pendingOnboardingCount = totalUsers - onboardedCount;
     const privateCount = users.filter((u) => u.is_private).length;
+    const candleRestrictedCount = users.filter(
+      (u) => Boolean(u.vault_settings?.candleEmojiRestricted)
+    ).length;
     const nowIso = new Date().toISOString();
     const activeNotesCount = users.filter(
       (u) => u.active_note && u.active_note.expiresAt > nowIso
@@ -774,6 +779,7 @@ export function AdminPanel({
       onboardedCount,
       pendingOnboardingCount,
       privateCount,
+      candleRestrictedCount,
       activeNotesCount,
       onboardingPct: totalUsers > 0 ? Math.round((onboardedCount / totalUsers) * 100) : 0,
       active24hPct: totalUsers > 0 ? Math.round((active24hCount / totalUsers) * 100) : 0,
@@ -887,6 +893,7 @@ export function AdminPanel({
       if (filter === 'gupshup' && getUserVerificationTier(u) !== 'gupshup') return false;
       if (filter === 'official' && getUserVerificationTier(u) !== 'official') return false;
       if (filter === 'verified' && getUserVerificationTier(u) !== 'verified') return false;
+      if (filter === 'candle_restricted' && !u.vault_settings?.candleEmojiRestricted) return false;
       if (filter === 'pending' && u.onboarding_completed) return false;
       if (filter === 'private' && !u.is_private) return false;
 
@@ -947,6 +954,11 @@ export function AdminPanel({
   const handleSetVerificationTier = (targetUserId: string, tier: VerificationTier) => {
     if (!verifiedAccess) return;
     setUserVerificationTier(targetUserId, tier);
+  };
+
+  const handleToggleCandleEmojiRestriction = (targetUserId: string, nextRestricted: boolean) => {
+    if (!verifiedAccess) return;
+    void setUserCandleEmojiRestricted(targetUserId, nextRestricted);
   };
 
   const handleSetChannelTier = (
@@ -1068,6 +1080,7 @@ export function AdminPanel({
     { id: 'gupshup', label: 'Tashaan Official', count: overview.gupshupCount },
     { id: 'official', label: 'Official Main', count: overview.officialCount },
     { id: 'verified', label: 'Blue Tick', count: overview.blueOnlyCount },
+    { id: 'candle_restricted', label: '🕯️ Restricted', count: overview.candleRestrictedCount },
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
     { id: 'private', label: 'Private', count: overview.privateCount },
   ];
@@ -1874,6 +1887,8 @@ export function AdminPanel({
                                   ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 border-fuchsia-400/45 text-fuchsia-200'
                                   : chip.id === 'official'
                                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
+                                  : chip.id === 'candle_restricted'
+                                  ? 'bg-rose-500/20 border-rose-500/40 text-rose-200'
                                   : 'bg-blue-500/20 border-blue-500/40 text-blue-200'
                                 : 'bg-[#0b0e17] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
                             }`}
@@ -2106,6 +2121,26 @@ export function AdminPanel({
                               )}
                             </div>
 
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleCandleEmojiRestriction(
+                                  u.id,
+                                  !u.vault_settings?.candleEmojiRestricted
+                                )
+                              }
+                              className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-between gap-2 transition-colors ${
+                                u.vault_settings?.candleEmojiRestricted
+                                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
+                                  : 'bg-white/[0.03] border-white/[0.08] text-zinc-300 hover:bg-white/[0.07]'
+                              }`}
+                            >
+                              <span>🕯️ Emoji Restriction</span>
+                              <span className="font-bold">
+                                {u.vault_settings?.candleEmojiRestricted ? 'Restricted' : 'Allowed'}
+                              </span>
+                            </button>
+
                             <div className="space-y-1.5 text-xs border-t border-white/[0.06] pt-2.5">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="flex items-center gap-1.5 text-zinc-300 min-w-0">
@@ -2216,6 +2251,14 @@ export function AdminPanel({
                                           {u.is_private && (
                                             <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
                                           )}
+                                          {u.vault_settings?.candleEmojiRestricted && (
+                                            <span
+                                              title="🕯️ emoji restricted on this account"
+                                              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/35 shrink-0"
+                                            >
+                                              🕯️ Off
+                                            </span>
+                                          )}
                                           {isOwner && (
                                             <span className="text-[10px] font-bold tracking-wider text-blue-400 shrink-0">
                                               OWNER
@@ -2291,6 +2334,29 @@ export function AdminPanel({
                                   <td className="py-3 px-4 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-2">
                                       {renderBadgeSegmented(u)}
+                                      <button
+                                        type="button"
+                                        title={
+                                          u.vault_settings?.candleEmojiRestricted
+                                            ? 'Allow this user to send 🕯️ emoji again'
+                                            : 'Restrict this user from sending 🕯️ emoji'
+                                        }
+                                        onClick={() =>
+                                          handleToggleCandleEmojiRestriction(
+                                            u.id,
+                                            !u.vault_settings?.candleEmojiRestricted
+                                          )
+                                        }
+                                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+                                          u.vault_settings?.candleEmojiRestricted
+                                            ? 'bg-rose-500/20 text-rose-200 border-rose-400/45 hover:bg-rose-500/30'
+                                            : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border-white/[0.08]'
+                                        }`}
+                                      >
+                                        {u.vault_settings?.candleEmojiRestricted
+                                          ? '🕯️ Blocked'
+                                          : '🕯️ Allow'}
+                                      </button>
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -2785,6 +2851,53 @@ export function AdminPanel({
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
                     Tashaan Official is reserved exclusively for accounts operated by the Tashaan
                     team.
+                  </p>
+                </div>
+
+                {/* Emoji Restrictions */}
+                <div className="space-y-2.5 pt-4 border-t border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Emoji Restrictions
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        selectedUser.vault_settings?.candleEmojiRestricted
+                          ? 'text-rose-300'
+                          : 'text-emerald-300'
+                      }`}
+                    >
+                      {selectedUser.vault_settings?.candleEmojiRestricted
+                        ? '🕯️ Restricted'
+                        : '🕯️ Allowed'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleCandleEmojiRestriction(
+                        selectedUser.id,
+                        !selectedUser.vault_settings?.candleEmojiRestricted
+                      )
+                    }
+                    className={`w-full min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-between gap-2 transition-colors ${
+                      selectedUser.vault_settings?.candleEmojiRestricted
+                        ? 'bg-rose-500/20 border-rose-400/45 text-rose-100 hover:bg-rose-500/30'
+                        : 'bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.09]'
+                    }`}
+                  >
+                    <span>
+                      {selectedUser.vault_settings?.candleEmojiRestricted
+                        ? 'Remove 🕯️ Emoji Restriction'
+                        : 'Restrict 🕯️ Emoji for This User'}
+                    </span>
+                    <span className="text-[11px] opacity-85">
+                      {selectedUser.vault_settings?.candleEmojiRestricted ? 'Unblock' : 'Block'}
+                    </span>
+                  </button>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    The 🪔 emoji is blocked for everyone on Tashaan. The 🕯️ emoji is only blocked
+                    for accounts you restrict here — all other users can send it normally.
                   </p>
                 </div>
 

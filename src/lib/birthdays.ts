@@ -87,7 +87,39 @@ export const BIRTHDAY_WISH_PRESETS = [
 ] as const;
 
 const PROMPT_SNOOZE_PREFIX = 'tashaan_bday_prompt_snooze_v1:';
+const BIRTHDAY_COMPLETED_PREFIX = 'tashaan_bday_completed_v1:';
 const PROMPT_SNOOZE_HOURS = 12;
+
+export function markBirthdayCompletedLocally(userId: string, date?: string | null): void {
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(
+      `${BIRTHDAY_COMPLETED_PREFIX}${userId}`,
+      (date || '1').trim() || '1'
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function hasBirthdayCompletedLocally(userId: string): boolean {
+  if (!userId) return false;
+  try {
+    const val = window.localStorage.getItem(`${BIRTHDAY_COMPLETED_PREFIX}${userId}`);
+    return Boolean(val && val.trim().length > 0);
+  } catch {
+    return false;
+  }
+}
+
+export function hasUserBirthdayDate(user?: UserProfile | null): boolean {
+  if (!user) return false;
+  const dbDate = user.vault_settings?.birthday?.date;
+  if (typeof dbDate === 'string' && dbDate.trim().length > 0) {
+    return true;
+  }
+  return hasBirthdayCompletedLocally(user.id);
+}
 
 export function getDaysInMonth(year: number, month: number): number {
   if (!month || month < 1 || month > 12) return 31;

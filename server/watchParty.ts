@@ -12,7 +12,11 @@ import {
   type ServerCallParticipant,
 } from './callSignaling.ts';
 import { sendPushToUsers } from './pushRoutes.ts';
-import { containsRestrictedEmoji, RESTRICTED_EMOJI_ERROR } from './restrictedContent.ts';
+import {
+  containsRestrictedEmoji,
+  getRestrictedEmojiError,
+  RESTRICTED_EMOJI_ERROR,
+} from './restrictedContent.ts';
 
 export type WatchPartyVisibility = 'public' | 'private';
 export type WatchPartyRoomStatus = 'active' | 'closed';
@@ -609,6 +613,45 @@ async function filterFriendsOptedIntoPublicAlerts(
   }
 }
 
+const candleRestrictionCache = new Map<string, { restricted: boolean; checkedAt: number }>();
+const CANDLE_RESTRICTION_CACHE_MS = 15_000;
+
+async function isUserCandleEmojiRestricted(
+  userId: string,
+  bearerToken?: string | null
+): Promise<boolean> {
+  if (!userId || !isLiveAuthConfigured()) return false;
+  const cached = candleRestrictionCache.get(userId);
+  if (cached && Date.now() - cached.checkedAt < CANDLE_RESTRICTION_CACHE_MS) {
+    return cached.restricted;
+  }
+  const sbUrl = (process.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '');
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!sbUrl || (!serviceKey && !anonKey)) return false;
+  try {
+    const res = await fetch(
+      `${sbUrl}/rest/v1/users?id=eq.${encodeURIComponent(userId)}&select=vault_settings&limit=1`,
+      {
+        headers: {
+          apikey: serviceKey || anonKey,
+          Authorization: `Bearer ${serviceKey || bearerToken || anonKey}`,
+        },
+        signal: AbortSignal.timeout(3500),
+      }
+    );
+    if (!res.ok) return cached?.restricted ?? false;
+    const rows = (await res.json()) as Array<{
+      vault_settings?: { candleEmojiRestricted?: boolean } | null;
+    }>;
+    const restricted = Boolean(rows[0]?.vault_settings?.candleEmojiRestricted);
+    candleRestrictionCache.set(userId, { restricted, checkedAt: Date.now() });
+    return restricted;
+  } catch {
+    return cached?.restricted ?? false;
+  }
+}
+
 export function attachWatchParty(app: Express, io: SocketIOServer): void {
   const rooms = loadRoomsSync();
   const passwordFailures = new Map<string, number[]>();
@@ -845,8 +888,11 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         res.status(400).json({ error: 'Please enter a room name (at least 2 characters).' });
         return;
       }
-      if (containsRestrictedEmoji(name)) {
-        res.status(400).json({ error: RESTRICTED_EMOJI_ERROR });
+      const candleRestricted = await isUserCandleEmojiRestricted(auth.userId, auth.token);
+      if (containsRestrictedEmoji(name, { candleRestricted })) {
+        res
+          .status(400)
+          .json({ error: getRestrictedEmojiError(name, { candleRestricted }) || RESTRICTED_EMOJI_ERROR });
         return;
       }
 
@@ -1556,7 +1602,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
     // Host updates room settings (participant playback toggle, visibility, title)
     socket.on(
       'wp:settings',
-      (
+      async (
         payload: {
           code?: unknown;
           allowParticipantControl?: unknown;
@@ -1582,8 +1628,12 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           room.visibility = payload.visibility;
         }
         if (typeof payload.name === 'string') {
-          if (containsRestrictedEmoji(payload.name)) {
-            ack?.({ ok: false, error: RESTRICTED_EMOJI_ERROR });
+          const candleRestricted = await isUserCandleEmojiRestricted(userId);
+          if (containsRestrictedEmoji(payload.name, { candleRestricted })) {
+            ack?.({
+              ok: false,
+              error: getRestrictedEmojiError(payload.name, { candleRestricted }),
+            });
             return;
           }
           const cleanName = sanitizePlainText(payload.name, 80);
@@ -1728,7 +1778,7 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
     // Live chat message with replies & @mentions
     socket.on(
       'wp:chat',
-      (
+      async (
         payload: { code?: unknown; text?: unknown; replyToId?: unknown },
         ack?: (resp: Record<string, unknown>) => void
       ) => {
@@ -1752,8 +1802,15 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
-        if (containsRestrictedEmoji(text) || containsRestrictedEmoji(payload?.text)) {
-          ack?.({ ok: false, error: RESTRICTED_EMOJI_ERROR });
+        const candleRestricted = await isUserCandleEmojiRestricted(userId);
+        if (
+          containsRestrictedEmoji(text, { candleRestricted }) ||
+          containsRestrictedEmoji(payload?.text, { candleRestricted })
+        ) {
+          ack?.({
+            ok: false,
+            error: getRestrictedEmojiError(payload?.text ?? text, { candleRestricted }),
+          });
           return;
         }
         chatTimestamps.push(now);

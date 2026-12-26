@@ -216,6 +216,7 @@ export interface VaultSettings {
   customAvatar?: CustomAvatarConfig;
   birthday?: BirthdaySettings;
   chatOpenStats?: Record<string, ChatOpenStatEntry>;
+  candleEmojiRestricted?: boolean;
 }
 
 export interface ChatOpenStatEntry {
