@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   FolderPlus,
+  Gift,
   Grid3X3,
   Heart,
   Layers,
@@ -83,6 +84,8 @@ import { DEFAULT_AMA_PROMPT, parseAmaNotification } from '../../lib/ama';
 import {
   getAvatarFrameRingClass,
   getLevelProgress,
+  getProfileAuraDef,
+  getProfileTitleDef,
   getRewardBadgeDef,
 } from '../../lib/rewards';
 import { RewardsHubModal } from '../games/RewardsHubModal';
@@ -102,6 +105,7 @@ import { SwipeableProfileAvatar } from '../avatar/SwipeableProfileAvatar';
 interface ProfileProps {
   onOpenEditProfile: () => void;
   onOpenVaultSettings?: () => void;
+  onOpenInviteFriends?: () => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
   onOpenCreateSpark: () => void;
@@ -114,6 +118,7 @@ interface ProfileProps {
 export function Profile({
   onOpenEditProfile,
   onOpenVaultSettings,
+  onOpenInviteFriends,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
   onOpenCreateSpark,
@@ -450,15 +455,18 @@ export function Profile({
         >
           {isGupShupOfficial ? (
             <OfficialBannerDecor vibe={currentUser.vibe} />
-          ) : (
-            <div className="relative h-24 sm:h-28 rounded-t-3xl bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
-              <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
-              <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
-              <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/65 md:bg-black/45 md:backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
-                {currentUser.vibe}
+          ) : (() => {
+            const auraDef = getProfileAuraDef(userRewards.equippedAura);
+            return (
+              <div className={`relative h-24 sm:h-28 rounded-t-3xl ${auraDef.bannerClass} overflow-hidden`}>
+                <div className={`absolute -top-10 -left-10 w-44 h-44 rounded-full ${auraDef.glowTopClass} blur-3xl`} />
+                <div className={`absolute -bottom-8 right-0 w-44 h-44 rounded-full ${auraDef.glowBottomClass} blur-3xl`} />
+                <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/65 md:bg-black/45 md:backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+                  {currentUser.vibe}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div
             className={`px-4 sm:px-6 pb-5 space-y-3.5 sm:space-y-4 relative z-10 ${
@@ -532,6 +540,7 @@ export function Profile({
                   );
                   const levelInfo = getLevelProgress(userRewards.xp);
                   const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
+                  const equippedTitleDef = getProfileTitleDef(userRewards.equippedTitle);
                   return (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-violet-200/70">
                       <button
@@ -544,6 +553,11 @@ export function Profile({
                           Lv.{levelInfo.level} {levelInfo.title}
                         </span>
                       </button>
+                      {equippedTitleDef && (
+                        <span className={`font-bold ${equippedTitleDef.accentClass}`}>
+                          · {equippedTitleDef.name}
+                        </span>
+                      )}
                       {equippedBadgeDef && (
                         <span>
                           · {equippedBadgeDef.emoji} {equippedBadgeDef.name}
@@ -741,6 +755,7 @@ export function Profile({
                   );
                   const levelInfo = getLevelProgress(userRewards.xp);
                   const equippedBadgeDef = getRewardBadgeDef(userRewards.equippedBadge);
+                  const equippedTitleDef = getProfileTitleDef(userRewards.equippedTitle);
                   return (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400">
                       <button
@@ -753,6 +768,11 @@ export function Profile({
                           Lv.{levelInfo.level} {levelInfo.title}
                         </span>
                       </button>
+                      {equippedTitleDef && (
+                        <span className={`font-bold ${equippedTitleDef.accentClass}`}>
+                          · {equippedTitleDef.name}
+                        </span>
+                      )}
                       {equippedBadgeDef && (
                         <span>
                           · {equippedBadgeDef.emoji} {equippedBadgeDef.name}
@@ -913,6 +933,22 @@ export function Profile({
                     <span className="text-[10px] text-zinc-500">Paused</span>
                   ) : null}
                 </button>
+
+                {onOpenInviteFriends && (
+                  <button
+                    type="button"
+                    onClick={onOpenInviteFriends}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-fuchsia-500/15 to-violet-500/15 hover:from-amber-500/25 hover:to-fuchsia-500/25 border border-amber-400/35 text-amber-100 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
+                  >
+                    <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>Invite &amp; Earn</span>
+                    {(userRewards.referralCount || 0) > 0 && (
+                      <span className="text-[10px] text-amber-300 font-mono-num">
+                        {userRewards.referralCount}
+                      </span>
+                    )}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1899,7 +1935,11 @@ export function Profile({
 
       <AmaInboxModal isOpen={showAmaInbox} onClose={() => setShowAmaInbox(false)} />
 
-      <RewardsHubModal isOpen={showRewardsHub} onClose={() => setShowRewardsHub(false)} />
+      <RewardsHubModal
+        isOpen={showRewardsHub}
+        onClose={() => setShowRewardsHub(false)}
+        onOpenInviteFriends={onOpenInviteFriends}
+      />
 
       <NoteViewerModal
         user={showNoteViewer ? currentUser : null}

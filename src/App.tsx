@@ -15,7 +15,7 @@ import { GroupInvitePreviewModal } from './components/chat/GroupInvitePreviewMod
 import { MessageRequestsInbox } from './components/chat/MessageRequestsInbox';
 import { NewChatModal } from './components/chat/NewChatModal';
 import { extractInviteCodeFromInput } from './lib/groupInvites';
-import { parsePublicShareRoute } from './lib/publicLinks';
+import { parsePublicShareRoute, savePendingReferralRef } from './lib/publicLinks';
 import { Explore } from './components/explore/Explore';
 import { HashtagFeedModal } from './components/explore/HashtagFeedModal';
 import { UserProfileModal } from './components/explore/UserProfileModal';
@@ -30,6 +30,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { SplashScreen } from './components/layout/SplashScreen';
 import { BirthdayWishCardModal } from './components/chat/BirthdayWishCardModal';
 import { BirthdayPromptModal } from './components/modals/BirthdayPromptModal';
+import { InviteFriendsModal } from './components/modals/InviteFriendsModal';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 import { NotificationsModal } from './components/modals/NotificationsModal';
 import { OfficialAlertModal } from './components/modals/OfficialAlertModal';
@@ -128,6 +129,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [chatSearchTrigger, setChatSearchTrigger] = useState(0);
   const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showInviteFriends, setShowInviteFriends] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [showOfficialAlert, setShowOfficialAlert] = useState(false);
   const [viewProfileUserId, setViewProfileUserId] = useState<string | null>(null);
@@ -175,6 +177,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
   const handledDeepLinkRef = useRef(false);
   const handledJoinDeepLinkRef = useRef(false);
   const handledWatchDeepLinkRef = useRef(false);
+  const handledReferralDeepLinkRef = useRef(false);
 
   const breakReminderMinutes = currentUser?.vault_settings?.breakReminderMinutes ?? 0;
 
@@ -281,6 +284,25 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       }
     }
   }, [currentUser, openWatchJoinModal, setActiveTab]);
+
+  // Persist /invite/<handle> or ?ref=<handle> attribution and clean URL once inside shell
+  useEffect(() => {
+    if (!currentUser || handledReferralDeepLinkRef.current) return;
+    handledReferralDeepLinkRef.current = true;
+    const shareRoute = parsePublicShareRoute(window.location.pathname, window.location.search);
+    if (shareRoute?.kind === 'referral') {
+      savePendingReferralRef(shareRoute.refCode);
+      const params = new URLSearchParams(window.location.search);
+      params.delete('ref');
+      params.delete('invite');
+      const nextQuery = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        `/${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+      );
+    }
+  }, [currentUser]);
 
   useEffect(() => {
     if (!activeChatId && showChatSettings) {
@@ -599,6 +621,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
               onOpenBlinkCreator={() => setShowBlinkCreator(true)}
               onOpenBlinkViewer={(authorId) => setBlinkViewerAuthorId(authorId)}
               onOpenLockedVault={handleOpenLockedVault}
+              onOpenInviteFriends={() => setShowInviteFriends(true)}
               canOpenAdminPanel={isOwnerAdmin}
               onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
               onOpenOfficialAlert={() => setShowOfficialAlert(true)}
@@ -687,6 +710,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                 onNewBlink={() => setShowBlinkCreator(true)}
                 onNewSpark={() => setShowCreateSpark(true)}
                 onOpenWatchParty={() => setActiveTab('watch')}
+                onOpenInviteFriends={() => setShowInviteFriends(true)}
                 onOpenShortcuts={() => setShowShortcuts(true)}
               />
             )}
@@ -717,6 +741,7 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           <Profile
             onOpenEditProfile={() => setShowEditProfile(true)}
             onOpenVaultSettings={() => setShowVaultSettings(true)}
+            onOpenInviteFriends={() => setShowInviteFriends(true)}
             canOpenAdminPanel={isOwnerAdmin}
             onOpenAdminPanel={isOwnerAdmin ? () => setShowAdminPanel(true) : undefined}
             onOpenCreateSpark={() => setShowCreateSpark(true)}
@@ -858,6 +883,11 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
       <EditProfileModal
         isOpen={showEditProfile}
         onClose={() => setShowEditProfile(false)}
+      />
+      <InviteFriendsModal
+        isOpen={showInviteFriends}
+        onClose={() => setShowInviteFriends(false)}
+        onViewProfile={(uid) => setViewProfileUserId(uid)}
       />
       {isOwnerAdmin && (
         <AdminPanel
@@ -1054,6 +1084,8 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
           lastRewardBanner.newlyUnlockedBadges.length > 0 ||
           lastRewardBanner.newlyUnlockedFrames.length > 0 ||
           lastRewardBanner.newlyUnlockedThemes.length > 0 ||
+          (lastRewardBanner.newlyUnlockedTitles?.length || 0) > 0 ||
+          (lastRewardBanner.newlyUnlockedAuras?.length || 0) > 0 ||
           lastRewardBanner.leveledUpTo) && (
           <div className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 z-[60] max-w-xs rounded-2xl bg-[#11121A]/95 backdrop-blur-xl border border-amber-400/40 px-3.5 py-3 shadow-2xl flex items-start gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center shrink-0">
@@ -1073,10 +1105,16 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
                 {lastRewardBanner.grantedXp > 0 && `+${lastRewardBanner.grantedXp} XP`}
                 {lastRewardBanner.shieldsEarned > 0 &&
                   ` · +${lastRewardBanner.shieldsEarned} Streak Shield`}
-                {(lastRewardBanner.newlyUnlockedBadges.length > 0 ||
-                  lastRewardBanner.newlyUnlockedFrames.length > 0 ||
-                  lastRewardBanner.newlyUnlockedThemes.length > 0) &&
-                  ' · New cosmetic unlocked in Rewards'}
+                {lastRewardBanner.newlyUnlockedFrames.includes('frame-ambassador-halo')
+                  ? ' · Tashaan Ambassador Ring unlocked!'
+                  : lastRewardBanner.newlyUnlockedFrames.includes('frame-starlight-invite')
+                  ? ' · Starlight Invite Ring unlocked!'
+                  : (lastRewardBanner.newlyUnlockedBadges.length > 0 ||
+                      lastRewardBanner.newlyUnlockedFrames.length > 0 ||
+                      lastRewardBanner.newlyUnlockedThemes.length > 0 ||
+                      (lastRewardBanner.newlyUnlockedTitles?.length || 0) > 0 ||
+                      (lastRewardBanner.newlyUnlockedAuras?.length || 0) > 0) &&
+                    ' · New collectible unlocked in Rewards'}
               </div>
             </div>
             <button
@@ -1159,11 +1197,14 @@ function GupShupShell({ onSignOut, onOpenAuthSetup, authenticatedEmail }: GupShu
 function PreviewGate() {
   const { previewOnboarding } = useApp();
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [publicRoute] = useState(() =>
-    typeof window !== 'undefined'
-      ? parsePublicShareRoute(window.location.pathname, window.location.search)
-      : null
-  );
+  const [publicRoute] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const parsed = parsePublicShareRoute(window.location.pathname, window.location.search);
+    if (parsed?.kind === 'referral') {
+      savePendingReferralRef(parsed.refCode);
+    }
+    return parsed;
+  });
   const [enteredFromLanding, setEnteredFromLanding] = useState(false);
 
   if (publicRoute && !enteredFromLanding) {
@@ -1172,14 +1213,24 @@ function PreviewGate() {
         <PublicShareLanding
           route={publicRoute}
           primaryActionLabel={
-            publicRoute.kind === 'invite'
+            publicRoute.kind === 'referral'
+              ? 'Join Tashaan & Unlock Starlight Ring'
+              : publicRoute.kind === 'invite'
               ? 'Open Group Invite in Tashaan'
               : publicRoute.kind === 'watch'
               ? 'Join Watch Party in Tashaan'
               : `Open @${publicRoute.handle} in Tashaan`
           }
-          onPrimaryAction={() => setEnteredFromLanding(true)}
+          onPrimaryAction={() => {
+            if (publicRoute.kind === 'referral') {
+              savePendingReferralRef(publicRoute.refCode);
+            }
+            setEnteredFromLanding(true);
+          }}
           onSecondaryAction={() => {
+            if (publicRoute.kind === 'referral') {
+              savePendingReferralRef(publicRoute.refCode);
+            }
             window.history.replaceState({}, '', '/');
             setEnteredFromLanding(true);
           }}

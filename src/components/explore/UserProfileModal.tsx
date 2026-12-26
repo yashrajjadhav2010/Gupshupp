@@ -47,6 +47,13 @@ import {
 import { getActiveNote } from '../../lib/notes';
 import { buildPublicProfileUrl } from '../../lib/publicLinks';
 import {
+  getAvatarFrameRingClass,
+  getLevelProgress,
+  getProfileAuraDef,
+  getProfileTitleDef,
+  getRewardBadgeDef,
+} from '../../lib/rewards';
+import {
   containsRestrictedEmoji,
   notifyRestrictedEmoji,
   sanitizeRestrictedInput,
@@ -674,17 +681,20 @@ export function UserProfileModal({
           >
             {isGupShupOfficial ? (
               <OfficialBannerDecor vibe={user.vibe} />
-            ) : (
-              <div className="relative h-24 sm:h-28 rounded-t-3xl bg-gradient-to-r from-violet-900/55 via-fuchsia-800/40 to-indigo-900/55 overflow-hidden">
-                <div className="absolute -top-10 -left-10 w-44 h-44 rounded-full bg-violet-500/25 blur-3xl" />
-                <div className="absolute -bottom-8 right-0 w-44 h-44 rounded-full bg-fuchsia-500/20 blur-3xl" />
-                {user.vibe && (
-                  <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/65 md:bg-black/45 md:backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
-                    {user.vibe}
-                  </div>
-                )}
-              </div>
-            )}
+            ) : (() => {
+              const targetAuraDef = getProfileAuraDef(user.vault_settings?.rewards?.equippedAura);
+              return (
+                <div className={`relative h-24 sm:h-28 rounded-t-3xl ${targetAuraDef.bannerClass} overflow-hidden`}>
+                  <div className={`absolute -top-10 -left-10 w-44 h-44 rounded-full ${targetAuraDef.glowTopClass} blur-3xl`} />
+                  <div className={`absolute -bottom-8 right-0 w-44 h-44 rounded-full ${targetAuraDef.glowBottomClass} blur-3xl`} />
+                  {user.vibe && (
+                    <div className="absolute top-2.5 right-3 text-[11px] font-semibold text-zinc-200 bg-black/65 md:bg-black/45 md:backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-lg">
+                      {user.vibe}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div
               className={`px-4 sm:px-6 pb-5 space-y-3.5 sm:space-y-4 relative z-10 ${
@@ -966,7 +976,7 @@ export function UserProfileModal({
                               ? hasCloseFriendsBlink
                                 ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300'
                                 : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400'
-                              : ''
+                              : getAvatarFrameRingClass(user.vault_settings?.rewards?.equippedFrame)
                           }
                           innerBorderClass="border-4 border-[#11121A]"
                           onAvatarTap={
@@ -1026,7 +1036,7 @@ export function UserProfileModal({
                               ? hasCloseFriendsBlink
                                 ? 'p-[3px] bg-gradient-to-tr from-emerald-500 via-green-400 to-teal-300 cursor-pointer active:scale-95 transition-transform'
                                 : 'p-[3px] bg-gradient-to-tr from-violet-500 via-fuchsia-500 to-amber-400 cursor-pointer active:scale-95 transition-transform'
-                              : 'cursor-default'
+                              : `${getAvatarFrameRingClass(user.vault_settings?.rewards?.equippedFrame)} cursor-default`
                           }`}
                           title={
                             hasActiveBlink
@@ -1097,6 +1107,38 @@ export function UserProfileModal({
                       showLabel={isElevatedVerificationTier(verificationTier)}
                     />
                   </div>
+
+                  {(() => {
+                    const targetRewards = user.vault_settings?.rewards;
+                    const targetLevel = targetRewards ? getLevelProgress(targetRewards.xp || 0) : null;
+                    const targetTitleDef = getProfileTitleDef(targetRewards?.equippedTitle);
+                    const targetBadgeDef = getRewardBadgeDef(targetRewards?.equippedBadge);
+                    const hasSummary =
+                      (targetLevel && targetLevel.xpIntoLevel > 0 || (targetRewards?.xp || 0) > 0) ||
+                      Boolean(targetTitleDef) ||
+                      Boolean(targetBadgeDef);
+                    if (!hasSummary) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400">
+                        {targetLevel && (targetRewards?.xp || 0) > 0 && (
+                          <span className="font-semibold text-amber-300 font-mono-num">
+                            Lv.{targetLevel.level} {targetLevel.title}
+                          </span>
+                        )}
+                        {targetTitleDef && (
+                          <span className={`font-bold ${targetTitleDef.accentClass}`}>
+                            {targetLevel && (targetRewards?.xp || 0) > 0 ? '· ' : ''}
+                            {targetTitleDef.name}
+                          </span>
+                        )}
+                        {targetBadgeDef && (
+                          <span>
+                            · {targetBadgeDef.emoji} {targetBadgeDef.name}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {followsMe && !isMe && (
                     <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">

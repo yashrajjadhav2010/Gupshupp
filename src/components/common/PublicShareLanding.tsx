@@ -4,23 +4,32 @@ import {
   Check,
   ExternalLink,
   Film,
+  Gift,
   Link2,
   Loader2,
   Lock,
   Megaphone,
   MessageCircle,
   Share2,
+  Shield,
   ShieldCheck,
   Sparkles,
   Ticket,
   Users,
 } from 'lucide-react';
 import { PublicGroupInvitePreview } from '../../lib/groupInvites';
+import {
+  getAvatarFrameRingClass,
+  REFERRAL_REWARD_SHIELDS,
+  REFERRAL_REWARD_XP,
+} from '../../lib/rewards';
 import { lookupWatchPartyApi } from '../../lib/watchParty';
-import { WatchPartyLookupPreview } from '../../types';
+import { AvatarFrameId, WatchPartyLookupPreview } from '../../types';
 import {
   buildPublicProfileUrl,
+  buildReferralInviteUrl,
   PublicShareRoute,
+  savePendingReferralRef,
   shareOrCopyLink,
 } from '../../lib/publicLinks';
 import { getUserAvatarFallback } from '../../services/avatarService';
@@ -41,6 +50,7 @@ export interface PublicProfileData {
   is_private: boolean;
   followersCount: number;
   sparksCount: number;
+  equippedFrame?: AvatarFrameId | string;
 }
 
 interface PublicShareLandingProps {
@@ -78,7 +88,60 @@ export function PublicShareLanding({
     setInvite(null);
     setWatchPreview(null);
 
-    if (route.kind === 'profile') {
+    if (route.kind === 'referral') {
+      savePendingReferralRef(route.refCode);
+      fetch(`/api/referrals?ref=${encodeURIComponent(route.refCode)}`)
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            inviter?: PublicProfileData;
+          };
+          if (cancelled) return;
+          if (res.ok && data.inviter) {
+            setProfile(data.inviter);
+            document.title = `${data.inviter.display_name} (@${data.inviter.handle}) invited you to Tashaan`;
+          } else {
+            // Graceful fallback (e.g., Preview Mode / offline) so referral attribution still works
+            setProfile({
+              id: `ref_${route.refCode}`,
+              handle: route.refCode,
+              display_name: `@${route.refCode}`,
+              avatar_url: getUserAvatarFallback(route.refCode),
+              bio: 'Invited you to join Tashaan — unlock the Starlight Invite Ring together.',
+              vibe: '✨ Good Vibes',
+              interests: [],
+              links: [],
+              badges: [],
+              is_verified: false,
+              is_private: false,
+              followersCount: 0,
+              sparksCount: 0,
+              equippedFrame: 'frame-starlight-invite',
+            });
+            document.title = `@${route.refCode} invited you to Tashaan`;
+          }
+          setLoading(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setProfile({
+            id: `ref_${route.refCode}`,
+            handle: route.refCode,
+            display_name: `@${route.refCode}`,
+            avatar_url: getUserAvatarFallback(route.refCode),
+            bio: 'Invited you to join Tashaan — unlock the Starlight Invite Ring together.',
+            vibe: '✨ Good Vibes',
+            interests: [],
+            links: [],
+            badges: [],
+            is_verified: false,
+            is_private: false,
+            followersCount: 0,
+            sparksCount: 0,
+            equippedFrame: 'frame-starlight-invite',
+          });
+          setLoading(false);
+        });
+    } else if (route.kind === 'profile') {
       fetch(`/api/public/profile/${encodeURIComponent(route.handle)}`)
         .then(async (res) => {
           const data = (await res.json()) as { profile?: PublicProfileData; error?: string };
@@ -143,19 +206,25 @@ export function PublicShareLanding({
 
   const handleShare = async () => {
     const shareUrl =
-      route.kind === 'profile'
+      route.kind === 'referral'
+        ? buildReferralInviteUrl(profile?.handle || route.refCode)
+        : route.kind === 'profile'
         ? buildPublicProfileUrl(profile?.handle || route.handle)
         : route.kind === 'watch'
         ? `${window.location.origin}/watch/${encodeURIComponent(route.code)}`
         : `${window.location.origin}/join/${encodeURIComponent(route.code)}`;
     const title =
-      route.kind === 'profile'
+      route.kind === 'referral'
+        ? `Join @${profile?.handle || route.refCode} on Tashaan & unlock the Starlight Ring`
+        : route.kind === 'profile'
         ? `${profile?.display_name || `@${route.handle}`} on Tashaan`
         : route.kind === 'watch'
         ? `Join ${watchPreview?.name || 'Watch Party'} on Tashaan`
         : `Join ${invite?.groupName || 'Group Chat'} on Tashaan`;
     const text =
-      route.kind === 'profile'
+      route.kind === 'referral'
+        ? `Join Tashaan with @${profile?.handle || route.refCode}'s invite link and both of us unlock the Starlight Invite Ring & +${REFERRAL_REWARD_XP} XP!`
+        : route.kind === 'profile'
         ? `Connect with @${profile?.handle || route.handle} on Tashaan`
         : route.kind === 'watch'
         ? `Watch together in "${watchPreview?.name || 'Watch Party'}" on Tashaan`
@@ -217,7 +286,9 @@ export function PublicShareLanding({
             <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-zinc-400">
               <Loader2 className="w-7 h-7 animate-spin text-fuchsia-400" />
               <span>
-                {route.kind === 'profile'
+                {route.kind === 'referral'
+                  ? `Loading @${route.refCode}'s invite rewards...`
+                  : route.kind === 'profile'
                   ? `Loading @${route.handle}'s Tashaan profile...`
                   : route.kind === 'watch'
                   ? 'Loading Watch Party room...'
@@ -248,6 +319,111 @@ export function PublicShareLanding({
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
+          ) : route.kind === 'referral' && profile ? (
+            <>
+              <div className="flex flex-col items-center text-center space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300 inline-flex items-center gap-1.5">
+                  <Gift className="w-3.5 h-3.5" />
+                  <span>Friend Invite &amp; Dual Reward</span>
+                </div>
+
+                <div
+                  className={`relative rounded-full ${
+                    getAvatarFrameRingClass(profile.equippedFrame as AvatarFrameId) ||
+                    getAvatarFrameRingClass('frame-starlight-invite')
+                  }`}
+                >
+                  <img
+                    src={optimizeCloudinaryUrl(
+                      profile.avatar_url || getUserAvatarFallback(profile.handle),
+                      { width: 220 }
+                    )}
+                    alt={profile.display_name}
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-24 rounded-full object-cover border-4 border-[#11121A]"
+                  />
+                </div>
+
+                <div className="space-y-1 min-w-0 w-full">
+                  <h1 className="text-xl sm:text-2xl font-extrabold text-white flex items-center justify-center gap-1.5">
+                    <span className="truncate">{profile.display_name}</span>
+                    <VerificationBadge tier={resolveProfileTier(profile)} size="md" />
+                  </h1>
+                  <p className="text-xs text-zinc-300">
+                    <span className="font-semibold text-fuchsia-300">@{profile.handle}</span>{' '}
+                    invited you to join Tashaan
+                  </p>
+                </div>
+              </div>
+
+              {/* Mutual Reward Showcase */}
+              <div className="rounded-2xl bg-[#0c0e14] border border-amber-400/25 p-4 space-y-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-12 h-12 rounded-full shrink-0 ${getAvatarFrameRingClass(
+                      'frame-starlight-invite'
+                    )}`}
+                  >
+                    <div className="w-full h-full rounded-full bg-[#11121A] border-2 border-[#0c0e14] flex items-center justify-center">
+                      <Sparkles className="w-5 h-5 text-amber-300" />
+                    </div>
+                  </div>
+                  <div className="min-w-0 text-left">
+                    <div className="text-sm font-extrabold text-white">
+                      Starlight Invite Profile Ring
+                    </div>
+                    <p className="text-xs text-zinc-400 leading-snug">
+                      Sign in with this link and both you and @{profile.handle} unlock this exclusive ring.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 divide-x divide-white/10 border-t border-white/10 pt-3 text-center">
+                  <div>
+                    <div className="text-sm font-extrabold text-amber-300 font-mono-num">
+                      +{REFERRAL_REWARD_XP} XP
+                    </div>
+                    <div className="text-[10px] text-zinc-400">Starter Boost</div>
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-sky-300 font-mono-num inline-flex items-center justify-center gap-1">
+                      <Shield className="w-3.5 h-3.5" />+{REFERRAL_REWARD_SHIELDS}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">Streak Shield</div>
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-fuchsia-300">🤝 Badge</div>
+                    <div className="text-[10px] text-zinc-400">Friend Magnet</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    savePendingReferralRef(route.refCode);
+                    onPrimaryAction();
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-fuchsia-900/35 active:scale-[0.98] transition-all"
+                >
+                  <span>{primaryActionLabel || 'Join Tashaan & Unlock Ring'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                {onSecondaryAction && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      savePendingReferralRef(route.refCode);
+                      onSecondaryAction();
+                    }}
+                    className="w-full min-h-[42px] px-4 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-zinc-300 transition-colors"
+                  >
+                    {secondaryActionLabel}
+                  </button>
+                )}
+              </div>
+            </>
           ) : route.kind === 'profile' && profile ? (
             <>
               <div className="flex flex-col items-center text-center space-y-3">
@@ -259,7 +435,10 @@ export function PublicShareLanding({
                     )}
                     alt={profile.display_name}
                     referrerPolicy="no-referrer"
-                    className="w-24 h-24 rounded-full object-cover ring-2 ring-fuchsia-500/50 shadow-xl shadow-fuchsia-950/40"
+                    className={`w-24 h-24 rounded-full object-cover shadow-xl shadow-fuchsia-950/40 ${
+                      getAvatarFrameRingClass(profile.equippedFrame as AvatarFrameId) ||
+                      'ring-2 ring-fuchsia-500/50'
+                    }`}
                   />
                   {profile.is_private && (
                     <span

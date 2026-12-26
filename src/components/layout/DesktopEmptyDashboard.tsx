@@ -4,6 +4,7 @@ import {
   Camera,
   Compass,
   Flame,
+  Gift,
   Keyboard,
   Lock,
   MessageSquarePlus,
@@ -27,6 +28,7 @@ interface DesktopEmptyDashboardProps {
   onNewBlink: () => void;
   onNewSpark: () => void;
   onOpenWatchParty: () => void;
+  onOpenInviteFriends?: () => void;
   onOpenShortcuts: () => void;
 }
 
@@ -36,6 +38,7 @@ export function DesktopEmptyDashboard({
   onNewBlink,
   onNewSpark,
   onOpenWatchParty,
+  onOpenInviteFriends,
   onOpenShortcuts,
 }: DesktopEmptyDashboardProps) {
   const {
@@ -372,6 +375,32 @@ export function DesktopEmptyDashboard({
             Launch ⌘5
           </span>
         </button>
+
+        {/* Share & Earn Profile Ring Invite Banner */}
+        {onOpenInviteFriends && (
+          <button
+            type="button"
+            onClick={onOpenInviteFriends}
+            className="w-full p-4 rounded-2xl bg-gradient-to-r from-amber-500/12 via-[#11121A] to-fuchsia-600/12 border border-amber-400/30 hover:border-amber-300/55 flex items-center justify-between gap-4 text-left transition-all group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-fuchsia-600 flex items-center justify-center shrink-0 shadow-lg shadow-amber-950/30">
+                <Gift className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-extrabold text-white">
+                  Invite Friends · Unlock the Starlight Ring
+                </div>
+                <div className="text-xs text-zinc-400 truncate">
+                  Share your Tashaan invite link — both of you earn the Starlight Invite Ring &amp; +150 XP
+                </div>
+              </div>
+            </div>
+            <span className="px-3.5 py-2 rounded-xl bg-amber-500/20 group-hover:bg-amber-500 text-amber-200 group-hover:text-zinc-950 text-xs font-extrabold shrink-0 transition-colors">
+              Invite
+            </span>
+          </button>
+        )}
 
         {/* Keyboard Shortcut Hints */}
         <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-zinc-500 pt-1">

@@ -4,6 +4,7 @@ import {
   Cake,
   Edit,
   Flame,
+  Gift,
   Hourglass,
   Inbox,
   Lock,
@@ -42,6 +43,7 @@ import {
   formatDisappearingDuration,
   getChatDisappearingSeconds,
 } from '../../lib/disappearingMessages';
+import { getAvatarFrameRingClass } from '../../lib/rewards';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 
 interface SidebarProps {
@@ -54,6 +56,7 @@ interface SidebarProps {
   onOpenBlinkCreator: () => void;
   onOpenBlinkViewer: (authorId: string) => void;
   onOpenLockedVault: (alreadyVerified?: boolean, targetChatId?: string) => void;
+  onOpenInviteFriends?: () => void;
   canOpenAdminPanel?: boolean;
   onOpenAdminPanel?: () => void;
   onOpenOfficialAlert?: () => void;
@@ -78,6 +81,7 @@ export function Sidebar({
   onOpenBlinkCreator,
   onOpenBlinkViewer,
   onOpenLockedVault,
+  onOpenInviteFriends,
   canOpenAdminPanel = false,
   onOpenAdminPanel,
   onOpenOfficialAlert,
@@ -268,7 +272,10 @@ export function Sidebar({
               }
               alt="Profile"
               referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-full object-cover border border-white/15"
+              className={`w-9 h-9 rounded-full object-cover ${
+                getAvatarFrameRingClass(currentUser?.vault_settings?.rewards?.equippedFrame) ||
+                'border border-white/15'
+              }`}
             />
           </button>
           <h1 className="text-xl font-extrabold tracking-tight text-white whitespace-nowrap">
@@ -351,6 +358,21 @@ export function Sidebar({
                   <Users className="w-4 h-4 text-violet-400 shrink-0" />
                   <span>New Group Chat</span>
                 </button>
+
+                {onOpenInviteFriends && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      onOpenInviteFriends();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-amber-200 hover:bg-amber-500/10 transition-colors"
+                  >
+                    <Gift className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Invite Friends &amp; Rings</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -669,8 +691,14 @@ export function Sidebar({
                       src={avatar}
                       alt={title}
                       referrerPolicy="no-referrer"
-                      className={`w-12 h-12 rounded-full object-cover border ${
-                        isOfficialUpdates ? 'border-emerald-400/35' : 'border-white/10'
+                      className={`w-12 h-12 rounded-full object-cover ${
+                        isOfficialUpdates
+                          ? 'border border-emerald-400/35'
+                          : (!chat.is_group &&
+                              getAvatarFrameRingClass(
+                                otherUser?.vault_settings?.rewards?.equippedFrame
+                              )) ||
+                            'border border-white/10'
                       }`}
                     />
                     {isOnline && !isOfficialUpdates && (

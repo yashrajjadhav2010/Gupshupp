@@ -253,7 +253,13 @@ export type AvatarFrameId =
   | 'frame-emerald-spark'
   | 'frame-arcade-prism'
   | 'frame-inferno-flame'
-  | 'frame-diamond-crown';
+  | 'frame-diamond-crown'
+  | 'frame-starlight-invite'
+  | 'frame-ambassador-halo'
+  | 'frame-aurora-wave'
+  | 'frame-velvet-eclipse'
+  | 'frame-cyber-glitch'
+  | 'frame-obsidian-gold';
 
 export type RewardBadgeId =
   | 'first_win'
@@ -263,7 +269,29 @@ export type RewardBadgeId =
   | 'trivia_ace'
   | 'ludo_dasher'
   | 'flame_keeper_7'
-  | 'century_flame_30';
+  | 'century_flame_30'
+  | 'invite_pioneer'
+  | 'daily_devotee'
+  | 'spark_creator'
+  | 'social_butterfly'
+  | 'shield_guardian'
+  | 'squad_captain';
+
+export type ProfileTitleId =
+  | 'none'
+  | 'title-vibe-architect'
+  | 'title-midnight-poet'
+  | 'title-arcade-ace'
+  | 'title-streak-guardian'
+  | 'title-cosmic-connector'
+  | 'title-grandmaster';
+
+export type ProfileAuraId =
+  | 'none'
+  | 'aura-aurora-mist'
+  | 'aura-solar-ember'
+  | 'aura-velvet-rose'
+  | 'aura-cyber-mint';
 
 export interface UserRewardsData {
   xp: number;
@@ -280,10 +308,22 @@ export interface UserRewardsData {
   unlockedBadges: RewardBadgeId[];
   unlockedFrames: AvatarFrameId[];
   unlockedThemes: string[];
+  unlockedTitles?: ProfileTitleId[];
+  unlockedAuras?: ProfileAuraId[];
   equippedFrame: AvatarFrameId;
   equippedBadge?: RewardBadgeId | null;
+  equippedTitle?: ProfileTitleId;
+  equippedAura?: ProfileAuraId;
+  lastDailyCheckInDate?: string | null;
+  dailyCheckInStreak?: number;
+  totalDailyCheckIns?: number;
   rewardedMatchKeys?: string[];
   rewardedStreakMilestones?: string[];
+  referredByUserId?: string | null;
+  referredByHandle?: string | null;
+  referralJoinedAt?: string | null;
+  referralCount?: number;
+  rewardedReferralUserIds?: string[];
   lastUpdatedAt?: string;
 }
 

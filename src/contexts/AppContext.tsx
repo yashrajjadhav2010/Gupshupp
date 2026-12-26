@@ -27,6 +27,8 @@ import {
   MusicTrack,
   NotificationItem,
   PollData,
+  ProfileAuraId,
+  ProfileTitleId,
   ReplyPreview,
   RewardBadgeId,
   ScheduledSpark,
@@ -91,12 +93,22 @@ import {
   STREAK_NICKNAME_KEY,
 } from '../services/streakService';
 import {
+  applyInviteeReferralReward,
+  applyInviterReferralReward,
+  claimDailyCheckInReward,
   createDefaultRewards,
   evaluateChatStreakRewards,
   evaluateMatchRewards,
   reconcileRewardsUnlocks,
+  REFERRAL_REWARD_SHIELDS,
+  REFERRAL_REWARD_XP,
   RewardGrantSummary,
 } from '../lib/rewards';
+import {
+  clearPendingReferralRef,
+  getPendingReferralRef,
+  normalizePublicHandle,
+} from '../lib/publicLinks';
 import { hashPin } from '../services/vaultCrypto';
 import {
   BROADCAST_CHAT_KEY,
@@ -504,9 +516,24 @@ interface AppContextValue {
   }) => Promise<RewardGrantSummary>;
   equipAvatarFrame: (frameId: AvatarFrameId) => Promise<void>;
   equipRewardBadge: (badgeId: RewardBadgeId | null) => Promise<void>;
+  equipProfileTitle: (titleId: ProfileTitleId) => Promise<void>;
+  equipProfileAura: (auraId: ProfileAuraId) => Promise<void>;
+  claimDailyReward: () => Promise<{
+    ok: boolean;
+    alreadyClaimedToday?: boolean;
+    dayNumber?: number;
+    summary?: RewardGrantSummary;
+  }>;
   useStreakShield: (chatId: string) => Promise<{
     ok: boolean;
     mode?: 'rescue_missed' | 'protect_today';
+    error?: string;
+  }>;
+  claimReferralInvite: (refCode: string) => Promise<{
+    ok: boolean;
+    alreadyClaimed?: boolean;
+    inviter?: { id: string; handle: string; display_name: string; avatar_url?: string };
+    summary?: RewardGrantSummary;
     error?: string;
   }>;
   updatePushPreferences: (
@@ -3591,7 +3618,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               streakReward.summary.shieldsEarned > 0 ||
               streakReward.summary.newlyUnlockedBadges.length > 0 ||
               streakReward.summary.newlyUnlockedFrames.length > 0 ||
-              streakReward.summary.newlyUnlockedThemes.length > 0
+              streakReward.summary.newlyUnlockedThemes.length > 0 ||
+              (streakReward.summary.newlyUnlockedTitles?.length || 0) > 0 ||
+              (streakReward.summary.newlyUnlockedAuras?.length || 0) > 0
             ) {
               setLastRewardBanner(streakReward.summary);
             }
@@ -5824,10 +5853,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return best;
   }, [chats]);
 
+  const rewardActivityStats = useMemo(() => {
+    if (!currentUser) return { sparksCount: 0, friendsCount: 0 };
+    const sparksCount = sparks.filter((s) => s.author_id === currentUser.id).length;
+    const friendsCount = follows.filter((f) => f.follower_id === currentUser.id).length;
+    return { sparksCount, friendsCount };
+  }, [currentUser, follows, sparks]);
+
   const userRewards = useMemo(() => {
     const base = createDefaultRewards(currentUser);
-    return reconcileRewardsUnlocks(base, maxChatStreak).rewards;
-  }, [currentUser, maxChatStreak]);
+    return reconcileRewardsUnlocks(base, maxChatStreak, rewardActivityStats).rewards;
+  }, [currentUser, maxChatStreak, rewardActivityStats]);
 
   const recordGameMatchOutcome = useCallback(
     async (params: {
@@ -5845,15 +5881,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           newlyUnlockedBadges: [],
           newlyUnlockedFrames: [],
           newlyUnlockedThemes: [],
+          newlyUnlockedTitles: [],
+          newlyUnlockedAuras: [],
         };
       }
       const prev = reconcileRewardsUnlocks(
         createDefaultRewards(currentUser),
-        maxChatStreak
+        maxChatStreak,
+        rewardActivityStats
       ).rewards;
       const { nextRewards, summary } = evaluateMatchRewards(prev, {
         ...params,
         maxChatStreak,
+        activity: rewardActivityStats,
       });
       if (summary.grantedXp > 0 || summary.shieldsEarned > 0) {
         await updateVaultSettings({ rewards: nextRewards });
@@ -5861,7 +5901,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       return summary;
     },
-    [currentUser, maxChatStreak, updateVaultSettings]
+    [currentUser, maxChatStreak, rewardActivityStats, updateVaultSettings]
   );
 
   const equipAvatarFrame = useCallback(
@@ -5893,6 +5933,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [currentUser, updateVaultSettings, userRewards]
   );
+
+  const equipProfileTitle = useCallback(
+    async (titleId: ProfileTitleId) => {
+      if (!currentUser) return;
+      const unlockedTitles = userRewards.unlockedTitles || ['none'];
+      if (!unlockedTitles.includes(titleId) && titleId !== 'none') return;
+      await updateVaultSettings({
+        rewards: {
+          ...userRewards,
+          equippedTitle: titleId,
+          lastUpdatedAt: new Date().toISOString(),
+        },
+      });
+    },
+    [currentUser, updateVaultSettings, userRewards]
+  );
+
+  const equipProfileAura = useCallback(
+    async (auraId: ProfileAuraId) => {
+      if (!currentUser) return;
+      const unlockedAuras = userRewards.unlockedAuras || ['none'];
+      if (!unlockedAuras.includes(auraId) && auraId !== 'none') return;
+      await updateVaultSettings({
+        rewards: {
+          ...userRewards,
+          equippedAura: auraId,
+          lastUpdatedAt: new Date().toISOString(),
+        },
+      });
+    },
+    [currentUser, updateVaultSettings, userRewards]
+  );
+
+  const claimDailyReward = useCallback(async () => {
+    if (!currentUser) return { ok: false };
+    const result = claimDailyCheckInReward(userRewards, rewardActivityStats);
+    if (result.alreadyClaimedToday) {
+      return {
+        ok: true,
+        alreadyClaimedToday: true,
+        dayNumber: result.dayNumber,
+        summary: result.summary,
+      };
+    }
+    await updateVaultSettings({ rewards: result.nextRewards });
+    setLastRewardBanner(result.summary);
+    if (soundEnabled) {
+      playReceiveChime();
+    }
+    return {
+      ok: true,
+      alreadyClaimedToday: false,
+      dayNumber: result.dayNumber,
+      summary: result.summary,
+    };
+  }, [currentUser, rewardActivityStats, soundEnabled, updateVaultSettings, userRewards]);
 
   const useStreakShield = useCallback(
     async (
@@ -5941,6 +6037,282 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [chats, currentUser, isPreviewMode, updateVaultSettings, userRewards]
   );
+
+  const claimedRefAttemptedRef = useRef<string | null>(null);
+  const trackedInviterRefState = useRef<{
+    userId: string;
+    rewardedIds: Set<string>;
+  } | null>(null);
+
+  // Surface a celebratory toast when the inviter receives a live referral reward while online
+  useEffect(() => {
+    if (!currentUser) {
+      trackedInviterRefState.current = null;
+      return;
+    }
+    const rewards = currentUser.vault_settings?.rewards;
+    const ids = rewards?.rewardedReferralUserIds || [];
+    const prev = trackedInviterRefState.current;
+    if (!prev || prev.userId !== currentUser.id) {
+      trackedInviterRefState.current = {
+        userId: currentUser.id,
+        rewardedIds: new Set(ids),
+      };
+      return;
+    }
+
+    const newlyAdded = ids.filter((id) => !prev.rewardedIds.has(id));
+    if (newlyAdded.length > 0) {
+      for (const id of newlyAdded) prev.rewardedIds.add(id);
+      const totalRefs = Math.max(ids.length, rewards?.referralCount || 0);
+      const newlyUnlockedFrames: AvatarFrameId[] = [];
+      if (totalRefs === 1) newlyUnlockedFrames.push('frame-starlight-invite');
+      if (totalRefs === 3) newlyUnlockedFrames.push('frame-ambassador-halo');
+      setLastRewardBanner({
+        matchKey: `referral_inviter_${newlyAdded[0]}`,
+        grantedXp: REFERRAL_REWARD_XP * newlyAdded.length,
+        shieldsEarned: REFERRAL_REWARD_SHIELDS * newlyAdded.length,
+        leveledUpTo: null,
+        newlyUnlockedBadges:
+          totalRefs === 1 ? ['invite_pioneer'] : totalRefs === 3 ? ['squad_captain'] : [],
+        newlyUnlockedFrames,
+        newlyUnlockedThemes: totalRefs === 3 ? ['reward-midnight-velvet'] : [],
+        newlyUnlockedTitles: totalRefs === 3 ? ['title-grandmaster'] : [],
+        newlyUnlockedAuras: totalRefs === 3 ? ['aura-cyber-mint'] : [],
+      });
+      if (soundEnabled) playReceiveChime();
+    }
+  }, [currentUser, soundEnabled]);
+
+  const claimReferralInvite = useCallback(
+    async (
+      refCode: string
+    ): Promise<{
+      ok: boolean;
+      alreadyClaimed?: boolean;
+      inviter?: { id: string; handle: string; display_name: string; avatar_url?: string };
+      summary?: RewardGrantSummary;
+      error?: string;
+    }> => {
+      if (!currentUser) return { ok: false, error: 'Sign in required to claim invite.' };
+      const cleanRef = normalizePublicHandle(refCode);
+      if (!cleanRef) {
+        clearPendingReferralRef();
+        return { ok: false, error: 'Invalid invite code.' };
+      }
+
+      if (cleanRef === currentUser.handle.toLowerCase()) {
+        clearPendingReferralRef();
+        return { ok: false, error: 'You cannot claim your own invite link.' };
+      }
+
+      const existingRewards = createDefaultRewards(currentUser);
+      if (existingRewards.referredByUserId) {
+        clearPendingReferralRef();
+        return { ok: true, alreadyClaimed: true };
+      }
+
+      const applyLocalPreviewClaim = () => {
+        const inviter = usersRef.current.find(
+          (u) => u.id !== currentUser.id && u.handle.toLowerCase() === cleanRef
+        );
+        if (!inviter) {
+          clearPendingReferralRef();
+          return { ok: false, error: `Could not find @${cleanRef} on Tashaan.` };
+        }
+
+        const inviteeRes = applyInviteeReferralReward(
+          createDefaultRewards(currentUser),
+          inviter.id,
+          inviter.handle
+        );
+        const inviterRes = applyInviterReferralReward(
+          createDefaultRewards(inviter),
+          currentUser.id
+        );
+
+        const nextMeVault: VaultSettings = {
+          ...(currentUser.vault_settings || {
+            hideLockedChats: true,
+            autoLockMinutes: 5,
+            maskNotifications: true,
+            biometricsEnabled: false,
+          }),
+          rewards: inviteeRes.nextRewards,
+        };
+        const updatedMe: UserProfile = {
+          ...currentUser,
+          vault_settings: nextMeVault,
+          updated_at: new Date().toISOString(),
+        };
+
+        const nextInviterVault: VaultSettings = {
+          ...(inviter.vault_settings || {
+            hideLockedChats: true,
+            autoLockMinutes: 5,
+            maskNotifications: true,
+            biometricsEnabled: false,
+          }),
+          rewards: inviterRes.nextRewards,
+        };
+        const updatedInviter: UserProfile = {
+          ...inviter,
+          vault_settings: nextInviterVault,
+          updated_at: new Date().toISOString(),
+        };
+
+        setCurrentUser(updatedMe);
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === updatedMe.id
+              ? updatedMe
+              : u.id === updatedInviter.id
+              ? updatedInviter
+              : u
+          )
+        );
+        setNotifications((prev) => [
+          {
+            id: `notif_ref_${Date.now()}`,
+            recipient_id: inviter.id,
+            actor_id: currentUser.id,
+            type: 'follow',
+            entity_id: currentUser.id,
+            message: `joined Tashaan using your invite link! Both of you unlocked the Starlight Invite Ring & +${REFERRAL_REWARD_XP} XP.`,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
+        setLastRewardBanner(inviteeRes.summary);
+        if (soundEnabled) playReceiveChime();
+        clearPendingReferralRef();
+        return {
+          ok: true,
+          inviter: {
+            id: inviter.id,
+            handle: inviter.handle,
+            display_name: inviter.display_name,
+            avatar_url: inviter.avatar_url,
+          },
+          summary: inviteeRes.summary,
+        };
+      };
+
+      if (isPreviewMode || !isSupabaseConfigured) {
+        return applyLocalPreviewClaim();
+      }
+
+      try {
+        const res = await fetch('/api/referrals', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inviterRef: cleanRef,
+            inviteeUserId: currentUser.id,
+            inviteeHandle: currentUser.handle,
+            inviteeName: currentUser.display_name,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          mode?: string;
+          alreadyClaimed?: boolean;
+          inviter?: { id: string; handle: string; display_name: string; avatar_url?: string };
+          inviteeRewards?: UserRewardsData;
+          inviterRewards?: UserRewardsData;
+          summary?: RewardGrantSummary;
+          error?: string;
+        };
+
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 404) {
+            clearPendingReferralRef();
+          }
+          return { ok: false, error: data.error || 'Could not claim referral reward.' };
+        }
+
+        if (data.mode === 'preview') {
+          return applyLocalPreviewClaim();
+        }
+
+        if (data.alreadyClaimed) {
+          clearPendingReferralRef();
+          return { ok: true, alreadyClaimed: true };
+        }
+
+        if (data.inviteeRewards) {
+          const updatedMe: UserProfile = {
+            ...currentUser,
+            vault_settings: {
+              ...(currentUser.vault_settings || {
+                hideLockedChats: true,
+                autoLockMinutes: 5,
+                maskNotifications: true,
+                biometricsEnabled: false,
+              }),
+              rewards: data.inviteeRewards,
+            },
+            updated_at: new Date().toISOString(),
+          };
+          setCurrentUser(updatedMe);
+          setUsers((prev) =>
+            prev.map((u) => {
+              if (u.id === updatedMe.id) return updatedMe;
+              if (data.inviter?.id && u.id === data.inviter.id && data.inviterRewards) {
+                return {
+                  ...u,
+                  vault_settings: {
+                    ...(u.vault_settings || {
+                      hideLockedChats: true,
+                      autoLockMinutes: 5,
+                      maskNotifications: true,
+                      biometricsEnabled: false,
+                    }),
+                    rewards: data.inviterRewards,
+                  },
+                };
+              }
+              return u;
+            })
+          );
+        }
+
+        if (data.summary) {
+          setLastRewardBanner(data.summary);
+          if (soundEnabled) playReceiveChime();
+        }
+        clearPendingReferralRef();
+        return {
+          ok: true,
+          inviter: data.inviter,
+          summary: data.summary,
+        };
+      } catch {
+        return { ok: false, error: 'Network error claiming referral reward.' };
+      }
+    },
+    [currentUser, isPreviewMode, soundEnabled]
+  );
+
+  // Automatically claim a pending referral invite once the user is signed in & onboarded
+  useEffect(() => {
+    if (!currentUser || !currentUser.onboarding_completed) return;
+    if (currentUser.vault_settings?.rewards?.referredByUserId) {
+      clearPendingReferralRef();
+      return;
+    }
+    const pendingRef = getPendingReferralRef();
+    if (!pendingRef) return;
+    if (pendingRef === currentUser.handle.toLowerCase()) {
+      clearPendingReferralRef();
+      return;
+    }
+    const attemptKey = `${currentUser.id}:${pendingRef}`;
+    if (claimedRefAttemptedRef.current === attemptKey) return;
+    claimedRefAttemptedRef.current = attemptKey;
+    void claimReferralInvite(pendingRef);
+  }, [claimReferralInvite, currentUser]);
 
   const updatePushPreferences = useCallback(
     async (
@@ -8127,7 +8499,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       recordGameMatchOutcome,
       equipAvatarFrame,
       equipRewardBadge,
+      equipProfileTitle,
+      equipProfileAura,
+      claimDailyReward,
       useStreakShield,
+      claimReferralInvite,
       updatePushPreferences,
       generateOrUpdateGroupInvite,
       lookupGroupInvite,
@@ -8308,7 +8684,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       recordGameMatchOutcome,
       equipAvatarFrame,
       equipRewardBadge,
+      equipProfileTitle,
+      equipProfileAura,
+      claimDailyReward,
       useStreakShield,
+      claimReferralInvite,
       updatePushPreferences,
       generateOrUpdateGroupInvite,
       lookupGroupInvite,

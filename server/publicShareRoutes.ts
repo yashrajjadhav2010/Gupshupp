@@ -18,6 +18,7 @@ export interface PublicProfileSnapshot {
   is_private: boolean;
   followersCount: number;
   sparksCount: number;
+  equippedFrame?: string;
 }
 
 const VALID_HANDLE_RE = /^[a-z0-9_.-]{2,40}$/i;
@@ -144,7 +145,7 @@ export async function lookupPublicProfileByHandle(
   if (cfg) {
     try {
       const selectCols =
-        'id,handle,display_name,avatar_url,bio,vibe,interests,links,badges,is_verified,is_private';
+        'id,handle,display_name,avatar_url,bio,vibe,interests,links,badges,is_verified,is_private,vault_settings';
       const userRes = await fetch(
         `${cfg.url}/rest/v1/users?handle=ilike.${encodeURIComponent(handle)}&select=${selectCols}&limit=1`,
         {
@@ -225,6 +226,13 @@ export async function lookupPublicProfileByHandle(
             is_private: Boolean(row.is_private),
             followersCount,
             sparksCount,
+            equippedFrame:
+              row.vault_settings &&
+              typeof row.vault_settings === 'object' &&
+              (row.vault_settings as { rewards?: { equippedFrame?: string } }).rewards?.equippedFrame
+                ? (row.vault_settings as { rewards?: { equippedFrame?: string } }).rewards
+                    ?.equippedFrame
+                : 'none',
           };
         }
       }
@@ -411,18 +419,26 @@ export function createPublicShareHtmlMiddleware(options: {
       return;
     }
 
+    const referralMatch = /^\/invite\/@?([a-z0-9_.-]{2,40})\/?$/i.exec(reqPath);
     const watchMatch = /^\/watch\/([a-z0-9]{4,12})\/?$/i.exec(reqPath);
     const joinMatch = /^\/join\/([a-z0-9_-]{6,24})\/?$/i.exec(reqPath);
     const handleMatch = /^\/(?:@|u\/)([a-z0-9_.-]{2,40})\/?$/i.exec(reqPath);
+    const queryRef =
+      typeof req.query.ref === 'string'
+        ? req.query.ref.trim()
+        : typeof req.query.invite === 'string'
+        ? req.query.invite.trim()
+        : '';
     const queryWatch = typeof req.query.watch === 'string' ? req.query.watch.trim() : '';
     const queryJoin = typeof req.query.join === 'string' ? req.query.join.trim() : '';
     const queryHandle = typeof req.query.u === 'string' ? req.query.u.trim() : '';
 
+    const referralRaw = referralMatch?.[1] || queryRef;
     const watchCode = watchMatch?.[1] || queryWatch;
     const inviteCode = joinMatch?.[1] || queryJoin;
     const handleRaw = handleMatch?.[1] || queryHandle;
 
-    if (!watchCode && !inviteCode && !handleRaw) {
+    if (!referralRaw && !watchCode && !inviteCode && !handleRaw) {
       next();
       return;
     }
@@ -440,7 +456,41 @@ export function createPublicShareHtmlMiddleware(options: {
           }
         | null = null;
 
-      if (watchCode) {
+      if (referralRaw) {
+        const cleanRef = normalizeHandleParam(decodeURIComponent(referralRaw));
+        if (!cleanRef) {
+          next();
+          return;
+        }
+        const profile = await lookupPublicProfileByHandle(cleanRef);
+        const canonicalUrl = baseUrl
+          ? `${baseUrl}/invite/${encodeURIComponent(profile?.handle || cleanRef)}`
+          : `/invite/${encodeURIComponent(profile?.handle || cleanRef)}`;
+        const title = profile
+          ? `${profile.display_name} invited you to Tashaan — Unlock a Bonus Profile Ring`
+          : `Join @${cleanRef} on Tashaan — Unlock a Bonus Profile Ring`;
+        const description = profile
+          ? `Sign in with @${profile.handle}'s invite link so you both unlock the Starlight Invite Profile Ring, +150 XP, and 1 Streak Shield.`
+          : `Join Tashaan with @${cleanRef}'s invite link so you both unlock a bonus Profile Ring, +150 XP, and 1 Streak Shield.`;
+        const imageUrl =
+          profile?.avatar_url && profile.avatar_url.startsWith('http')
+            ? profile.avatar_url
+            : defaultOgImg;
+        meta = {
+          title,
+          description,
+          canonicalUrl,
+          imageUrl,
+          jsonLd: {
+            '@context': 'https://schema.org',
+            '@type': 'WebPage',
+            name: title,
+            url: canonicalUrl,
+            description,
+            image: imageUrl,
+          },
+        };
+      } else if (watchCode) {
         const cleanCode = watchCode.trim().toUpperCase();
         const wpMeta = getWatchPartyShareMeta(cleanCode);
         const canonicalUrl = baseUrl

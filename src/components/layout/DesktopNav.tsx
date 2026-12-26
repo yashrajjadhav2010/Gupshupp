@@ -20,6 +20,7 @@ import { useApp } from '../../contexts/AppContext';
 import { useCall } from '../../contexts/CallContext';
 import { useWatchParty } from '../../contexts/WatchPartyContext';
 import { AppTab } from '../../types';
+import { getAvatarFrameRingClass } from '../../lib/rewards';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import { getUserVerificationTier, VerificationBadge } from '../common/VerificationBadge';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -293,7 +294,9 @@ export function DesktopNav({
                   src={currentUser.avatar_url || getUserAvatarFallback(currentUser.handle)}
                   alt={currentUser.display_name}
                   referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-full object-cover"
+                  className={`w-9 h-9 rounded-full object-cover ${
+                    getAvatarFrameRingClass(currentUser.vault_settings?.rewards?.equippedFrame)
+                  }`}
                 />
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#22c55e] border-2 border-[#11121A]" />
               </div>

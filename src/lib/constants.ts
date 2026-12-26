@@ -429,6 +429,48 @@ export const CHAT_THEMES: ChatTheme[] = [
     previewSwatch: 'linear-gradient(135deg, #083344 0%, #6366f1 50%, #ec4899 100%)',
     unlockRequirementLabel: 'Level 5 or 15 Wins',
   },
+  {
+    id: 'reward-emerald-zen',
+    name: 'Emerald Sanctuary 🌿',
+    category: 'Live',
+    liveType: 'fireflies',
+    bgClass: 'bg-[#04110b]',
+    accentGradient: 'from-emerald-400 via-teal-500 to-lime-400',
+    sentBubbleClass:
+      'bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-700 text-white shadow-lg shadow-emerald-950/40',
+    receivedBubbleClass:
+      'bg-[#0b1f16]/85 backdrop-blur-md border border-emerald-400/30 text-emerald-50',
+    previewSwatch: 'linear-gradient(135deg, #022c22 0%, #10b981 55%, #a3e635 100%)',
+    unlockRequirementLabel: '3-Day Check-In or 3 Sparks',
+  },
+  {
+    id: 'reward-crimson-eclipse',
+    name: 'Crimson Eclipse 🌒',
+    category: 'Live',
+    liveType: 'magma',
+    bgClass: 'bg-[#120408]',
+    accentGradient: 'from-rose-500 via-red-600 to-amber-500',
+    sentBubbleClass:
+      'bg-gradient-to-br from-rose-600 via-red-600 to-orange-600 text-white shadow-lg shadow-rose-950/40',
+    receivedBubbleClass:
+      'bg-[#220a10]/85 backdrop-blur-md border border-rose-400/30 text-rose-50',
+    previewSwatch: 'linear-gradient(135deg, #2e040c 0%, #e11d48 55%, #f59e0b 100%)',
+    unlockRequirementLabel: '7-Day Check-In or 10 Wins',
+  },
+  {
+    id: 'reward-midnight-velvet',
+    name: 'Royal Midnight 👑',
+    category: 'Live',
+    liveType: 'constellation',
+    bgClass: 'bg-[#070515]',
+    accentGradient: 'from-amber-300 via-violet-500 to-indigo-600',
+    sentBubbleClass:
+      'bg-gradient-to-br from-violet-600 via-purple-700 to-amber-500 text-white shadow-lg shadow-violet-950/45',
+    receivedBubbleClass:
+      'bg-[#130e2b]/85 backdrop-blur-md border border-amber-300/30 text-violet-50',
+    previewSwatch: 'linear-gradient(135deg, #12092b 0%, #7c3aed 55%, #fbbf24 100%)',
+    unlockRequirementLabel: 'Invite 3 Friends or Level 7',
+  },
 ];
 
 export const NOTE_THEMES: NoteTheme[] = [

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { SignIn } from '@clerk/react';
 import { Check, Copy, Database, KeyRound, ShieldCheck, Sparkles } from 'lucide-react';
 import { isClerkConfigured, isSupabaseConfigured } from '../../lib/supabase';
-import { parsePublicShareRoute } from '../../lib/publicLinks';
+import { parsePublicShareRoute, savePendingReferralRef } from '../../lib/publicLinks';
 import { isCloudinaryConfigured } from '../../services/cloudinaryService';
 import { PublicShareLanding } from '../common/PublicShareLanding';
 import { LegalPoliciesModal, LegalTab } from '../modals/LegalPoliciesModal';
@@ -20,11 +20,14 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
   const [showSchemaHint, setShowSchemaHint] = useState(false);
   const [copied, setCopied] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
-  const [publicRoute] = useState(() =>
-    typeof window !== 'undefined'
-      ? parsePublicShareRoute(window.location.pathname, window.location.search)
-      : null
-  );
+  const [publicRoute] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const parsed = parsePublicShareRoute(window.location.pathname, window.location.search);
+    if (parsed?.kind === 'referral') {
+      savePendingReferralRef(parsed.refCode);
+    }
+    return parsed;
+  });
   const [proceedFromLanding, setProceedFromLanding] = useState(false);
 
   const missingClerk = !isClerkConfigured;
@@ -36,14 +39,24 @@ export function AuthScreen({ onClose }: AuthScreenProps = {}) {
       <PublicShareLanding
         route={publicRoute}
         primaryActionLabel={
-          publicRoute.kind === 'invite'
+          publicRoute.kind === 'referral'
+            ? 'Sign in & Unlock Starlight Ring'
+            : publicRoute.kind === 'invite'
             ? 'Sign in to Join Group'
             : publicRoute.kind === 'watch'
             ? 'Sign in to Join Watch Party'
             : `Sign in to Message @${publicRoute.handle}`
         }
-        onPrimaryAction={() => setProceedFromLanding(true)}
+        onPrimaryAction={() => {
+          if (publicRoute.kind === 'referral') {
+            savePendingReferralRef(publicRoute.refCode);
+          }
+          setProceedFromLanding(true);
+        }}
         onSecondaryAction={() => {
+          if (publicRoute.kind === 'referral') {
+            savePendingReferralRef(publicRoute.refCode);
+          }
           window.history.replaceState({}, '', '/');
           setProceedFromLanding(true);
         }}

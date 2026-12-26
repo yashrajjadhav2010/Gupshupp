@@ -10,11 +10,9 @@ import { attachInviteRoutes } from './server/inviteRoutes.ts';
 import { attachLinkPreviewRoutes } from './server/linkPreviewRoutes.ts';
 import { attachMusicJamSync } from './server/musicJamSync.ts';
 import { attachOfficialAlertRoutes } from './server/officialAlertRoutes.ts';
-import {
-  attachPublicShareRoutes,
-  createPublicShareHtmlMiddleware,
-} from './server/publicShareRoutes.ts';
+import { attachPublicShareRoutes, createPublicShareHtmlMiddleware } from './server/publicShareRoutes.ts';
 import { attachPushRoutes } from './server/pushRoutes.ts';
+import { attachReferralRoutes } from './server/referralRoutes.ts';
 import { attachReportRoutes } from './server/reportRoutes.ts';
 import { attachSeoRoutes } from './server/seoRoutes.ts';
 import { attachWatchParty } from './server/watchParty.ts';
@@ -37,6 +35,7 @@ async function startServer(): Promise<void> {
   attachReportRoutes(app, io);
   attachChatOpenRoutes(app, io);
   attachInviteRoutes(app, io);
+  attachReferralRoutes(app, io);
   attachOfficialAlertRoutes(app, io);
   attachLinkPreviewRoutes(app);
   attachPublicShareRoutes(app);
