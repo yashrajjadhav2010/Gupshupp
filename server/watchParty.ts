@@ -14,8 +14,10 @@ import {
 import { sendPushToUsers } from './pushRoutes.ts';
 import {
   containsRestrictedEmoji,
+  getEffectiveRestrictedEmojis,
   getRestrictedEmojiError,
   RESTRICTED_EMOJI_ERROR,
+  type VaultEmojiRestrictionFields,
 } from './restrictedContent.ts';
 
 export type WatchPartyVisibility = 'public' | 'private';
@@ -613,22 +615,22 @@ async function filterFriendsOptedIntoPublicAlerts(
   }
 }
 
-const candleRestrictionCache = new Map<string, { restricted: boolean; checkedAt: number }>();
-const CANDLE_RESTRICTION_CACHE_MS = 15_000;
+const emojiRestrictionCache = new Map<string, { emojis: string[]; checkedAt: number }>();
+const EMOJI_RESTRICTION_CACHE_MS = 15_000;
 
-async function isUserCandleEmojiRestricted(
+async function getUserRestrictedEmojis(
   userId: string,
   bearerToken?: string | null
-): Promise<boolean> {
-  if (!userId || !isLiveAuthConfigured()) return false;
-  const cached = candleRestrictionCache.get(userId);
-  if (cached && Date.now() - cached.checkedAt < CANDLE_RESTRICTION_CACHE_MS) {
-    return cached.restricted;
+): Promise<string[]> {
+  if (!userId || !isLiveAuthConfigured()) return [];
+  const cached = emojiRestrictionCache.get(userId);
+  if (cached && Date.now() - cached.checkedAt < EMOJI_RESTRICTION_CACHE_MS) {
+    return cached.emojis;
   }
   const sbUrl = (process.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '');
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();
-  if (!sbUrl || (!serviceKey && !anonKey)) return false;
+  if (!sbUrl || (!serviceKey && !anonKey)) return [];
   try {
     const res = await fetch(
       `${sbUrl}/rest/v1/users?id=eq.${encodeURIComponent(userId)}&select=vault_settings&limit=1`,
@@ -640,15 +642,15 @@ async function isUserCandleEmojiRestricted(
         signal: AbortSignal.timeout(3500),
       }
     );
-    if (!res.ok) return cached?.restricted ?? false;
+    if (!res.ok) return cached?.emojis ?? [];
     const rows = (await res.json()) as Array<{
-      vault_settings?: { candleEmojiRestricted?: boolean } | null;
+      vault_settings?: VaultEmojiRestrictionFields | null;
     }>;
-    const restricted = Boolean(rows[0]?.vault_settings?.candleEmojiRestricted);
-    candleRestrictionCache.set(userId, { restricted, checkedAt: Date.now() });
-    return restricted;
+    const emojis = getEffectiveRestrictedEmojis(rows[0]?.vault_settings);
+    emojiRestrictionCache.set(userId, { emojis, checkedAt: Date.now() });
+    return emojis;
   } catch {
-    return cached?.restricted ?? false;
+    return cached?.emojis ?? [];
   }
 }
 
@@ -888,11 +890,11 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
         res.status(400).json({ error: 'Please enter a room name (at least 2 characters).' });
         return;
       }
-      const candleRestricted = await isUserCandleEmojiRestricted(auth.userId, auth.token);
-      if (containsRestrictedEmoji(name, { candleRestricted })) {
+      const restrictedEmojis = await getUserRestrictedEmojis(auth.userId, auth.token);
+      if (restrictedEmojis.length > 0 && containsRestrictedEmoji(name, { restrictedEmojis })) {
         res
           .status(400)
-          .json({ error: getRestrictedEmojiError(name, { candleRestricted }) || RESTRICTED_EMOJI_ERROR });
+          .json({ error: getRestrictedEmojiError(name, { restrictedEmojis }) || RESTRICTED_EMOJI_ERROR });
         return;
       }
 
@@ -1628,11 +1630,14 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           room.visibility = payload.visibility;
         }
         if (typeof payload.name === 'string') {
-          const candleRestricted = await isUserCandleEmojiRestricted(userId);
-          if (containsRestrictedEmoji(payload.name, { candleRestricted })) {
+          const restrictedEmojis = await getUserRestrictedEmojis(userId);
+          if (
+            restrictedEmojis.length > 0 &&
+            containsRestrictedEmoji(payload.name, { restrictedEmojis })
+          ) {
             ack?.({
               ok: false,
-              error: getRestrictedEmojiError(payload.name, { candleRestricted }),
+              error: getRestrictedEmojiError(payload.name, { restrictedEmojis }),
             });
             return;
           }
@@ -1802,14 +1807,15 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
-        const candleRestricted = await isUserCandleEmojiRestricted(userId);
+        const restrictedEmojis = await getUserRestrictedEmojis(userId);
         if (
-          containsRestrictedEmoji(text, { candleRestricted }) ||
-          containsRestrictedEmoji(payload?.text, { candleRestricted })
+          restrictedEmojis.length > 0 &&
+          (containsRestrictedEmoji(text, { restrictedEmojis }) ||
+            containsRestrictedEmoji(payload?.text, { restrictedEmojis }))
         ) {
           ack?.({
             ok: false,
-            error: getRestrictedEmojiError(payload?.text ?? text, { candleRestricted }),
+            error: getRestrictedEmojiError(payload?.text ?? text, { restrictedEmojis }),
           });
           return;
         }
@@ -1861,12 +1867,16 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
     // Toggle emoji reaction on a chat message
     socket.on(
       'wp:chat_react',
-      (payload: { code?: unknown; messageId?: unknown; emoji?: unknown }) => {
+      async (payload: { code?: unknown; messageId?: unknown; emoji?: unknown }) => {
         const room = verifyMembership(payload?.code);
         if (!room) return;
         const messageId = typeof payload?.messageId === 'string' ? payload.messageId.trim() : '';
         const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : '';
-        if (!messageId || !ALLOWED_CHAT_REACTIONS.has(emoji) || containsRestrictedEmoji(emoji)) return;
+        if (!messageId || !ALLOWED_CHAT_REACTIONS.has(emoji)) return;
+        const restrictedEmojis = await getUserRestrictedEmojis(userId);
+        if (restrictedEmojis.length > 0 && containsRestrictedEmoji(emoji, { restrictedEmojis })) {
+          return;
+        }
 
         const target = room.messages.find((m) => m.id === messageId && !m.isSystem);
         if (!target) return;
@@ -1892,11 +1902,15 @@ export function attachWatchParty(app: Express, io: SocketIOServer): void {
     );
 
     // Ephemeral animated floating reaction over the video player (with validated combo streak)
-    socket.on('wp:react', (payload: { code?: unknown; emoji?: unknown; combo?: unknown }) => {
+    socket.on('wp:react', async (payload: { code?: unknown; emoji?: unknown; combo?: unknown }) => {
       const room = verifyMembership(payload?.code);
       if (!room) return;
       const emoji = typeof payload?.emoji === 'string' ? payload.emoji.trim() : '';
-      if (!ALLOWED_LIVE_REACTIONS.has(emoji) || containsRestrictedEmoji(emoji)) return;
+      if (!ALLOWED_LIVE_REACTIONS.has(emoji)) return;
+      const restrictedEmojis = await getUserRestrictedEmojis(userId);
+      if (restrictedEmojis.length > 0 && containsRestrictedEmoji(emoji, { restrictedEmojis })) {
+        return;
+      }
 
       const now = Date.now();
       while (

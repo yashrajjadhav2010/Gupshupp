@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import EmojiPicker, { EmojiClickData, EmojiStyle, Theme } from 'emoji-picker-react';
 import {
   Activity,
   ArrowLeft,
@@ -18,16 +19,26 @@ import {
   Megaphone,
   MessageCircle,
   Music2,
+  Plus,
   Radio,
   RefreshCw,
   Search,
   ShieldCheck,
+  SmilePlus,
   Sparkles,
   Users,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { canAccessAdminPanel, isOwnerAdminEmail } from '../../lib/admin';
+import {
+  CANDLE_EMOJI,
+  DIYA_EMOJI,
+  extractEmojisFromText,
+  getEffectiveRestrictedEmojis,
+  MAX_RESTRICTED_EMOJIS_PER_USER,
+  normalizeEmojiKey,
+} from '../../lib/restrictedEmoji';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { getUserAvatarFallback } from '../../services/avatarService';
 import {
@@ -66,7 +77,7 @@ type UserFilter =
   | 'gupshup'
   | 'official'
   | 'verified'
-  | 'candle_restricted'
+  | 'emoji_restricted'
   | 'pending'
   | 'private';
 type UserSort = 'last_active' | 'newest' | 'sparks' | 'messages' | 'name';
@@ -178,7 +189,7 @@ export function AdminPanel({
     followRequests,
     isUserOnline,
     setUserVerificationTier,
-    setUserCandleEmojiRestricted,
+    setUserRestrictedEmojis,
     toggleChatOfficialChannel,
     toggleChatBroadcastMode,
     refreshWorkspaceData,
@@ -197,6 +208,9 @@ export function AdminPanel({
   const [filter, setFilter] = useState<UserFilter>('all');
   const [sortBy, setSortBy] = useState<UserSort>('last_active');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [emojiRestrictionInput, setEmojiRestrictionInput] = useState('');
+  const [emojiRestrictionError, setEmojiRestrictionError] = useState<string | null>(null);
+  const [showAdminEmojiPicker, setShowAdminEmojiPicker] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
   const [statsSnapshot, setStatsSnapshot] = useState<PlatformStatsSnapshot | null>(null);
@@ -760,8 +774,8 @@ export function AdminPanel({
     const onboardedCount = users.filter((u) => u.onboarding_completed).length;
     const pendingOnboardingCount = totalUsers - onboardedCount;
     const privateCount = users.filter((u) => u.is_private).length;
-    const candleRestrictedCount = users.filter(
-      (u) => Boolean(u.vault_settings?.candleEmojiRestricted)
+    const emojiRestrictedCount = users.filter(
+      (u) => getEffectiveRestrictedEmojis(u.vault_settings).length > 0
     ).length;
     const nowIso = new Date().toISOString();
     const activeNotesCount = users.filter(
@@ -779,7 +793,7 @@ export function AdminPanel({
       onboardedCount,
       pendingOnboardingCount,
       privateCount,
-      candleRestrictedCount,
+      emojiRestrictedCount,
       activeNotesCount,
       onboardingPct: totalUsers > 0 ? Math.round((onboardedCount / totalUsers) * 100) : 0,
       active24hPct: totalUsers > 0 ? Math.round((active24hCount / totalUsers) * 100) : 0,
@@ -893,7 +907,12 @@ export function AdminPanel({
       if (filter === 'gupshup' && getUserVerificationTier(u) !== 'gupshup') return false;
       if (filter === 'official' && getUserVerificationTier(u) !== 'official') return false;
       if (filter === 'verified' && getUserVerificationTier(u) !== 'verified') return false;
-      if (filter === 'candle_restricted' && !u.vault_settings?.candleEmojiRestricted) return false;
+      if (
+        filter === 'emoji_restricted' &&
+        getEffectiveRestrictedEmojis(u.vault_settings).length === 0
+      ) {
+        return false;
+      }
       if (filter === 'pending' && u.onboarding_completed) return false;
       if (filter === 'private' && !u.is_private) return false;
 
@@ -956,9 +975,48 @@ export function AdminPanel({
     setUserVerificationTier(targetUserId, tier);
   };
 
-  const handleToggleCandleEmojiRestriction = (targetUserId: string, nextRestricted: boolean) => {
+  const handleAddRestrictedEmojis = (targetUser: UserProfile, rawInput: string) => {
     if (!verifiedAccess) return;
-    void setUserCandleEmojiRestricted(targetUserId, nextRestricted);
+    const parsed = extractEmojisFromText(rawInput);
+    if (parsed.length === 0) {
+      setEmojiRestrictionError('Enter or pick at least one valid emoji.');
+      return;
+    }
+    const existing = getEffectiveRestrictedEmojis(targetUser.vault_settings);
+    const seen = new Set(existing.map((em) => normalizeEmojiKey(em)));
+    const additions: string[] = [];
+    for (const emoji of parsed) {
+      const key = normalizeEmojiKey(emoji);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      additions.push(emoji);
+    }
+    if (additions.length === 0) {
+      setEmojiRestrictionError('That emoji is already restricted for this user.');
+      return;
+    }
+    const next = [...existing, ...additions].slice(0, MAX_RESTRICTED_EMOJIS_PER_USER);
+    setEmojiRestrictionError(null);
+    setEmojiRestrictionInput('');
+    void setUserRestrictedEmojis(targetUser.id, next);
+  };
+
+  const handleToggleSingleRestrictedEmoji = (targetUser: UserProfile, emoji: string) => {
+    if (!verifiedAccess) return;
+    const targetKey = normalizeEmojiKey(emoji);
+    const existing = getEffectiveRestrictedEmojis(targetUser.vault_settings);
+    const exists = existing.some((em) => normalizeEmojiKey(em) === targetKey);
+    const next = exists
+      ? existing.filter((em) => normalizeEmojiKey(em) !== targetKey)
+      : [...existing, emoji].slice(0, MAX_RESTRICTED_EMOJIS_PER_USER);
+    setEmojiRestrictionError(null);
+    void setUserRestrictedEmojis(targetUser.id, next);
+  };
+
+  const handleClearRestrictedEmojis = (targetUser: UserProfile) => {
+    if (!verifiedAccess) return;
+    setEmojiRestrictionError(null);
+    void setUserRestrictedEmojis(targetUser.id, []);
   };
 
   const handleSetChannelTier = (
@@ -1080,7 +1138,7 @@ export function AdminPanel({
     { id: 'gupshup', label: 'Tashaan Official', count: overview.gupshupCount },
     { id: 'official', label: 'Official Main', count: overview.officialCount },
     { id: 'verified', label: 'Blue Tick', count: overview.blueOnlyCount },
-    { id: 'candle_restricted', label: '🕯️ Restricted', count: overview.candleRestrictedCount },
+    { id: 'emoji_restricted', label: 'Emoji Restricted', count: overview.emojiRestrictedCount },
     { id: 'pending', label: 'Incomplete', count: overview.pendingOnboardingCount },
     { id: 'private', label: 'Private', count: overview.privateCount },
   ];
@@ -1887,7 +1945,7 @@ export function AdminPanel({
                                   ? 'bg-gradient-to-r from-fuchsia-500/25 via-purple-500/25 to-indigo-500/25 border-fuchsia-400/45 text-fuchsia-200'
                                   : chip.id === 'official'
                                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
-                                  : chip.id === 'candle_restricted'
+                                  : chip.id === 'emoji_restricted'
                                   ? 'bg-rose-500/20 border-rose-500/40 text-rose-200'
                                   : 'bg-blue-500/20 border-blue-500/40 text-blue-200'
                                 : 'bg-[#0b0e17] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
@@ -2121,25 +2179,38 @@ export function AdminPanel({
                               )}
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleCandleEmojiRestriction(
-                                  u.id,
-                                  !u.vault_settings?.candleEmojiRestricted
-                                )
-                              }
-                              className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-between gap-2 transition-colors ${
-                                u.vault_settings?.candleEmojiRestricted
-                                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
-                                  : 'bg-white/[0.03] border-white/[0.08] text-zinc-300 hover:bg-white/[0.07]'
-                              }`}
-                            >
-                              <span>🕯️ Emoji Restriction</span>
-                              <span className="font-bold">
-                                {u.vault_settings?.candleEmojiRestricted ? 'Restricted' : 'Allowed'}
-                              </span>
-                            </button>
+                            {(() => {
+                              const userRestricted = getEffectiveRestrictedEmojis(u.vault_settings);
+                              const hasRestricted = userRestricted.length > 0;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedUserId(u.id);
+                                    setEmojiRestrictionError(null);
+                                    setShowAdminEmojiPicker(false);
+                                  }}
+                                  className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-between gap-2 transition-colors ${
+                                    hasRestricted
+                                      ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
+                                      : 'bg-white/[0.03] border-white/[0.08] text-zinc-300 hover:bg-white/[0.07]'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {hasRestricted
+                                      ? `Restricted: ${userRestricted.slice(0, 4).join(' ')}${
+                                          userRestricted.length > 4
+                                            ? ` +${userRestricted.length - 4}`
+                                            : ''
+                                        }`
+                                      : 'Emoji Restrictions'}
+                                  </span>
+                                  <span className="font-bold shrink-0">
+                                    {hasRestricted ? 'Manage' : 'All Allowed'}
+                                  </span>
+                                </button>
+                              );
+                            })()}
 
                             <div className="space-y-1.5 text-xs border-t border-white/[0.06] pt-2.5">
                               <div className="flex items-center justify-between gap-2">
@@ -2251,14 +2322,23 @@ export function AdminPanel({
                                           {u.is_private && (
                                             <Lock className="w-3 h-3 text-zinc-400 shrink-0" />
                                           )}
-                                          {u.vault_settings?.candleEmojiRestricted && (
-                                            <span
-                                              title="🕯️ emoji restricted on this account"
-                                              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/35 shrink-0"
-                                            >
-                                              🕯️ Off
-                                            </span>
-                                          )}
+                                          {(() => {
+                                            const userRestricted = getEffectiveRestrictedEmojis(
+                                              u.vault_settings
+                                            );
+                                            if (userRestricted.length === 0) return null;
+                                            return (
+                                              <span
+                                                title={`Restricted emojis: ${userRestricted.join(' ')}`}
+                                                className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-400/35 shrink-0"
+                                              >
+                                                {userRestricted.slice(0, 3).join('')}
+                                                {userRestricted.length > 3
+                                                  ? ` +${userRestricted.length - 3}`
+                                                  : ''}
+                                              </span>
+                                            );
+                                          })()}
                                           {isOwner && (
                                             <span className="text-[10px] font-bold tracking-wider text-blue-400 shrink-0">
                                               OWNER
@@ -2334,29 +2414,36 @@ export function AdminPanel({
                                   <td className="py-3 px-4 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-2">
                                       {renderBadgeSegmented(u)}
-                                      <button
-                                        type="button"
-                                        title={
-                                          u.vault_settings?.candleEmojiRestricted
-                                            ? 'Allow this user to send 🕯️ emoji again'
-                                            : 'Restrict this user from sending 🕯️ emoji'
-                                        }
-                                        onClick={() =>
-                                          handleToggleCandleEmojiRestriction(
-                                            u.id,
-                                            !u.vault_settings?.candleEmojiRestricted
-                                          )
-                                        }
-                                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
-                                          u.vault_settings?.candleEmojiRestricted
-                                            ? 'bg-rose-500/20 text-rose-200 border-rose-400/45 hover:bg-rose-500/30'
-                                            : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border-white/[0.08]'
-                                        }`}
-                                      >
-                                        {u.vault_settings?.candleEmojiRestricted
-                                          ? '🕯️ Blocked'
-                                          : '🕯️ Allow'}
-                                      </button>
+                                      {(() => {
+                                        const userRestricted = getEffectiveRestrictedEmojis(
+                                          u.vault_settings
+                                        );
+                                        const hasRestricted = userRestricted.length > 0;
+                                        return (
+                                          <button
+                                            type="button"
+                                            title={
+                                              hasRestricted
+                                                ? `Manage restricted emojis (${userRestricted.join(' ')})`
+                                                : 'Restrict any emoji for this user'
+                                            }
+                                            onClick={() => {
+                                              setSelectedUserId(u.id);
+                                              setEmojiRestrictionError(null);
+                                              setShowAdminEmojiPicker(false);
+                                            }}
+                                            className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold border whitespace-nowrap shrink-0 transition-colors ${
+                                              hasRestricted
+                                                ? 'bg-rose-500/20 text-rose-200 border-rose-400/45 hover:bg-rose-500/30'
+                                                : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border-white/[0.08]'
+                                            }`}
+                                          >
+                                            {hasRestricted
+                                              ? `Emojis (${userRestricted.length})`
+                                              : 'Restrict Emoji'}
+                                          </button>
+                                        );
+                                      })()}
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -2855,51 +2942,173 @@ export function AdminPanel({
                 </div>
 
                 {/* Emoji Restrictions */}
-                <div className="space-y-2.5 pt-4 border-t border-white/[0.08]">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                      Emoji Restrictions
+                {(() => {
+                  const selectedRestricted = getEffectiveRestrictedEmojis(
+                    selectedUser.vault_settings
+                  );
+                  const quickEmojis = [DIYA_EMOJI, CANDLE_EMOJI, '🔥', '💔', '🤡', '🖕'];
+                  const isEmojiBlocked = (em: string) =>
+                    selectedRestricted.some(
+                      (item) => normalizeEmojiKey(item) === normalizeEmojiKey(em)
+                    );
+
+                  return (
+                    <div className="space-y-3 pt-4 border-t border-white/[0.08]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Emoji Restrictions
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold ${
+                            selectedRestricted.length > 0 ? 'text-rose-300' : 'text-emerald-300'
+                          }`}
+                        >
+                          {selectedRestricted.length > 0
+                            ? `${selectedRestricted.length} restricted`
+                            : 'All emojis allowed'}
+                        </span>
+                      </div>
+
+                      {/* Active restricted emoji chips */}
+                      {selectedRestricted.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {selectedRestricted.map((emoji) => (
+                              <button
+                                key={normalizeEmojiKey(emoji)}
+                                type="button"
+                                onClick={() =>
+                                  handleToggleSingleRestrictedEmoji(selectedUser, emoji)
+                                }
+                                title={`Click to allow ${emoji} again`}
+                                className="min-h-[34px] pl-2.5 pr-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 text-sm flex items-center gap-1.5 transition-colors"
+                              >
+                                <span className="leading-none text-base">{emoji}</span>
+                                <X className="w-3.5 h-3.5 opacity-80" />
+                              </button>
+                            ))}
+                          </div>
+                          {selectedRestricted.length >= 2 && (
+                            <button
+                              type="button"
+                              onClick={() => handleClearRestrictedEmojis(selectedUser)}
+                              className="text-[11px] font-semibold text-zinc-400 hover:text-white underline underline-offset-2"
+                            >
+                              Allow all emojis (clear {selectedRestricted.length})
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Type or paste any emoji + picker toggle */}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={emojiRestrictionInput}
+                          onChange={(e) => {
+                            setEmojiRestrictionInput(e.target.value);
+                            if (emojiRestrictionError) setEmojiRestrictionError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddRestrictedEmojis(selectedUser, emojiRestrictionInput);
+                            }
+                          }}
+                          placeholder="Paste or type any emoji..."
+                          aria-label="Restrict any emoji for this user"
+                          className="flex-1 min-w-0 min-h-[38px] px-3 rounded-xl bg-white/[0.04] border border-white/10 focus:border-rose-400/60 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleAddRestrictedEmojis(selectedUser, emojiRestrictionInput)
+                          }
+                          className="min-h-[38px] px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-bold text-rose-100 flex items-center gap-1 shrink-0 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Block</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminEmojiPicker((prev) => !prev)}
+                          title="Browse all emojis to restrict"
+                          aria-label="Browse all emojis to restrict"
+                          className={`min-h-[38px] min-w-[38px] rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                            showAdminEmojiPicker
+                              ? 'bg-rose-500/25 border-rose-400/50 text-rose-100'
+                              : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-zinc-200'
+                          }`}
+                        >
+                          <SmilePlus className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {emojiRestrictionError && (
+                        <p className="text-[11px] font-medium text-rose-300">
+                          {emojiRestrictionError}
+                        </p>
+                      )}
+
+                      {showAdminEmojiPicker && (
+                        <div className="rounded-xl overflow-hidden border border-white/10 bg-[#0b0e17]">
+                          <EmojiPicker
+                            theme={Theme.DARK}
+                            emojiStyle={EmojiStyle.NATIVE}
+                            previewConfig={{ showPreview: false }}
+                            searchPlaceholder="Pick any emoji to restrict..."
+                            width="100%"
+                            height={300}
+                            onEmojiClick={(data: EmojiClickData) =>
+                              handleToggleSingleRestrictedEmoji(selectedUser, data.emoji)
+                            }
+                          />
+                        </div>
+                      )}
+
+                      {/* Quick toggles */}
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Quick Toggle
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {quickEmojis.map((emoji) => {
+                            const blocked = isEmojiBlocked(emoji);
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() =>
+                                  handleToggleSingleRestrictedEmoji(selectedUser, emoji)
+                                }
+                                title={
+                                  blocked
+                                    ? `Click to allow ${emoji} for this user`
+                                    : `Click to restrict ${emoji} for this user`
+                                }
+                                className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                                  blocked
+                                    ? 'bg-rose-500/20 border-rose-400/45 text-rose-100 hover:bg-rose-500/30'
+                                    : 'bg-white/[0.03] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
+                                }`}
+                              >
+                                <span className="text-base leading-none">{emoji}</span>
+                                <span className="text-[10px]">
+                                  {blocked ? 'Blocked' : 'Allow'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-zinc-500 leading-relaxed">
+                        No emoji is blocked globally. Every emoji (including {DIYA_EMOJI} and{' '}
+                        {CANDLE_EMOJI}) works normally unless you restrict it for this user here.
+                      </p>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold ${
-                        selectedUser.vault_settings?.candleEmojiRestricted
-                          ? 'text-rose-300'
-                          : 'text-emerald-300'
-                      }`}
-                    >
-                      {selectedUser.vault_settings?.candleEmojiRestricted
-                        ? '🕯️ Restricted'
-                        : '🕯️ Allowed'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleToggleCandleEmojiRestriction(
-                        selectedUser.id,
-                        !selectedUser.vault_settings?.candleEmojiRestricted
-                      )
-                    }
-                    className={`w-full min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center justify-between gap-2 transition-colors ${
-                      selectedUser.vault_settings?.candleEmojiRestricted
-                        ? 'bg-rose-500/20 border-rose-400/45 text-rose-100 hover:bg-rose-500/30'
-                        : 'bg-white/[0.04] border-white/10 text-zinc-200 hover:bg-white/[0.09]'
-                    }`}
-                  >
-                    <span>
-                      {selectedUser.vault_settings?.candleEmojiRestricted
-                        ? 'Remove 🕯️ Emoji Restriction'
-                        : 'Restrict 🕯️ Emoji for This User'}
-                    </span>
-                    <span className="text-[11px] opacity-85">
-                      {selectedUser.vault_settings?.candleEmojiRestricted ? 'Unblock' : 'Block'}
-                    </span>
-                  </button>
-                  <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    The 🪔 emoji is blocked for everyone on Tashaan. The 🕯️ emoji is only blocked
-                    for accounts you restrict here — all other users can send it normally.
-                  </p>
-                </div>
+                  );
+                })()}
 
                 {/* Account Metadata */}
                 <div className="space-y-2.5 pt-4 border-t border-white/[0.08] text-xs">

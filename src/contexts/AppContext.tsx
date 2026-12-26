@@ -58,10 +58,14 @@ import { isOwnerAdminEmail } from '../lib/admin';
 import { markBirthdayCompletedLocally } from '../lib/birthdays';
 import { setLocallyLikedNoteId } from '../lib/notes';
 import {
+  CANDLE_EMOJI,
   containsRestrictedEmoji,
+  getEffectiveRestrictedEmojis,
+  normalizeEmojiKey,
+  normalizeRestrictedEmojiList,
   notifyRestrictedEmoji,
   RESTRICTED_EMOJI_ERROR,
-  setActiveUserCandleRestriction,
+  setActiveUserRestrictedEmojis,
   stripRestrictedEmoji,
 } from '../lib/restrictedEmoji';
 import {
@@ -490,6 +494,7 @@ interface AppContextValue {
   unlockAllChats: () => Promise<void>;
   toggleUserVerified: (targetUserId: string, verified: boolean) => Promise<void>;
   setUserVerificationTier: (targetUserId: string, tier: VerificationTier) => Promise<void>;
+  setUserRestrictedEmojis: (targetUserId: string, emojis: string[]) => Promise<void>;
   setUserCandleEmojiRestricted: (targetUserId: string, restricted: boolean) => Promise<void>;
   toggleChatOfficialChannel: (
     chatId: string,
@@ -965,8 +970,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearLastRewardBanner = useCallback(() => setLastRewardBanner(null), []);
 
   useEffect(() => {
-    setActiveUserCandleRestriction(Boolean(currentUser?.vault_settings?.candleEmojiRestricted));
-  }, [currentUser?.vault_settings?.candleEmojiRestricted]);
+    setActiveUserRestrictedEmojis(getEffectiveRestrictedEmojis(currentUser?.vault_settings));
+  }, [currentUser?.vault_settings]);
   const deleteTimerRef = useRef<number | null>(null);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const presenceJoinedAtRef = useRef<Record<string, number>>({});
@@ -5834,13 +5839,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ...(freshVault.candleEmojiRestricted !== undefined
                 ? { candleEmojiRestricted: freshVault.candleEmojiRestricted }
                 : {}),
+              ...(Array.isArray(freshVault.restrictedEmojis)
+                ? { restrictedEmojis: freshVault.restrictedEmojis }
+                : {}),
             };
           }
         } catch {
           // Proceed with local vault settings if fresh fetch fails
         }
       }
-      const { candleEmojiRestricted: _blockedCandleFlag, ...safePatch } = patch;
+      const {
+        candleEmojiRestricted: _blockedCandleFlag,
+        restrictedEmojis: _blockedRestrictedList,
+        ...safePatch
+      } = patch;
       const merged: VaultSettings = {
         ...baseVault,
         ...safePatch,
@@ -7162,8 +7174,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [setUserVerificationTier]
   );
 
-  const setUserCandleEmojiRestricted = useCallback(
-    async (targetUserId: string, restricted: boolean) => {
+  const setUserRestrictedEmojis = useCallback(
+    async (targetUserId: string, emojis: string[]) => {
       if (!isPreviewMode && !isOwnerAdminEmail(authenticatedEmailRef.current)) {
         return;
       }
@@ -7172,13 +7184,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (currentUser?.id === targetUserId ? currentUser : null);
       if (!target) return;
 
+      const normalized = normalizeRestrictedEmojiList(emojis);
+      const candleKey = normalizeEmojiKey(CANDLE_EMOJI);
+      const includesCandle = normalized.some((em) => normalizeEmojiKey(em) === candleKey);
+
       const buildNextVault = (base?: Partial<VaultSettings> | null): VaultSettings => ({
         hideLockedChats: true,
         autoLockMinutes: 5,
         maskNotifications: true,
         biometricsEnabled: false,
         ...(base || {}),
-        candleEmojiRestricted: Boolean(restricted),
+        restrictedEmojis: normalized,
+        candleEmojiRestricted: includesCandle,
       });
 
       const optimisticVault = buildNextVault(target.vault_settings);
@@ -7189,7 +7206,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
       if (targetUserId === authUserId && currentUser) {
         setCurrentUser({ ...currentUser, vault_settings: optimisticVault });
-        setActiveUserCandleRestriction(Boolean(restricted));
+        setActiveUserRestrictedEmojis(normalized);
       }
 
       if (isPreviewMode || !isSupabaseConfigured) return;
@@ -7226,6 +7243,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [authUserId, currentUser, isPreviewMode, users]
+  );
+
+  const setUserCandleEmojiRestricted = useCallback(
+    async (targetUserId: string, restricted: boolean) => {
+      const target =
+        users.find((u) => u.id === targetUserId) ||
+        (currentUser?.id === targetUserId ? currentUser : null);
+      if (!target) return;
+      const existing = getEffectiveRestrictedEmojis(target.vault_settings);
+      const candleKey = normalizeEmojiKey(CANDLE_EMOJI);
+      const withoutCandle = existing.filter((em) => normalizeEmojiKey(em) !== candleKey);
+      const next = restricted ? [CANDLE_EMOJI, ...withoutCandle] : withoutCandle;
+      await setUserRestrictedEmojis(targetUserId, next);
+    },
+    [currentUser, setUserRestrictedEmojis, users]
   );
 
   const toggleChatOfficialChannel = useCallback(
@@ -8577,6 +8609,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unlockAllChats,
       toggleUserVerified,
       setUserVerificationTier,
+      setUserRestrictedEmojis,
       setUserCandleEmojiRestricted,
       toggleChatOfficialChannel,
       toggleChatBroadcastMode,
@@ -8764,6 +8797,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unlockAllChats,
       toggleUserVerified,
       setUserVerificationTier,
+      setUserRestrictedEmojis,
       setUserCandleEmojiRestricted,
       toggleChatOfficialChannel,
       toggleChatBroadcastMode,

@@ -7,8 +7,9 @@ import type { Server as SocketIOServer } from 'socket.io';
 import { sendPushToUsers } from './pushRoutes.ts';
 import {
   containsRestrictedEmoji,
+  getEffectiveRestrictedEmojis,
   getRestrictedEmojiError,
-  RESTRICTED_EMOJI_ERROR,
+  type VaultEmojiRestrictionFields,
 } from './restrictedContent.ts';
 
 export type ServerOfficialAlertCategory = 'feature' | 'update' | 'announcement' | 'security';
@@ -50,7 +51,7 @@ interface SupabaseUserRow {
   avatar_url?: string | null;
   badges?: string[] | null;
   is_admin?: boolean | null;
-  vault_settings?: { candleEmojiRestricted?: boolean } | null;
+  vault_settings?: VaultEmojiRestrictionFields | null;
 }
 
 interface SupabaseChatRow {
@@ -412,12 +413,6 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         res.status(400).json({ error: 'actorUserId, title, and message are required.' });
         return;
       }
-      if (
-        containsRestrictedEmoji([title, message, pollQuestion, pollOptions, highlights, ctaLabel])
-      ) {
-        res.status(400).json({ error: RESTRICTED_EMOJI_ERROR });
-        return;
-      }
 
       const nowIso = new Date().toISOString();
       const alertId = `alert_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
@@ -535,16 +530,17 @@ export function attachOfficialAlertRoutes(app: Express, io?: SocketIOServer): vo
         return;
       }
 
-      const actorCandleRestricted = Boolean(actorRow.vault_settings?.candleEmojiRestricted);
+      const actorRestrictedEmojis = getEffectiveRestrictedEmojis(actorRow.vault_settings);
       const alertCheckValues = [title, message, pollQuestion, pollOptions, highlights, ctaLabel];
-      if (containsRestrictedEmoji(alertCheckValues, { candleRestricted: actorCandleRestricted })) {
-        res
-          .status(400)
-          .json({
-            error: getRestrictedEmojiError(alertCheckValues, {
-              candleRestricted: actorCandleRestricted,
-            }),
-          });
+      if (
+        actorRestrictedEmojis.length > 0 &&
+        containsRestrictedEmoji(alertCheckValues, { restrictedEmojis: actorRestrictedEmojis })
+      ) {
+        res.status(400).json({
+          error: getRestrictedEmojiError(alertCheckValues, {
+            restrictedEmojis: actorRestrictedEmojis,
+          }),
+        });
         return;
       }
 

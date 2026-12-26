@@ -22,6 +22,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import {
   containsRestrictedEmoji,
+  getEffectiveRestrictedEmojis,
   getHiddenEmojiUnifiedIds,
   notifyRestrictedEmoji,
 } from '../../lib/restrictedEmoji';
@@ -53,17 +54,20 @@ export function AnimatedEmojiPicker({
   className = '',
 }: AnimatedEmojiPickerProps) {
   const { currentUser } = useApp();
-  const candleRestricted = Boolean(currentUser?.vault_settings?.candleEmojiRestricted);
+  const restrictedEmojis = useMemo(
+    () => getEffectiveRestrictedEmojis(currentUser?.vault_settings),
+    [currentUser?.vault_settings]
+  );
   const hiddenEmojiIds = useMemo(
-    () => getHiddenEmojiUnifiedIds(candleRestricted),
-    [candleRestricted]
+    () => getHiddenEmojiUnifiedIds(restrictedEmojis),
+    [restrictedEmojis]
   );
 
   const [category, setCategory] = useState<EmojiCategoryId>('popular');
   const [query, setQuery] = useState('');
   const [showFullKeyboard, setShowFullKeyboard] = useState(false);
   const [recents, setRecents] = useState<string[]>(() =>
-    loadRecentEmojis().filter((em) => !containsRestrictedEmoji(em, { candleRestricted }))
+    loadRecentEmojis().filter((em) => !containsRestrictedEmoji(em, { restrictedEmojis }))
   );
 
   const entryByEmoji = useMemo(() => {
@@ -79,7 +83,7 @@ export function AnimatedEmojiPicker({
     if (q) {
       return ANIMATED_EMOJI_CATALOG.filter(
         (item) =>
-          !containsRestrictedEmoji(item.emoji, { candleRestricted }) &&
+          !containsRestrictedEmoji(item.emoji, { restrictedEmojis }) &&
           (item.name.toLowerCase().includes(q) ||
             item.keywords.toLowerCase().includes(q) ||
             item.emoji === q)
@@ -88,7 +92,7 @@ export function AnimatedEmojiPicker({
 
     if (category === 'recent') {
       return recents
-        .filter((emoji) => !containsRestrictedEmoji(emoji, { candleRestricted }))
+        .filter((emoji) => !containsRestrictedEmoji(emoji, { restrictedEmojis }))
         .map((emoji) => {
           const found = entryByEmoji.get(emoji);
           if (found) return found;
@@ -104,22 +108,23 @@ export function AnimatedEmojiPicker({
 
     if (category === 'popular') {
       return ANIMATED_EMOJI_CATALOG.filter(
-        (item) => item.popular && !containsRestrictedEmoji(item.emoji, { candleRestricted })
+        (item) => item.popular && !containsRestrictedEmoji(item.emoji, { restrictedEmojis })
       );
     }
 
     return ANIMATED_EMOJI_CATALOG.filter(
-      (item) => item.category === category && !containsRestrictedEmoji(item.emoji, { candleRestricted })
+      (item) =>
+        item.category === category && !containsRestrictedEmoji(item.emoji, { restrictedEmojis })
     );
-  }, [candleRestricted, category, entryByEmoji, query, recents]);
+  }, [category, entryByEmoji, query, recents, restrictedEmojis]);
 
   const handlePick = (emoji: string) => {
-    if (containsRestrictedEmoji(emoji, { candleRestricted })) {
+    if (containsRestrictedEmoji(emoji, { restrictedEmojis })) {
       notifyRestrictedEmoji();
       return;
     }
     const nextRecents = recordRecentEmoji(emoji).filter(
-      (em) => !containsRestrictedEmoji(em, { candleRestricted })
+      (em) => !containsRestrictedEmoji(em, { restrictedEmojis })
     );
     setRecents(nextRecents);
     onSelect(emoji);
