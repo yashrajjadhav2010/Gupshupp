@@ -78,6 +78,10 @@ import { useChatMusicJam } from '../../hooks/useChatMusicJam';
 import { parseChatAmaBox } from '../../lib/ama';
 import { YouTubeLookupResult } from '../../lib/musicJam';
 import { LiveThemeBackground } from './LiveThemeBackground';
+import {
+  NewYear2027ConfettiOverlay,
+  NewYear2027Toggle,
+} from './NewYear2027ConfettiOverlay';
 import { MessageBubble } from './MessageBubble';
 import { MessageInfoModal } from './MessageInfoModal';
 import { MessageReactionsModal } from './MessageReactionsModal';
@@ -212,6 +216,11 @@ export function ChatArea({
   const [showGamesModal, setShowGamesModal] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [streakToastCount, setStreakToastCount] = useState<number | null>(null);
+  const [newYear2027BlastTrigger, setNewYear2027BlastTrigger] = useState(0);
+  const [newYear2027BlastActive, setNewYear2027BlastActive] = useState(false);
+  const handleTriggerNewYear2027Blast = useCallback(() => {
+    setNewYear2027BlastTrigger((n) => n + 1);
+  }, []);
   const [showJamPicker, setShowJamPicker] = useState(false);
   const [jamPickerTab, setJamPickerTab] = useState<JamPickerTab>('add');
   const [jamSaveTrackTarget, setJamSaveTrackTarget] = useState<YouTubeLookupResult | null>(null);
@@ -1604,10 +1613,21 @@ export function ChatArea({
 
       {/* Messages Viewport */}
       <div className="relative z-10 flex-1 min-h-0 min-w-0 flex flex-col">
+        <NewYear2027ConfettiOverlay
+          blastTrigger={newYear2027BlastTrigger}
+          onActiveChange={setNewYear2027BlastActive}
+        />
+        {/* Floating New Year 2027 One-Shot Blast Button */}
+        <div className="absolute top-2.5 right-3 sm:right-5 z-20">
+          <NewYear2027Toggle
+            active={newYear2027BlastActive}
+            onBlast={handleTriggerNewYear2027Blast}
+          />
+        </div>
         <div
           ref={messagesContainerRef}
           onScroll={handleMessagesScroll}
-          className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 space-y-3"
+          className="relative z-0 flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 space-y-3"
         >
           {hasMore && (
             <div className="flex justify-center">
